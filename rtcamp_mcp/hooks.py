@@ -201,7 +201,7 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 
 # Request Events
 # ----------------
-# before_request = ["rtcamp_mcp.utils.before_request"]
+before_request = ["rtcamp_mcp.endpoint.route_mcp_requests"]
 # after_request = ["rtcamp_mcp.utils.after_request"]
 
 # Job Events

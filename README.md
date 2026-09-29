@@ -4,7 +4,7 @@ A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for
 
 Built on [frappe-mcp](https://github.com/frappe/mcp). Scaffolded from [rtCamp/frappe-skeleton](https://github.com/rtCamp/frappe-skeleton).
 
-**Endpoint:** `https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp` (Streamable HTTP, POST)
+**Endpoint:** `https://<site>/mcp` (Streamable HTTP, POST). The longer `https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp` also works.
 
 ## Required apps
 
@@ -60,11 +60,11 @@ The client is given only the URL. It gets HTTP 401, reads the site's sign-in det
 - **Claude Code:** add the server, then run `/mcp`, pick `rtcamp-erp` and choose **Authenticate**:
 
   ```bash
-  claude mcp add --transport http rtcamp-erp https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp
+  claude mcp add --transport http rtcamp-erp https://<site>/mcp
   ```
 
 - **Claude Desktop and claude.ai:** Settings → Connectors → **Add custom connector**, paste the endpoint URL, then **Connect**. On Team and Enterprise plans an owner adds it for the organisation.
-- **Config files** (VS Code, Cursor): `{"type": "http", "url": "https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp"}`, with no headers.
+- **Config files** (VS Code, Cursor): `{"type": "http", "url": "https://<site>/mcp"}`, with no headers.
 
 Things to know:
 
@@ -83,7 +83,7 @@ The client calls the endpoint directly and sends the key and secret as two heade
   "mcpServers": {
     "rtcamp-erp": {
       "type": "http",
-      "url": "https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp",
+      "url": "https://<site>/mcp",
       "headers": {
         "X-API-Key": "<api_key>",
         "X-API-Secret": "<api_secret>"
@@ -96,7 +96,7 @@ The client calls the endpoint directly and sends the key and secret as two heade
 In Claude Code, add it from the terminal:
 
 ```bash
-claude mcp add --transport http rtcamp-erp https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp \
+claude mcp add --transport http rtcamp-erp https://<site>/mcp \
   --header "X-API-Key: <api_key>" --header "X-API-Secret: <api_secret>"
 ```
 
@@ -124,7 +124,7 @@ Claude Desktop's config file only takes servers it starts as a local command, no
 
 | Setting | Required | Meaning |
 | --- | --- | --- |
-| `RTCAMP_ERP_URL` | Yes | The site's address; the launcher adds the endpoint path |
+| `RTCAMP_ERP_URL` | Yes | The site's address; the launcher adds `/mcp` |
 | `RTCAMP_ERP_API_KEY` | Yes | The user's API key |
 | `RTCAMP_ERP_API_SECRET` | Yes | The user's API secret |
 | `RTCAMP_ERP_TIMEOUT` | No | Seconds to wait for a reply (default 130) |
@@ -163,7 +163,7 @@ npx @modelcontextprotocol/inspector --cli --config claude_desktop_config.json --
 Or call the endpoint with curl:
 
 ```bash
-curl -X POST https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp \
+curl -X POST https://<site>/mcp \
   -H "X-API-Key: <api_key>" -H "X-API-Secret: <api_secret>" -H "Content-Type: application/json" \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_current_user", "arguments": {}}}'
 ```
@@ -174,7 +174,7 @@ curl -X POST https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp \
 | HTTP 401, other | Wrong API key or secret, one of the two headers missing, an invalid or expired OAuth token, or a disabled user's API key |
 | HTTP 403, "The 'MCP User' role is required" or "is disabled" | The user lacks the MCP User role, or is disabled |
 | HTTP 403, "Access not allowed for this URL" | The site sets Helpdesk's `block_endpoints`, whose check runs before the key headers are read and before logged-out requests reach the endpoint (so OAuth clients cannot start sign-in). Add `rtcamp_mcp.mcp.handle_mcp` to `allowed_custom_endpoints` |
-| HTTP 404, or 417 "Failed to get method" | The URL is wrong, or rtcamp_mcp is not installed on that site |
+| HTTP 404 (a web page), or 417 "Failed to get method" | The URL is wrong, rtcamp_mcp is not installed on that site, or the site has not been migrated since the app was updated (`/mcp` comes from a hook, and hooks are cached) |
 
 Through the launcher, the same problems come back as MCP errors that say what to fix, and are also written to the client's MCP log.
 
@@ -305,6 +305,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | `test_settings.py` | The site config limits |
 | `test_auth.py` | Login with the `X-API-Key` and `X-API-Secret` headers |
 | `test_client.py` | The launcher, run against a local stub of the endpoint |
+| `test_endpoint.py` | Serving the server at `/mcp` |
 
 `test_mcp.py` commits its fixtures (two `@example.com` users and some ToDos with a comment and an edit) and deletes them afterwards, because each tool call starts its own read-only transaction. The other tests roll back or need no data.
 
@@ -317,7 +318,8 @@ The app uses ruff with the settings in `pyproject.toml`. The launcher runs on us
 ```
 rtcamp_mcp
 ├── auth.py                   # login with the X-API-Key and X-API-Secret headers on the MCP endpoint
-├── hooks.py                  # install and migrate hooks, and the auth hook
+├── endpoint.py               # serves the MCP server at /mcp
+├── hooks.py                  # install and migrate hooks, the /mcp route and the auth hook
 ├── install.py                # creates the MCP User role
 ├── migrate.py                # re-creates the role if it is missing
 ├── mcp

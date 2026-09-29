@@ -88,6 +88,8 @@ class TestClient(UnitTestCase):
         settings = client.read_settings({**self.env, "RTCAMP_ERP_URL": endpoint, "RTCAMP_ERP_TIMEOUT": "30"})
         self.assertEqual(settings["url"], endpoint)
         self.assertEqual(settings["timeout"], 30)
+        method_url = "https://erp.example.com/api/method/rtcamp_mcp.mcp.handle_mcp"
+        self.assertEqual(client.read_settings({**self.env, "RTCAMP_ERP_URL": method_url})["url"], method_url)
 
         with self.assertRaisesRegex(ValueError, "RTCAMP_ERP_API_KEY, RTCAMP_ERP_API_SECRET"):
             client.read_settings({"RTCAMP_ERP_URL": "https://erp.example.com", "RTCAMP_ERP_API_KEY": " "})
