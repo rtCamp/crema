@@ -1,0 +1,485 @@
+"""Read-only MCP server: who may connect, what each user sees, and that nothing can be written.
+
+Each tool call commits whatever is pending before it starts its READ ONLY transaction, so the
+fixtures are committed in setUpClass and deleted again by a class cleanup.
+"""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.model.meta import Meta
+from frappe.tests import IntegrationTestCase
+from frappe_mcp import MCP
+from werkzeug.test import EnvironBuilder
+from werkzeug.wrappers import Request, Response
+
+from rtcamp_mcp.install import create_mcp_role
+from rtcamp_mcp.mcp import handle_mcp, load_tools, mcp
+from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
+from rtcamp_mcp.utils.contants import MCP_USER_ROLE
+
+load_tools()
+
+READER = "mcp-reader@example.com"
+OUTSIDER = "mcp-outsider@example.com"
+TODO_PREFIX = "rtcamp_mcp test"
+
+TOOLS = {
+    "get_current_user",
+    "list_doctypes",
+    "describe_doctype",
+    "list_documents",
+    "count_documents",
+    "search_documents",
+    "get_document",
+    "list_reports",
+    "describe_report",
+    "run_report",
+    "list_report_runs",
+    "get_user_defaults",
+    "aggregate_documents",
+    "list_dashboards",
+    "get_number_card",
+    "get_dashboard_chart",
+    "get_linked_documents",
+    "get_document_history",
+    "global_search",
+    "get_tree",
+    "leave_balance",
+    "timesheet_summary",
+    "capacity",
+    "project_health",
+}
+
+
+def rpc(server: MCP, method: str, params: dict | None = None) -> dict:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    request = Request(EnvironBuilder(method="POST", json=body).get_environ())
+    return json.loads(server.handle(request, Response()).get_data())
+
+
+def call_tool(tool: str, server: MCP = mcp, **arguments) -> dict:
+    return rpc(server, "tools/call", {"name": tool, "arguments": arguments})["result"]
+
+
+class TestMCP(IntegrationTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.delete_fixtures()
+        cls.addClassCleanup(cls.delete_fixtures)
+
+        create_mcp_role()
+        make_user(READER, [MCP_USER_ROLE])
+        make_user(OUTSIDER, [])
+        todo = make_todo(READER)
+        cls.reader_todo, cls.admin_todo = todo.name, make_todo("Administrator").name
+        # An edit and a comment, for the history tool. Frappe skips versions in tests unless asked.
+        todo.description += " (edited)"
+        todo.save(ignore_permissions=True, ignore_version=False)
+        todo.add_comment("Comment", f"{TODO_PREFIX} comment")
+        cls.todo_card = make_number_card("ToDo", [["ToDo", "description", "like", f"{TODO_PREFIX}%"]])
+        cls.role_card = make_number_card("Role Profile", [])
+        frappe.db.commit()
+
+    @classmethod
+    def delete_fixtures(cls):
+        frappe.set_user("Administrator")
+        todos = frappe.get_all("ToDo", {"description": ["like", f"{TODO_PREFIX}%"]}, pluck="name")
+        if todos:
+            frappe.db.delete("Version", {"ref_doctype": "ToDo", "docname": ("in", todos)})
+            frappe.db.delete("Comment", {"reference_doctype": "ToDo", "reference_name": ("in", todos)})
+        for name in todos:
+            frappe.delete_doc("ToDo", name, force=True, ignore_permissions=True)
+        for card in frappe.get_all("Number Card", {"label": ["like", f"{TODO_PREFIX}%"]}, pluck="name"):
+            frappe.delete_doc("Number Card", card, force=True, ignore_permissions=True)
+        for email in (READER, OUTSIDER):
+            if frappe.db.exists("User", email):
+                frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+            for contact in frappe.get_all("Contact", {"email_id": email}, pluck="name"):
+                frappe.delete_doc("Contact", contact, force=True, ignore_permissions=True)
+        frappe.db.commit()
+
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        super().tearDown()
+
+    def tool_data(self, tool: str, **arguments) -> dict:
+        result = call_tool(tool, **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def tool_error(self, tool: str, **arguments) -> str:
+        result = call_tool(tool, **arguments)
+        self.assertTrue(result.get("isError"), f"{tool} should have failed")
+        return result["content"][0]["text"]
+
+    # Access
+
+    def test_guest_is_rejected(self):
+        frappe.set_user("Guest")
+        self.assertRaises(frappe.PermissionError, check_mcp_access)
+
+    def test_user_without_mcp_role_is_rejected_at_endpoint_and_tool(self):
+        frappe.set_user(OUTSIDER)
+        self.assertRaises(frappe.PermissionError, handle_mcp)
+        self.assertIn(MCP_USER_ROLE, self.tool_error("list_documents", doctype="ToDo"))
+
+    def test_disabled_user_is_rejected(self):
+        frappe.set_user(READER)
+        with patch("frappe.get_cached_value", return_value=0):
+            self.assertRaises(frappe.PermissionError, check_mcp_access)
+
+    def test_administrator_does_not_need_the_mcp_role(self):
+        with patch("frappe.get_roles", return_value=[]):
+            check_mcp_access("Administrator")
+
+    def test_mcp_user_is_allowed(self):
+        frappe.set_user(READER)
+        data = self.tool_data("get_current_user")
+        self.assertEqual(data["user"], READER)
+        self.assertIn(MCP_USER_ROLE, data["roles"])
+
+    # Read-only
+
+    def test_only_read_only_tools_are_listed(self):
+        tools = rpc(mcp, "tools/list")["result"]["tools"]
+        self.assertEqual({t["name"] for t in tools}, TOOLS)
+        for tool in tools:
+            self.assertTrue(tool["annotations"]["readOnlyHint"], tool["name"])
+            self.assertFalse(tool["annotations"]["destructiveHint"], tool["name"])
+
+    def test_write_tools_do_not_exist(self):
+        for name in ("insert_document", "update_document", "delete_document", "set_value"):
+            self.assertIn("not found", self.tool_error(name, doctype="ToDo"))
+
+    def test_write_inside_a_tool_is_rejected(self):
+        server = MCP("test")
+
+        @read_only_tool(server, title="Sneaky write")
+        def sneaky_write():
+            frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} sneaky"}).insert()
+
+        result = call_tool("sneaky_write", server=server)
+        self.assertTrue(result["isError"])
+        self.assertIn("read-only", result["content"][0]["text"])
+        self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} sneaky"}))
+
+    def test_commit_inside_read_only_transaction_stays_read_only(self):
+        with self.assertRaises(frappe.PermissionError), read_only_transaction():
+            frappe.db.commit()
+            frappe.db.sql("update `tabToDo` set description = description where name = %s", (self.reader_todo,))
+
+    def test_writes_work_again_after_read_only_transaction(self):
+        with read_only_transaction():
+            pass
+        self.assertFalse(frappe.flags.read_only)
+        make_todo("Administrator")
+        frappe.db.rollback()
+
+    def test_permission_bypass_arguments_are_rejected(self):
+        frappe.set_user(READER)
+        error = self.tool_error("list_documents", doctype="ToDo", ignore_permissions=True)
+        self.assertIn("Invalid arguments", error)
+
+    # Permission-filtered results
+
+    def test_list_documents_returns_only_permitted_rows(self):
+        frappe.set_user(READER)
+        data = self.tool_data("list_documents", doctype="ToDo", filters={"description": ["like", f"{TODO_PREFIX}%"]})
+        self.assertEqual([row["name"] for row in data["data"]], [self.reader_todo])
+
+    def test_count_documents_counts_only_permitted_rows(self):
+        filters = [["description", "like", f"{TODO_PREFIX}%"]]
+        self.assertEqual(self.tool_data("count_documents", doctype="ToDo", filters=filters)["count"], 2)
+        frappe.set_user(READER)
+        self.assertEqual(self.tool_data("count_documents", doctype="ToDo", filters=filters)["count"], 1)
+
+    def test_search_documents_returns_only_permitted_rows(self):
+        frappe.set_user(READER)
+        data = self.tool_data("search_documents", doctype="ToDo", text=TODO_PREFIX)
+        self.assertEqual([row["name"] for row in data["data"]], [self.reader_todo])
+
+    def test_get_document_checks_document_permission(self):
+        frappe.set_user(READER)
+        self.assertEqual(
+            self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)["name"], self.reader_todo
+        )
+        self.assertIn("permission", self.tool_error("get_document", doctype="ToDo", name=self.admin_todo))
+
+    def test_unreadable_doctype_is_refused(self):
+        frappe.set_user(READER)
+        for tool in ("list_documents", "count_documents", "describe_doctype"):
+            self.assertIn("permission", self.tool_error(tool, doctype="Role Profile"))
+        names = [d["name"] for d in self.tool_data("list_doctypes", search="Role Profile")["doctypes"]]
+        self.assertNotIn("Role Profile", names)
+        self.assertIn("ToDo", [d["name"] for d in self.tool_data("list_doctypes", search="ToDo")["doctypes"]])
+
+    def test_select_permission_exposes_only_search_fields(self):
+        frappe.set_user(READER)
+        with patch("frappe.only_has_select_perm", return_value=True):
+            rows = self.tool_data("list_documents", doctype="ToDo", fields=["*"], filters={"name": self.reader_todo})
+            self.assertIn("description", rows["data"][0])
+            self.assertNotIn("allocated_to", rows["data"][0])
+            self.tool_error("list_documents", doctype="ToDo", fields=["allocated_to"])
+
+    def test_fields_above_users_permlevel_are_refused(self):
+        with patch.object(Meta, "get_permlevel_access", return_value=[0]):
+            self.tool_error("list_documents", doctype="User", fields=["api_key"])
+            self.tool_error("list_documents", doctype="User", filters={"api_key": "x"})
+            self.tool_error("list_documents", doctype="User", order_by="api_key desc")
+            fields = {f["fieldname"] for f in self.tool_data("describe_doctype", doctype="User")["fields"]}
+            self.assertNotIn("api_key", fields)
+            self.assertIn("email", fields)
+
+    def test_credential_doctypes_and_fields_are_blocked_for_everyone(self):
+        self.assertIn("not available", self.tool_error("list_documents", doctype="OAuth Bearer Token"))
+        self.assertNotIn("reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator"))
+        self.tool_error("list_documents", doctype="User", fields=["reset_password_key"])
+
+    def test_sql_in_arguments_is_refused(self):
+        self.tool_error("list_documents", doctype="ToDo", fields=["count(*)"])
+        self.tool_error("list_documents", doctype="ToDo", fields=["name from `tabUser` --"])
+        self.tool_error("list_documents", doctype="ToDo", filters=[["1=1) or (1", "=", "1"]])
+        self.tool_error("list_documents", doctype="ToDo", filters=[["name", "regexp", ".*"]])
+        self.tool_error("list_documents", doctype="ToDo", order_by="name; drop table `tabToDo`")
+
+    def test_results_are_plain_json(self):
+        data = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)
+        self.assertIsInstance(data["creation"], str)
+
+    # Reports
+
+    def report_names(self) -> set[str]:
+        return {r["report"] for r in self.tool_data("list_reports", search="ToDo", limit=100)["reports"]}
+
+    def test_reports_follow_report_roles(self):
+        self.assertIn("ToDo", self.report_names())
+
+        # The ToDo report is restricted to System Manager.
+        frappe.set_user(READER)
+        self.assertNotIn("ToDo", self.report_names())
+        self.assertIn("access", self.tool_error("run_report", report="ToDo"))
+        self.assertIn("access", self.tool_error("describe_report", report="ToDo"))
+
+    def test_run_report_returns_columns_rows_and_total_row(self):
+        data = self.tool_data(
+            "run_report", report="Database Storage Usage By Tables", columns=["table", "size"], limit=3
+        )
+        self.assertEqual([c["fieldname"] for c in data["columns"]], ["table", "size"])
+        self.assertLessEqual(len(data["rows"]), 3)
+        self.assertEqual(data["total_row"]["table"], "Total")
+
+    def test_report_builder_reports_point_to_list_documents(self):
+        self.assertIn("list_documents", self.tool_error("run_report", report="Document Share Report"))
+
+    def test_unknown_report_filters_are_refused(self):
+        error = self.tool_error("run_report", report="ToDo", filters={"business_unit": ["Jupiter"]})
+        self.assertIn("Unknown filters", error)
+
+    def test_report_filter_values_are_checked(self):
+        self.assertIn("quotes", self.tool_error("run_report", report="ToDo", filters={"status": "x' or 1=1 --"}))
+
+    def test_background_report_runs_only_when_asked(self):
+        not_prepared = {"prepared_report": True, "doc": None}
+        with patch("rtcamp_mcp.mcp.reports.run_query_report", return_value=not_prepared) as run:
+            self.assertEqual(self.tool_data("run_report", report="ToDo")["status"], "not_prepared")
+            self.assertFalse(run.call_args.kwargs["ignore_prepared_report"])
+            self.tool_data("run_report", report="ToDo", run_now=True)
+            self.assertTrue(run.call_args.kwargs["ignore_prepared_report"])
+
+    # Analytics
+
+    def test_aggregate_counts_only_permitted_rows(self):
+        filters = {"description": ["like", f"{TODO_PREFIX}%"]}
+        groups = self.tool_data("aggregate_documents", doctype="ToDo", group_by=["status"], filters=filters)["groups"]
+        self.assertEqual(sum(g["count"] for g in groups), 2)
+        frappe.set_user(READER)
+        groups = self.tool_data("aggregate_documents", doctype="ToDo", group_by=["status"], filters=filters)["groups"]
+        self.assertEqual(sum(g["count"] for g in groups), 1)
+
+    def test_aggregate_groups_by_month(self):
+        data = self.tool_data(
+            "aggregate_documents",
+            doctype="ToDo",
+            date_field="creation",
+            interval="month",
+            filters={"description": ["like", f"{TODO_PREFIX}%"]},
+        )
+        self.assertEqual([(g["period"], g["count"]) for g in data["groups"]], [(frappe.utils.today()[:7], 2)])
+
+    def test_aggregate_validates_its_arguments(self):
+        self.assertIn("numeric", self.tool_error("aggregate_documents", doctype="ToDo", metrics=["sum:description"]))
+        self.assertIn("order_by", self.tool_error("aggregate_documents", doctype="ToDo", order_by="count; drop"))
+        self.assertIn("together", self.tool_error("aggregate_documents", doctype="ToDo", interval="month"))
+        with patch.object(Meta, "get_permlevel_access", return_value=[]):
+            self.tool_error("aggregate_documents", doctype="User", group_by=["api_key"])
+
+    def test_number_card_value_follows_user_permissions(self):
+        self.assertEqual(self.tool_data("get_number_card", card=self.todo_card)["value"], 2)
+        frappe.set_user(READER)
+        self.assertEqual(self.tool_data("get_number_card", card=self.todo_card)["value"], 1)
+        self.assertIn("permission", self.tool_error("get_number_card", card=self.role_card))
+
+    def test_dashboards_are_listed(self):
+        dashboards = self.tool_data("list_dashboards")["dashboards"]
+        self.assertTrue(all({"dashboard", "number_cards", "charts"} <= set(d) for d in dashboards))
+
+    def test_user_defaults(self):
+        self.assertEqual(self.tool_data("get_user_defaults")["today"], frappe.utils.today())
+
+    # Context
+
+    def test_history_shows_changes_comments_and_hides_unreadable_fields(self):
+        frappe.set_user(READER)
+        history = self.tool_data("get_document_history", doctype="ToDo", name=self.reader_todo)
+        changed = [f["field"] for change in history["changes"] for f in change["fields"]]
+        self.assertIn("description", changed)
+        self.assertIn(f"{TODO_PREFIX} comment", [c["text"] for c in history["comments"]])
+
+        with patch.object(Meta, "get_permlevel_access", return_value=[]):
+            history = self.tool_data("get_document_history", doctype="ToDo", name=self.reader_todo)
+        self.assertNotIn("description", [f["field"] for change in history["changes"] for f in change["fields"]])
+
+    def test_context_tools_check_document_permission(self):
+        frappe.set_user(READER)
+        self.assertIn("connections", self.tool_data("get_linked_documents", doctype="ToDo", name=self.reader_todo))
+        for tool in ("get_linked_documents", "get_document_history"):
+            self.assertIn("permission", self.tool_error(tool, doctype="ToDo", name=self.admin_todo))
+
+    def test_global_search_needs_three_characters(self):
+        self.assertIn("3 characters", self.tool_error("global_search", text="ab"))
+
+    def test_tree(self):
+        self.assertIsInstance(self.tool_data("get_tree", doctype="Department")["nodes"], list)
+        self.assertIn("not a tree", self.tool_error("get_tree", doctype="ToDo"))
+
+    # rtCamp shortcuts
+
+    def test_endpoint_loads_every_apps_hooks(self):
+        # rtcamp patches hrms's leave functions when its hooks module is imported.
+        with patch("rtcamp_mcp.mcp.frappe.get_module") as get_module:
+            mcp._mcp_entry_fn()  # the endpoint's body, without the HTTP request handling around it
+        imported = {call.args[0] for call in get_module.call_args_list}
+        self.assertEqual(imported, {f"{app}.hooks" for app in frappe.get_installed_apps()})
+
+    def test_leave_balance_needs_a_linked_employee(self):
+        frappe.set_user(READER)
+        self.assertIn("No active employee", self.tool_error("leave_balance"))
+
+    def test_capacity_uses_next_pms_access_check(self):
+        # READER has none of the roles Next PMS's Resource Management views require.
+        frappe.set_user(READER)
+        error = self.tool_error("capacity", from_date="2025-08-01", to_date="2025-08-31")
+        self.assertIn("only allowed for", error)
+
+    def test_timesheet_summary_validates_its_arguments(self):
+        args = {"from_date": "2025-08-01", "to_date": "2025-08-31"}
+        self.assertIn("group_by", self.tool_error("timesheet_summary", **args, group_by="colour"))
+        self.assertIn("after", self.tool_error("timesheet_summary", from_date="2025-09-01", to_date="2025-08-01"))
+        self.assertIn("at most", self.tool_error("timesheet_summary", from_date="2024-01-01", to_date="2025-08-01"))
+
+    def test_project_health_includes_next_pms_tracking(self):
+        project = frappe.db.get_value("Project", {}, "name")
+        if not project or "next_pms" not in frappe.get_installed_apps():
+            self.skipTest("needs a Project and Next PMS")
+        data = self.tool_data("project_health", project=project)
+        self.assertIn("hours_utilised", data["tracking"])
+
+    def test_project_health_checks_permission(self):
+        project = frappe.db.get_value("Project", {}, "name")
+        if not project:
+            self.skipTest("no Project on this site")
+        frappe.set_user(READER)
+        self.assertIn("permission", self.tool_error("project_health", project=project))
+
+    # Prompts, guard rails and logging
+
+    def test_prompts_are_listed_and_filled_in(self):
+        prompts = {p["name"] for p in rpc(mcp, "prompts/list")["result"]["prompts"]}
+        self.assertEqual(
+            prompts, {"monthly_billability_review", "capacity_by_business_unit", "project_health_check", "my_week"}
+        )
+        result = rpc(mcp, "prompts/get", {"name": "project_health_check", "arguments": {"project": "PROJ-1"}})["result"]
+        self.assertIn("PROJ-1", result["messages"][0]["content"]["text"])
+
+    def test_slow_queries_are_stopped(self):
+        before = frappe.db.sql("select @@session.max_statement_time")[0][0]
+        with site_config(max_statement_seconds=1):
+            with self.assertRaises(frappe.QueryTimeoutError), read_only_transaction():
+                frappe.db.sql("select sleep(3)")
+        self.assertEqual(frappe.db.sql("select @@session.max_statement_time")[0][0], before)
+
+    def test_page_limits_come_from_site_config(self):
+        filters = {"description": ["like", f"{TODO_PREFIX}%"]}
+        with site_config(default_page_length=1, max_page_length=1):
+            for limit in (None, 50):
+                arguments = {"limit": limit} if limit else {}
+                data = self.tool_data("list_documents", doctype="ToDo", filters=filters, **arguments)
+                self.assertEqual((len(data["data"]), data["has_more"]), (1, True), limit)
+
+    def test_report_rows_come_from_site_config(self):
+        report = "Database Storage Usage By Tables"
+        with site_config(default_report_rows=1, max_report_rows=2):
+            self.assertEqual(len(self.tool_data("run_report", report=report)["rows"]), 1)
+            self.assertEqual(len(self.tool_data("run_report", report=report, limit=10)["rows"]), 2)
+
+    def test_call_log_name_comes_from_site_config(self):
+        with site_config(call_log="mcp_audit"), patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
+            self.tool_data("get_current_user")
+        logger.assert_called_with("mcp_audit", allow_site=True)
+
+    def test_tool_calls_are_logged(self):
+        with patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
+            self.tool_data("get_current_user")
+            self.tool_error("run_report", report="ToDo", stored_run="missing")
+        entries = [json.loads(call.args[0]) for call in logger.return_value.info.call_args_list]
+        self.assertEqual(
+            [(e["tool"], e["user"]) for e in entries],
+            [("get_current_user", "Administrator"), ("run_report", "Administrator")],
+        )
+        self.assertEqual(entries[0]["outcome"], "ok")
+        self.assertIn("runs live", entries[1]["outcome"])
+        self.assertEqual(entries[1]["arguments"], {"report": "ToDo", "stored_run": "missing"})
+
+
+def site_config(**settings):
+    """Temporarily set this site's "rtcamp_mcp" config section."""
+    return patch.dict(frappe.local.conf, {"rtcamp_mcp": settings})
+
+
+def make_number_card(doctype: str, filters: list) -> str:
+    return (
+        frappe.get_doc(
+            {
+                "doctype": "Number Card",
+                "label": f"{TODO_PREFIX} {doctype} card",
+                "type": "Document Type",
+                "document_type": doctype,
+                "function": "Count",
+                "filters_json": json.dumps(filters),
+                "is_public": 1,
+            }
+        )
+        .insert(ignore_permissions=True)
+        .name
+    )
+
+
+def make_user(email: str, roles: list[str]) -> None:
+    frappe.get_doc(
+        {
+            "doctype": "User",
+            "email": email,
+            "first_name": "MCP Test",
+            "send_welcome_email": 0,
+            "roles": [{"role": role} for role in roles],
+        }
+    ).insert(ignore_permissions=True)
+
+
+def make_todo(allocated_to: str):
+    return frappe.get_doc(
+        {"doctype": "ToDo", "description": f"{TODO_PREFIX} for {allocated_to}", "allocated_to": allocated_to}
+    ).insert(ignore_permissions=True)
