@@ -15,9 +15,9 @@ MCP endpoint; every other URL ignores them.
 import frappe
 from frappe.auth import validate_api_key_secret
 
-from rtcamp_mcp.utils.contants import API_KEY_HEADER, API_SECRET_HEADER, MCP_METHOD
+from rtcamp_mcp.utils.contants import API_KEY_HEADER, API_SECRET_HEADER, MCP_METHOD, MCP_ROUTE
 
-MCP_PATHS = {f"/api/{version}method/{MCP_METHOD}" for version in ("", "v1/", "v2/")}
+MCP_PATHS = {MCP_ROUTE, *(f"/api/{version}method/{MCP_METHOD}" for version in ("", "v1/", "v2/"))}
 
 
 def authenticate_mcp_request() -> None:

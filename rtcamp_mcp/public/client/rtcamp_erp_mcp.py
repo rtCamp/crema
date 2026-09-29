@@ -6,7 +6,7 @@
 """
 Connect an MCP client that launches local commands (Claude Desktop, Cursor, ...) to the ERP.
 
-The ERP serves MCP over HTTP at /api/method/rtcamp_mcp.mcp.handle_mcp. This script is the local
+The ERP serves MCP over HTTP at <site>/mcp. This script is the local
 command such clients start: it reads JSON-RPC messages from stdin, posts each one to the ERP with
 the user's API key, and writes the ERP's replies to stdout. It needs only the Python standard
 library, and the ERP serves it at /assets/rtcamp_mcp/client/rtcamp_erp_mcp.py:
@@ -33,11 +33,12 @@ import re
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 VERSION = "1.0.0"
-ENDPOINT = "/api/method/rtcamp_mcp.mcp.handle_mcp"
+ENDPOINT = "/mcp"
 DEFAULT_TIMEOUT = 130  # a little longer than the ERP's own 120 s limit, so its error arrives first
 MAX_PARALLEL = 4  # replies are written as they arrive, so a slow report does not hold up the rest
 SERVER_ERROR = -32000  # JSON-RPC code for "the ERP could not be reached or refused the request"
@@ -70,8 +71,8 @@ def read_settings(env) -> dict:
     url = env["RTCAMP_ERP_URL"].strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
         raise ValueError("RTCAMP_ERP_URL must start with https:// (or http:// for a local site)")
-    if "/api/method/" not in url:
-        url += ENDPOINT
+    if not urllib.parse.urlsplit(url).path:
+        url += ENDPOINT  # the site's address was given, not the endpoint's
 
     try:
         timeout = float(env.get("RTCAMP_ERP_TIMEOUT") or DEFAULT_TIMEOUT)

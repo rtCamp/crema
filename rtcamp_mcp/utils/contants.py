@@ -20,7 +20,9 @@ Note:
 # Users need this role, on top of their normal permissions, to use the MCP server.
 MCP_USER_ROLE = "MCP User"
 
-# The MCP endpoint, and the headers on which it also accepts a user's API key and secret.
+# The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/endpoint.py hands to MCP_METHOD. The
+# headers are the ones on which it also accepts a user's API key and secret.
+MCP_ROUTE = "/mcp"
 MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
 API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
