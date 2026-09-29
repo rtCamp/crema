@@ -38,7 +38,9 @@ def load_tools():
     import rtcamp_mcp.mcp.tools  # noqa: F401
 
 
-@mcp.register()
+# Guests are let through to check_mcp_access, which answers them with HTTP 401: the status on
+# which MCP clients start OAuth sign-in. Frappe's own check would answer 403 instead.
+@mcp.register(allow_guest=True)
 def handle_mcp():
     check_mcp_access()
     load_app_hooks()

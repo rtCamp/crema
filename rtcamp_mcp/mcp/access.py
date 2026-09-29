@@ -26,15 +26,18 @@ from rtcamp_mcp.utils.contants import MCP_USER_ROLE
 
 
 def check_mcp_access(user: str | None = None) -> None:
-    """Raise `frappe.PermissionError` unless `user` may use the MCP server.
+    """Raise an error unless `user` may use the MCP server.
 
     A user is authorised when they are logged in, enabled, and have the MCP User role.
-    Administrator is always authorised, without the role.
+    Administrator is always authorised, without the role. Guests get `frappe.AuthenticationError`
+    (HTTP 401) and everyone else `frappe.PermissionError` (HTTP 403).
     """
     user = user or frappe.session.user
 
     if user == "Guest":
-        frappe.throw(_("Login is required to use the rtCamp MCP server."), frappe.PermissionError)
+        # 401 rather than 403, so MCP clients start OAuth sign-in. When OAuth Settings publish the
+        # protected-resource metadata, Frappe adds the header that tells them where to sign in.
+        frappe.throw(_("Login is required to use the rtCamp MCP server."), frappe.AuthenticationError)
 
     # Exempt explicitly, as `frappe.only_for` does, rather than relying on Administrator's
     # cached role list, which predates the MCP User role on sites that installed the app later.

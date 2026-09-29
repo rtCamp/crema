@@ -111,9 +111,12 @@ class TestMCP(IntegrationTestCase):
 
     # Access
 
-    def test_guest_is_rejected(self):
+    def test_guest_is_asked_to_log_in(self):
+        # Guests must reach the endpoint's own check, which answers 401 so clients start OAuth.
+        self.assertIn(handle_mcp, frappe.guest_methods)
         frappe.set_user("Guest")
-        self.assertRaises(frappe.PermissionError, check_mcp_access)
+        self.assertRaises(frappe.AuthenticationError, check_mcp_access)
+        self.assertRaises(frappe.AuthenticationError, handle_mcp)
 
     def test_user_without_mcp_role_is_rejected_at_endpoint_and_tool(self):
         frappe.set_user(OUTSIDER)

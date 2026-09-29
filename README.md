@@ -30,20 +30,51 @@ bench --site <site> install-app rtcamp_mcp
 ## Giving someone access
 
 1. **Assign the MCP User role.** It is created on install and migrate, and grants no data access by itself. Without it every request gets HTTP 403, even for System Managers. Administrator is the one exception and needs no role.
-2. **Generate an API key and secret** for the user: **My Settings → API Access → Generate Keys**, or a System Manager does it from the User record. The key acts as that user, so treat it like a password.
+2. **Choose how they sign in.** With [OAuth](#oauth) there is nothing to hand out: the client opens the ERP's login page. For an API key, generate one from **My Settings → API Access → Generate Keys**, or a System Manager does it from the User record. The key acts as that user, so treat it like a password.
 
 What the user then sees is decided by their normal Frappe permissions: role permissions, user permissions, "only if creator", shared documents, permission query conditions and field permission levels. A user with only *select* permission on a DocType gets only its search fields.
 
 ## Connecting a client
 
-There are two ways to connect. Both use the same API key and secret.
+A client can sign in with OAuth or use an API key. Both work at the same time, and either way the client acts as that user, with their permissions.
 
-| Client | How |
+| Client | Options |
 | --- | --- |
-| Claude Code, VS Code, Cursor | [HTTP](#http) (recommended) or the [launcher](#launcher) |
-| Claude Desktop, and other clients that can only start a local command | The [launcher](#launcher) |
+| Claude Code, VS Code, Cursor | [OAuth](#oauth), or an API key [over HTTP](#api-key-over-http) or [with the launcher](#api-key-with-the-launcher) |
+| Claude Desktop, claude.ai | [OAuth](#oauth) as a custom connector (the site must be reachable from the internet), or an API key [with the launcher](#api-key-with-the-launcher) |
+| Other clients that can only start a local command | An API key [with the launcher](#api-key-with-the-launcher) |
 
-### HTTP
+### OAuth
+
+The client is given only the URL. It gets HTTP 401, reads the site's sign-in details, registers itself, and opens the ERP's login page in the browser. Once the user logs in and allows access, the client receives a token, which it renews on its own.
+
+**Once per site**, in **OAuth Settings**, tick:
+
+- **Show Auth Server Metadata** and **Show Protected Resource Metadata**, which publish the `/.well-known/` pages and the header on the 401 reply that tells clients where to sign in
+- **Enable Dynamic Client Registration**, so clients register themselves
+
+**Skip Authorization** hides the Allow screen, and **Resource Name** is the name users see.
+
+**Then connect:**
+
+- **Claude Code:** add the server, then run `/mcp`, pick `rtcamp-erp` and choose **Authenticate**:
+
+  ```bash
+  claude mcp add --transport http rtcamp-erp https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp
+  ```
+
+- **Claude Desktop and claude.ai:** Settings → Connectors → **Add custom connector**, paste the endpoint URL, then **Connect**. On Team and Enterprise plans an owner adds it for the organisation.
+- **Config files** (VS Code, Cursor): `{"type": "http", "url": "https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp"}`, with no headers.
+
+Things to know:
+
+- Custom connectors in Claude Desktop and claude.ai connect from Anthropic's servers, so the site must be reachable from the internet over HTTPS. Claude Code signs in from the user's machine.
+- Outside developer mode, Frappe only registers clients whose callback address is https or a loopback IP such as `127.0.0.1`; it refuses `http://localhost`. For such a client, create an **OAuth Client** by hand and give the client its ID.
+- Open `https://<site>/.well-known/oauth-protected-resource` and check that it shows `https://` addresses. Frappe builds them from the incoming request, so a proxy that forwards plain http produces http addresses.
+- Like an API key, a Frappe OAuth token works on the whole Frappe API as that user. The read-only guarantee covers the MCP endpoint.
+- To cut a client off, set its **OAuth Bearer Token** to Revoked, or delete its **OAuth Client**.
+
+### API key over HTTP
 
 The client calls the endpoint directly and sends the key and secret as two headers, `X-API-Key` and `X-API-Secret`:
 
@@ -71,7 +102,7 @@ claude mcp add --transport http rtcamp-erp https://<site>/api/method/rtcamp_mcp.
 
 The endpoint also accepts Frappe's standard `Authorization: token <api_key>:<api_secret>` header, an OAuth bearer token issued by the site, or a desk session cookie.
 
-### Launcher
+### API key with the launcher
 
 Claude Desktop's config file only takes servers it starts as a local command, not a URL. For such clients the ERP serves a small launcher at `https://<site>/assets/rtcamp_mcp/client/rtcamp_erp_mcp.py`. The client starts it, and it passes each MCP message to the endpoint with the user's key and the ERP's reply back. It needs only [uv](https://docs.astral.sh/uv/), or Python 3.9 or later.
 
@@ -139,10 +170,10 @@ curl -X POST https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp \
 
 | Response | Cause |
 | --- | --- |
-| HTTP 401 | Wrong API key or secret, one of the two headers missing, or the user is disabled |
-| HTTP 403, "Login to access" | No credentials were recognised: the header names are misspelled, or the header login is not active on the site yet (run `migrate` after deploying) |
-| HTTP 403, "The 'MCP User' role is required" | The user lacks the MCP User role |
-| HTTP 403, "Access not allowed for this URL" | The site sets Helpdesk's `block_endpoints`, whose check runs before the key headers are read. Add `rtcamp_mcp.mcp.handle_mcp` to `allowed_custom_endpoints`, or use the `Authorization` header |
+| HTTP 401, "Login is required" | No credentials were recognised: none were sent, the header names are misspelled, or the header login is not active on the site yet (run `migrate` after deploying). OAuth clients start sign-in here |
+| HTTP 401, other | Wrong API key or secret, one of the two headers missing, an invalid or expired OAuth token, or a disabled user's API key |
+| HTTP 403, "The 'MCP User' role is required" or "is disabled" | The user lacks the MCP User role, or is disabled |
+| HTTP 403, "Access not allowed for this URL" | The site sets Helpdesk's `block_endpoints`, whose check runs before the key headers are read and before logged-out requests reach the endpoint (so OAuth clients cannot start sign-in). Add `rtcamp_mcp.mcp.handle_mcp` to `allowed_custom_endpoints` |
 | HTTP 404, or 417 "Failed to get method" | The URL is wrong, or rtcamp_mcp is not installed on that site |
 
 Through the launcher, the same problems come back as MCP errors that say what to fix, and are also written to the client's MCP log.
@@ -218,7 +249,7 @@ Connections, trees and search results only include records the user can read. Th
 - Each tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
 - Any single query that runs longer than 90 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold a web worker.
 - Tool arguments are checked against each tool's schema, and extra arguments are rejected, so a client cannot pass something like `ignore_permissions`. Fields, filters, group-by and order-by must be plain fieldnames the user can read, and filter operators come from a fixed list. SQL expressions and functions are refused.
-- Access (logged in, enabled, MCP User role) is checked once for the request and again on every tool call.
+- Access (logged in, enabled, MCP User role) is checked once for the request and again on every tool call. Logged-out requests get HTTP 401 before any tool code is loaded.
 - The `X-API-Key` and `X-API-Secret` headers are checked by the same Frappe function as the `Authorization` header, and only on the MCP endpoint; every other URL ignores them.
 
 ## Call log
