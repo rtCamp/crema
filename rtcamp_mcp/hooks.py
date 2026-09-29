@@ -8,7 +8,10 @@ app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 # Apps
 # ------------------
 
-required_apps = ["erpnext@version-16", "hrms@version-16", "next_pms@version-16"]
+# Bare app names, which Frappe finds on the bench. With a branch (e.g. "next_pms@version-16") it
+# looks the repository up on GitHub under the frappe and erpnext organisations only, so installing
+# fails for next_pms, whose repository is rtCamp/next-pms.
+required_apps = ["erpnext", "hrms", "next_pms"]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
