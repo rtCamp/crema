@@ -1,5 +1,5 @@
 """
-Server-side values for the JavaScript defaults used by reports, number cards and charts.
+Server-side values for the JavaScript defaults of report filters.
 
 The desk evaluates expressions such as `frappe.datetime.add_months(frappe.datetime.get_today(), -1)`
 or `frappe.defaults.get_user_default("Company")` in the browser. This module understands that
@@ -117,7 +117,7 @@ def _parse(tokens, i):
             raise _Unsupported
         try:
             value = value[index]
-        except IndexError, KeyError, TypeError:
+        except (IndexError, KeyError, TypeError):
             raise _Unsupported
         i += 1
     return value, i
@@ -182,6 +182,15 @@ def _default(key):
     return frappe.defaults.get_user_default(key) or frappe.db.get_default(key)
 
 
+def _global_default(key):
+    return frappe.db.get_default(key)
+
+
+def _currency(company=None):
+    company = company or frappe.defaults.get_user_default("Company")
+    return frappe.get_cached_value("Company", company, "default_currency")
+
+
 FUNCTIONS = {
     "frappe.datetime.get_today": lambda: today(),
     "frappe.datetime.nowdate": lambda: today(),
@@ -201,11 +210,9 @@ FUNCTIONS = {
     "frappe.datetime.year_end": lambda date=None: _date(get_year_ending(date or today())),
     "frappe.defaults.get_user_default": _user_default,
     "frappe.defaults.get_default": _default,
-    "frappe.defaults.get_global_default": lambda key: frappe.db.get_default(key),
+    "frappe.defaults.get_global_default": _global_default,
     "erpnext.utils.get_fiscal_year": lambda date=None, with_dates=False: _fiscal_year(date, with_dates),
-    "erpnext.get_currency": lambda company=None: frappe.get_cached_value(
-        "Company", company or frappe.defaults.get_user_default("Company"), "default_currency"
-    ),
+    "erpnext.get_currency": _currency,
 }
 
 VALUES = {

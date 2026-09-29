@@ -39,9 +39,6 @@ TOOLS = {
     "list_report_runs",
     "get_user_defaults",
     "aggregate_documents",
-    "list_dashboards",
-    "get_number_card",
-    "get_dashboard_chart",
     "get_linked_documents",
     "get_document_history",
     "global_search",
@@ -79,9 +76,8 @@ class TestMCP(IntegrationTestCase):
         todo.description += " (edited)"
         todo.save(ignore_permissions=True, ignore_version=False)
         todo.add_comment("Comment", f"{TODO_PREFIX} comment")
-        cls.todo_card = make_number_card("ToDo", [["ToDo", "description", "like", f"{TODO_PREFIX}%"]])
-        cls.role_card = make_number_card("Role Profile", [])
-        frappe.db.commit()
+        # Tool calls only see committed data (see the module docstring).
+        frappe.db.commit()  # nosemgrep
 
     @classmethod
     def delete_fixtures(cls):
@@ -92,14 +88,12 @@ class TestMCP(IntegrationTestCase):
             frappe.db.delete("Comment", {"reference_doctype": "ToDo", "reference_name": ("in", todos)})
         for name in todos:
             frappe.delete_doc("ToDo", name, force=True, ignore_permissions=True)
-        for card in frappe.get_all("Number Card", {"label": ["like", f"{TODO_PREFIX}%"]}, pluck="name"):
-            frappe.delete_doc("Number Card", card, force=True, ignore_permissions=True)
         for email in (READER, OUTSIDER):
             if frappe.db.exists("User", email):
                 frappe.delete_doc("User", email, force=True, ignore_permissions=True)
             for contact in frappe.get_all("Contact", {"email_id": email}, pluck="name"):
                 frappe.delete_doc("Contact", contact, force=True, ignore_permissions=True)
-        frappe.db.commit()
+        frappe.db.commit()  # nosemgrep
 
     def tearDown(self):
         frappe.set_user("Administrator")
@@ -168,7 +162,7 @@ class TestMCP(IntegrationTestCase):
 
     def test_commit_inside_read_only_transaction_stays_read_only(self):
         with self.assertRaises(frappe.PermissionError), read_only_transaction():
-            frappe.db.commit()
+            frappe.db.commit()  # nosemgrep
             frappe.db.sql("update `tabToDo` set description = description where name = %s", (self.reader_todo,))
 
     def test_writes_work_again_after_read_only_transaction(self):
@@ -316,16 +310,6 @@ class TestMCP(IntegrationTestCase):
         with patch.object(Meta, "get_permlevel_access", return_value=[]):
             self.tool_error("aggregate_documents", doctype="User", group_by=["api_key"])
 
-    def test_number_card_value_follows_user_permissions(self):
-        self.assertEqual(self.tool_data("get_number_card", card=self.todo_card)["value"], 2)
-        frappe.set_user(READER)
-        self.assertEqual(self.tool_data("get_number_card", card=self.todo_card)["value"], 1)
-        self.assertIn("permission", self.tool_error("get_number_card", card=self.role_card))
-
-    def test_dashboards_are_listed(self):
-        dashboards = self.tool_data("list_dashboards")["dashboards"]
-        self.assertTrue(all({"dashboard", "number_cards", "charts"} <= set(d) for d in dashboards))
-
     def test_user_defaults(self):
         self.assertEqual(self.tool_data("get_user_defaults")["today"], frappe.utils.today())
 
@@ -447,24 +431,6 @@ class TestMCP(IntegrationTestCase):
 def site_config(**settings):
     """Temporarily set this site's "rtcamp_mcp" config section."""
     return patch.dict(frappe.local.conf, {"rtcamp_mcp": settings})
-
-
-def make_number_card(doctype: str, filters: list) -> str:
-    return (
-        frappe.get_doc(
-            {
-                "doctype": "Number Card",
-                "label": f"{TODO_PREFIX} {doctype} card",
-                "type": "Document Type",
-                "document_type": doctype,
-                "function": "Count",
-                "filters_json": json.dumps(filters),
-                "is_public": 1,
-            }
-        )
-        .insert(ignore_permissions=True)
-        .name
-    )
 
 
 def make_user(email: str, roles: list[str]) -> None:

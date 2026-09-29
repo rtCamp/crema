@@ -49,17 +49,9 @@ def get_runnable_reports() -> list[dict]:
         order_by="name asc",
     )
 
-    can_report_on = {}
-    runnable = []
-    for report in reports:
-        doctype = report.ref_doctype
-        if doctype in BLOCKED_DOCTYPES:
-            continue
-        if doctype not in can_report_on:
-            can_report_on[doctype] = bool(frappe.has_permission(doctype, "report"))
-        if can_report_on[doctype]:
-            runnable.append(report)
-    return runnable
+    doctypes = {report.ref_doctype for report in reports} - BLOCKED_DOCTYPES
+    reportable = {doctype for doctype in doctypes if frappe.has_permission(doctype, "report")}
+    return [report for report in reports if report.ref_doctype in reportable]
 
 
 def get_permitted_report(report_name: str):
@@ -136,7 +128,8 @@ def get_report_filters(report_name: str) -> tuple[list[dict], bool]:
     script = script_info.get("script") or ""
 
     filters = {}
-    for definition in [*extract_js_filters(script), *map(_report_filter_row, script_info.get("filters") or [])]:
+    rows = [_report_filter_row(row) for row in script_info.get("filters") or []]
+    for definition in [*extract_js_filters(script), *rows]:
         filters.setdefault(definition["fieldname"], definition)
 
     return list(filters.values()), bool(SHARED_FILTERS.search(script))
@@ -252,7 +245,7 @@ def shape_report_result(data: dict, columns: list[str] | None, limit: int, offse
     if columns and (unknown := set(columns) - set(fieldnames)):
         frappe.throw(
             _("Unknown report columns: {0}. Available: {1}").format(
-                ", ".join(sorted(unknown)), ", ".join(filter(None, fieldnames))
+                ", ".join(sorted(unknown)), ", ".join(f for f in fieldnames if f)
             )
         )
     if columns:
@@ -415,7 +408,7 @@ def _split_top_level(src: str, start: int, end: int) -> list[str]:
             part_start = i + 1
         i += 1
     parts.append(src[part_start:end])
-    return [part for part in map(_strip_comments, parts) if part]
+    return [stripped for part in parts if (stripped := _strip_comments(part))]
 
 
 def _strip_comments(text: str) -> str:

@@ -20,6 +20,11 @@ Note:
 # Users need this role, on top of their normal permissions, to use the MCP server.
 MCP_USER_ROLE = "MCP User"
 
+# The MCP endpoint, and the headers on which it also accepts a user's API key and secret.
+MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
+API_KEY_HEADER = "X-API-Key"
+API_SECRET_HEADER = "X-API-Secret"
+
 # Site config key under which a site can override the limits below; see rtcamp_mcp/mcp/settings.py.
 CONFIG_KEY = "rtcamp_mcp"
 

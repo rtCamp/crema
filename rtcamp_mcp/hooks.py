@@ -8,7 +8,7 @@ app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 # Apps
 # ------------------
 
-# required_apps = []
+required_apps = ["erpnext@version-16", "hrms@version-16", "next_pms@version-16"]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
@@ -236,9 +236,7 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # Authentication and authorization
 # --------------------------------
 
-# auth_hooks = [
-# 	"rtcamp_mcp.auth.validate"
-# ]
+auth_hooks = ["rtcamp_mcp.auth.authenticate_mcp_request"]
 
 # Automatically update python controller files with type annotations for this app.
 export_python_type_annotations = True

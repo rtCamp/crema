@@ -25,7 +25,9 @@ frappe = ">=15.40.4,<17.0.0"
 
 [tool.ruff]
 line-length = 120
-target-version = "py314"
+# py313, although the app runs on 3.14: the formatter would otherwise drop the brackets in
+# `except (A, B):` (3.14-only syntax), which pre-commit's check-ast fails on when it runs on 3.13.
+target-version = "py313"
 # The launcher runs on users' machines, not in the bench, so it must stay Python 3.9 compatible.
 per-file-target-version = { "rtcamp_mcp/public/client/*.py" = "py39" }
 

@@ -62,9 +62,10 @@ def read_only_transaction() -> Iterator[None]:
     """
     was_read_only = frappe.flags.read_only
 
-    # Starting a transaction implicitly commits the current one. Commit explicitly so Frappe's
-    # commit hooks run, instead of being discarded by the rollback below.
-    frappe.db.commit()
+    # A manual commit is needed here: starting the read-only transaction would implicitly commit
+    # whatever the request has done so far anyway. Committing explicitly also runs Frappe's commit
+    # hooks, which the rollback at the end of the block would otherwise discard.
+    frappe.db.commit()  # nosemgrep
     frappe.flags.read_only = True
     frappe.db.begin(read_only=True)
     max_seconds = get_setting("max_statement_seconds")

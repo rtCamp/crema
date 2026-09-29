@@ -148,7 +148,7 @@ class TestClient(UnitTestCase):
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             [{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, {"jsonrpc": "2.0", "id": "b", "method": "ping"}],
         ]
-        stdin = "\n".join([*map(json.dumps, lines), "", "not json"]) + "\n"
+        stdin = "\n".join([*(json.dumps(line) for line in lines), "", "not json"]) + "\n"
         run = subprocess.run(
             [sys.executable, str(CLIENT)],
             input=stdin,

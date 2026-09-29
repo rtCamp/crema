@@ -4,7 +4,6 @@ and shaping report output."""
 import frappe
 from frappe.tests import UnitTestCase
 
-from rtcamp_mcp.mcp.analytics_tools import _kpi_filters
 from rtcamp_mcp.mcp.defaults import UNRESOLVED, resolve_js_default
 from rtcamp_mcp.mcp.reports import (
     SHARED_FILTERS,
@@ -188,12 +187,3 @@ class TestDefaults(UnitTestCase):
         ]
         prepared = prepare_report_filters(definitions, {"show_zero": 0, "name_like": "abc"}, True)
         self.assertEqual(prepared, {"company": "rtCamp", "units": [], "name_like": "%abc%"})
-
-    def test_dynamic_kpi_filters_are_resolved(self):
-        card = frappe._dict(
-            filters_json='[["ToDo", "status", "=", "Open"]]',
-            dynamic_filters_json='[["ToDo", "date", "<=", "frappe.datetime.get_today()"], ["ToDo", "x", "=", "moment()"]]',
-        )
-        filters, unresolved = _kpi_filters(card)
-        self.assertEqual(filters, [["ToDo", "status", "=", "Open"], ["ToDo", "date", "<=", frappe.utils.today()]])
-        self.assertEqual(unresolved, [["ToDo", "x", "=", "moment()"]])
