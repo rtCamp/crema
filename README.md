@@ -69,7 +69,7 @@ The client is given only the URL. It gets HTTP 401, reads the site's sign-in det
 Things to know:
 
 - Custom connectors in Claude Desktop and claude.ai connect from Anthropic's servers, so the site must be reachable from the internet over HTTPS. Claude Code signs in from the user's machine.
-- Outside developer mode, Frappe only registers clients whose callback address is https or a loopback IP such as `127.0.0.1`; it refuses `http://localhost`. For such a client, create an **OAuth Client** by hand and give the client its ID.
+- Claude Code receives the sign-in on the user's own machine, at `http://localhost:<port>/callback`. Frappe's registration refuses that address on sites not in developer mode, so rtcamp_mcp takes over the registration endpoint for this case (`rtcamp_mcp/oauth.py`). A registration whose callbacks are all https or loopback, one of them `http://localhost`, is accepted, with Frappe's other checks still applied. It works the same with or without developer mode, and every other registration goes to Frappe unchanged.
 - Open `https://<site>/.well-known/oauth-protected-resource` and check that it shows `https://` addresses. Frappe builds them from the incoming request, so a proxy that forwards plain http produces http addresses.
 - Like an API key, a Frappe OAuth token works on the whole Frappe API as that user. The read-only guarantee covers the MCP endpoint.
 - To cut a client off, set its **OAuth Bearer Token** to Revoked, or delete its **OAuth Client**.
@@ -306,6 +306,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | `test_auth.py` | Login with the `X-API-Key` and `X-API-Secret` headers |
 | `test_client.py` | The launcher, run against a local stub of the endpoint |
 | `test_endpoint.py` | Serving the server at `/mcp` |
+| `test_oauth.py` | Registering clients with an `http://localhost` callback |
 
 `test_mcp.py` commits its fixtures (two `@example.com` users and some ToDos with a comment and an edit) and deletes them afterwards, because each tool call starts its own read-only transaction. The other tests roll back or need no data.
 
@@ -319,7 +320,8 @@ The app uses ruff with the settings in `pyproject.toml`. The launcher runs on us
 rtcamp_mcp
 ├── auth.py                   # login with the X-API-Key and X-API-Secret headers on the MCP endpoint
 ├── endpoint.py               # serves the MCP server at /mcp
-├── hooks.py                  # install and migrate hooks, the /mcp route and the auth hook
+├── oauth.py                  # OAuth client registration with an http://localhost callback
+├── hooks.py                  # install and migrate hooks, the /mcp route, the auth hook and the registration override
 ├── install.py                # creates the MCP User role
 ├── migrate.py                # re-creates the role if it is missing
 ├── mcp

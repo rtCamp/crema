@@ -182,9 +182,10 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # Overriding Methods
 # ------------------------------
 #
-# override_whitelisted_methods = {
-# 	"frappe.desk.doctype.event.event.get_events": "rtcamp_mcp.event.get_events"
-# }
+override_whitelisted_methods = {
+    # Also accept Claude Code's http://localhost sign-in callback; see rtcamp_mcp/oauth.py.
+    "frappe.integrations.oauth2.register_client": "rtcamp_mcp.oauth.register_client",
+}
 #
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,
