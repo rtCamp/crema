@@ -8,14 +8,14 @@ Built on [frappe-mcp](https://github.com/frappe/mcp). Scaffolded from [rtCamp/fr
 
 ## Required apps
 
-The server itself needs only Frappe. A tool whose app is missing returns an error (`project_health` just leaves out the tracking), and the other tools work as usual.
+ERPNext, HRMS and Next PMS are listed in `required_apps` (`hooks.py`), so they must be on the bench, and installing rtcamp_mcp installs them on the site first if they are missing. rtcamp and Frappe Search are optional.
 
 | App | Needed for |
 | --- | --- |
 | **[Frappe](https://github.com/frappe/frappe)** | Everything |
-| **[ERPNext](https://github.com/frappe/erpnext)** | `timesheet_summary`, `project_health` |
-| **[HRMS](https://github.com/frappe/hrms)** | `leave_balance` |
-| **[Next PMS](https://github.com/rtCamp/next-pms)** | `capacity`, and the budget and profit tracking in `project_health` |
+| **[ERPNext](https://github.com/frappe/erpnext)** | Required: `timesheet_summary`, `project_health` |
+| **[HRMS](https://github.com/frappe/hrms)** | Required: `leave_balance` |
+| **[Next PMS](https://github.com/rtCamp/next-pms)** | Required: `capacity`, and the budget and profit tracking in `project_health` |
 | **[rtcamp](https://github.com/rtCamp/erp-rtcamp)** | Optional: `leave_balance` applies rtCamp's leave rules when it is installed |
 | **[Frappe Search](https://github.com/rtCamp/frappe_search)** | Optional: `global_search` uses it when installed, and Frappe's own search otherwise |
 
