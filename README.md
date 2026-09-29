@@ -1,1 +1,348 @@
-# rtcamp-mcp
+# rtCamp MCP
+
+A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. It cannot create, change or delete anything.
+
+Built on [frappe-mcp](https://github.com/frappe/mcp). Scaffolded from [rtCamp/frappe-skeleton](https://github.com/rtCamp/frappe-skeleton).
+
+**Endpoint:** `https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp` (Streamable HTTP, POST)
+
+## Required apps
+
+The server itself needs only Frappe. A tool whose app is missing returns an error (`project_health` just leaves out the tracking), and the other tools work as usual.
+
+| App | Needed for |
+| --- | --- |
+| **[Frappe](https://github.com/frappe/frappe)** | Everything |
+| **[ERPNext](https://github.com/frappe/erpnext)** | `timesheet_summary`, `project_health` |
+| **[HRMS](https://github.com/frappe/hrms)** | `leave_balance` |
+| **[Next PMS](https://github.com/rtCamp/next-pms)** | `capacity`, and the budget and profit tracking in `project_health` |
+| **[rtcamp](https://github.com/rtCamp/erp-rtcamp)** | Optional: `leave_balance` applies rtCamp's leave rules when it is installed |
+| **[Frappe Search](https://github.com/rtCamp/frappe_search)** | Optional: `global_search` uses it when installed, and Frappe's own search otherwise |
+
+## Installation
+
+```bash
+cd frappe-bench
+bench get-app <repository-url>
+bench --site <site> install-app rtcamp_mcp
+```
+
+## Giving someone access
+
+1. **Assign the MCP User role.** It is created on install and migrate, and grants no data access by itself. Without it every request gets HTTP 403, even for System Managers. Administrator is the one exception and needs no role.
+2. **Choose how they sign in.** With [OAuth](#oauth) there is nothing to hand out: the client opens the ERP's login page. For an API key, generate one from **My Settings → API Access → Generate Keys**, or a System Manager does it from the User record. The key acts as that user, so treat it like a password.
+
+What the user then sees is decided by their normal Frappe permissions: role permissions, user permissions, "only if creator", shared documents, permission query conditions and field permission levels. A user with only *select* permission on a DocType gets only its search fields.
+
+## Connecting a client
+
+A client can sign in with OAuth or use an API key. Both work at the same time, and either way the client acts as that user, with their permissions.
+
+| Client | Options |
+| --- | --- |
+| Claude Code, VS Code, Cursor | [OAuth](#oauth), or an API key [over HTTP](#api-key-over-http) or [with the launcher](#api-key-with-the-launcher) |
+| Claude Desktop, claude.ai | [OAuth](#oauth) as a custom connector (the site must be reachable from the internet), or an API key [with the launcher](#api-key-with-the-launcher) |
+| Other clients that can only start a local command | An API key [with the launcher](#api-key-with-the-launcher) |
+
+### OAuth
+
+The client is given only the URL. It gets HTTP 401, reads the site's sign-in details, registers itself, and opens the ERP's login page in the browser. Once the user logs in and allows access, the client receives a token, which it renews on its own.
+
+**Once per site**, in **OAuth Settings**, tick:
+
+- **Show Auth Server Metadata** and **Show Protected Resource Metadata**, which publish the `/.well-known/` pages and the header on the 401 reply that tells clients where to sign in
+- **Enable Dynamic Client Registration**, so clients register themselves
+
+**Skip Authorization** hides the Allow screen, and **Resource Name** is the name users see.
+
+**Then connect:**
+
+- **Claude Code:** add the server, then run `/mcp`, pick `rtcamp-erp` and choose **Authenticate**:
+
+  ```bash
+  claude mcp add --transport http rtcamp-erp https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp
+  ```
+
+- **Claude Desktop and claude.ai:** Settings → Connectors → **Add custom connector**, paste the endpoint URL, then **Connect**. On Team and Enterprise plans an owner adds it for the organisation.
+- **Config files** (VS Code, Cursor): `{"type": "http", "url": "https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp"}`, with no headers.
+
+Things to know:
+
+- Custom connectors in Claude Desktop and claude.ai connect from Anthropic's servers, so the site must be reachable from the internet over HTTPS. Claude Code signs in from the user's machine.
+- Outside developer mode, Frappe only registers clients whose callback address is https or a loopback IP such as `127.0.0.1`; it refuses `http://localhost`. For such a client, create an **OAuth Client** by hand and give the client its ID.
+- Open `https://<site>/.well-known/oauth-protected-resource` and check that it shows `https://` addresses. Frappe builds them from the incoming request, so a proxy that forwards plain http produces http addresses.
+- Like an API key, a Frappe OAuth token works on the whole Frappe API as that user. The read-only guarantee covers the MCP endpoint.
+- To cut a client off, set its **OAuth Bearer Token** to Revoked, or delete its **OAuth Client**.
+
+### API key over HTTP
+
+The client calls the endpoint directly and sends the key and secret as two headers, `X-API-Key` and `X-API-Secret`:
+
+```json
+{
+  "mcpServers": {
+    "rtcamp-erp": {
+      "type": "http",
+      "url": "https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp",
+      "headers": {
+        "X-API-Key": "<api_key>",
+        "X-API-Secret": "<api_secret>"
+      }
+    }
+  }
+}
+```
+
+In Claude Code, add it from the terminal:
+
+```bash
+claude mcp add --transport http rtcamp-erp https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp \
+  --header "X-API-Key: <api_key>" --header "X-API-Secret: <api_secret>"
+```
+
+The endpoint also accepts Frappe's standard `Authorization: token <api_key>:<api_secret>` header, an OAuth bearer token issued by the site, or a desk session cookie.
+
+### API key with the launcher
+
+Claude Desktop's config file only takes servers it starts as a local command, not a URL. For such clients the ERP serves a small launcher at `https://<site>/assets/rtcamp_mcp/client/rtcamp_erp_mcp.py`. The client starts it, and it passes each MCP message to the endpoint with the user's key and the ERP's reply back. It needs only [uv](https://docs.astral.sh/uv/), or Python 3.9 or later.
+
+```json
+{
+  "mcpServers": {
+    "rtcamp-erp": {
+      "command": "uv",
+      "args": ["run", "https://<site>/assets/rtcamp_mcp/client/rtcamp_erp_mcp.py"],
+      "env": {
+        "RTCAMP_ERP_URL": "https://<site>",
+        "RTCAMP_ERP_API_KEY": "<api_key>",
+        "RTCAMP_ERP_API_SECRET": "<api_secret>"
+      }
+    }
+  }
+}
+```
+
+| Setting | Required | Meaning |
+| --- | --- | --- |
+| `RTCAMP_ERP_URL` | Yes | The site's address; the launcher adds the endpoint path |
+| `RTCAMP_ERP_API_KEY` | Yes | The user's API key |
+| `RTCAMP_ERP_API_SECRET` | Yes | The user's API secret |
+| `RTCAMP_ERP_TIMEOUT` | No | Seconds to wait for a reply (default 130) |
+
+- On macOS, desktop apps don't use your shell's `PATH`. If the client can't find `uv`, put its full path (from `which uv`) in `command`.
+- `uv run <url>` fetches the launcher from the ERP each time the client starts it. To use a reviewed copy instead, download the file and set `"command": "python3", "args": ["/path/to/rtcamp_erp_mcp.py"]`.
+
+In Claude Code:
+
+```bash
+claude mcp add --transport stdio \
+  --env RTCAMP_ERP_URL=https://<site> --env RTCAMP_ERP_API_KEY=<api_key> --env RTCAMP_ERP_API_SECRET=<api_secret> \
+  rtcamp-erp -- uv run https://<site>/assets/rtcamp_mcp/client/rtcamp_erp_mcp.py
+```
+
+### Where the config goes
+
+| Client | File |
+| --- | --- |
+| Claude Desktop | Settings → Developer → Edit Config (`claude_desktop_config.json`), then restart the app |
+| Claude Code | `.mcp.json` in the project, or `claude mcp add` as above |
+| Cursor | `~/.cursor/mcp.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| VS Code | `.vscode/mcp.json`, with `"servers"` in place of `"mcpServers"` |
+
+In a `.mcp.json` shared with a team, write `"${RTCAMP_ERP_API_KEY}"` and `"${RTCAMP_ERP_API_SECRET}"` in place of the values. Claude Code then takes each person's key from their own environment, not from the file.
+
+### Checking a connection
+
+Run [MCP Inspector](https://github.com/modelcontextprotocol/inspector) against the same config file the client uses:
+
+```bash
+npx @modelcontextprotocol/inspector --cli --config claude_desktop_config.json --server rtcamp-erp --method tools/list
+```
+
+Or call the endpoint with curl:
+
+```bash
+curl -X POST https://<site>/api/method/rtcamp_mcp.mcp.handle_mcp \
+  -H "X-API-Key: <api_key>" -H "X-API-Secret: <api_secret>" -H "Content-Type: application/json" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_current_user", "arguments": {}}}'
+```
+
+| Response | Cause |
+| --- | --- |
+| HTTP 401, "Login is required" | No credentials were recognised: none were sent, the header names are misspelled, or the header login is not active on the site yet (run `migrate` after deploying). OAuth clients start sign-in here |
+| HTTP 401, other | Wrong API key or secret, one of the two headers missing, an invalid or expired OAuth token, or a disabled user's API key |
+| HTTP 403, "The 'MCP User' role is required" or "is disabled" | The user lacks the MCP User role, or is disabled |
+| HTTP 403, "Access not allowed for this URL" | The site sets Helpdesk's `block_endpoints`, whose check runs before the key headers are read and before logged-out requests reach the endpoint (so OAuth clients cannot start sign-in). Add `rtcamp_mcp.mcp.handle_mcp` to `allowed_custom_endpoints` |
+| HTTP 404, or 417 "Failed to get method" | The URL is wrong, or rtcamp_mcp is not installed on that site |
+
+Through the launcher, the same problems come back as MCP errors that say what to fix, and are also written to the client's MCP log.
+
+## Tools
+
+**Records**
+
+| Tool | What it returns |
+| --- | --- |
+| `get_current_user` | The authenticated user and their roles |
+| `list_doctypes` | DocTypes the user can read, filterable by name and module |
+| `describe_doctype` | Fields of a DocType that the user can read, including child tables |
+| `list_documents` | Records the user may see, with `fields`, `filters`, `order_by`, `limit` (≤500 by default), `offset` |
+| `count_documents` | Number of records the user may see for the given filters |
+| `search_documents` | Records of one DocType whose name, title or search fields contain some text |
+| `get_document` | One record with its child tables, after a document-level permission check |
+
+**Reports**
+
+| Tool | What it returns |
+| --- | --- |
+| `list_reports` | Saved reports (Script, Query and Custom) the user may run, filterable by name, module and DocType |
+| `describe_report` | A report's filters (name, type, options, required, default, and today's value of a computed default) |
+| `run_report` | Report rows (up to 1000 per page by default, optionally fewer columns), total row, summary cards, chart data, and the filters used |
+| `list_report_runs` | Stored runs of a background report, with the filters each ran with |
+
+**Analytics**
+
+| Tool | What it returns |
+| --- | --- |
+| `aggregate_documents` | Count, sum, avg, min or max of a DocType, grouped by up to 3 fields and/or by year, quarter or month |
+| `get_user_defaults` | Today, the user's company, currency, fiscal year and employee ID |
+
+**Record context**
+
+| Tool | What it returns |
+| --- | --- |
+| `get_linked_documents` | Records connected to a document, as in its Connections section |
+| `get_document_history` | Field changes, comments, assignments and emails on a document |
+| `global_search` | Records of any type matching some text, like the search bar (via `frappe_search` when installed) |
+| `get_tree` | A hierarchy such as Department, Account or Cost Center, up to 3 levels deep |
+
+**rtCamp shortcuts**
+
+| Tool | What it returns |
+| --- | --- |
+| `leave_balance` | Leave allocated, taken, pending and remaining per leave type, from HRMS (with rtCamp's leave rules) |
+| `timesheet_summary` | Logged and billable hours for a period, grouped by project, employee, task, date or month. For day-level detail, the Next PMS reports *Timesheet Overview* and *Employee Billable Hour* run through `run_report` |
+| `capacity` | Per employee or business unit: capacity, booked, logged, billable and spare hours, utilisation %. Uses Next PMS's resource-management rules and access check, so it matches its Resource Management views |
+| `project_health` | A project's status, schedule, tasks by status, overdue tasks and hours, plus Next PMS project tracking (budget and invoice burn, profit, contracts) for its roles, with warning signals |
+
+The rtcamp app changes some HRMS functions, such as how leave days are counted, when its hooks module is imported. Outside developer mode a worker that has only served API calls may not have imported it yet, so the endpoint imports every installed app's hooks module before running a tool, as a desk page load does.
+
+**Prompt templates** (listed by MCP clients as ready-made prompts; in Claude Code, as slash commands): `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
+
+### Reports
+
+Reports run through the same code as the desk report view. A user sees a report only if they have one of its roles and "report" permission on its DocType, and rows are filtered by their user permissions.
+
+- **Filters are sent the way the desk sends them.** Left-out filters get their defaults, including computed ones such as "a month ago" or the user's company. Only filters with a value are sent; an empty multi-select is sent as `[]`. Required filters without a default must be passed. Unknown filter names are refused when the report's filters are all known. The result echoes the filters used.
+- **Background ("prepared") reports** return a stored run. `list_report_runs` shows the runs and their filters, and `stored_run` reads one exactly. With no matching run, the client can pass `run_now: true` to run the report directly. That is still read-only, but can be slow.
+- **Report Builder reports** are saved list views; use `list_documents` on their DocType instead.
+- **Filter values** containing quotes, backslashes, semicolons or SQL comments are refused, in case a report builds SQL from them by hand.
+
+### Record context
+
+Connections, trees and search results only include records the user can read. The desk's own Connections counts and tree view skip that check.
+
+## How read-only is enforced
+
+- Only read tools exist, and every one is annotated `readOnlyHint: true`.
+- Each tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
+- Any single query that runs longer than 90 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold a web worker.
+- Tool arguments are checked against each tool's schema, and extra arguments are rejected, so a client cannot pass something like `ignore_permissions`. Fields, filters, group-by and order-by must be plain fieldnames the user can read, and filter operators come from a fixed list. SQL expressions and functions are refused.
+- Access (logged in, enabled, MCP User role) is checked once for the request and again on every tool call. Logged-out requests get HTTP 401 before any tool code is loaded.
+- The `X-API-Key` and `X-API-Secret` headers are checked by the same Frappe function as the `Authorization` header, and only on the MCP endpoint; every other URL ignores them.
+
+## Call log
+
+Every tool call is logged as one JSON line in `sites/<site>/logs/rtcamp_mcp.log`: user, tool, arguments, outcome (or error), duration and response size. It is written to the file only, never the database.
+
+## Configuration
+
+These limits can be changed per site in `sites/<site>/site_config.json`, or for every site on the bench in `sites/common_site_config.json`, under an `rtcamp_mcp` key. Only list the ones you want to change:
+
+```json
+"rtcamp_mcp": {
+    "max_statement_seconds": 90,
+    "call_log": "rtcamp_mcp",
+    "default_page_length": 50,
+    "max_page_length": 500,
+    "default_report_rows": 100,
+    "max_report_rows": 1000
+}
+```
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `max_statement_seconds` | 90 | Longest a single database query in a tool call may run before it is stopped |
+| `call_log` | `rtcamp_mcp` | Name of the call log file (`sites/<site>/logs/<call_log>.log`) |
+| `default_page_length` | 50 | Rows returned by `list_documents` and `search_documents` when no `limit` is given |
+| `max_page_length` | 500 | Most rows or groups any listing tool returns, whatever `limit` asks for |
+| `default_report_rows` | 100 | Report rows `run_report` returns when no `limit` is given |
+| `max_report_rows` | 1000 | Most report rows `run_report` returns per call |
+
+Or from the command line: `bench --site <site> set-config -p rtcamp_mcp '{"max_page_length": 50}'`.
+
+Changes apply within a minute, with no restart, because Frappe re-reads config files every 60 seconds. Invalid values (not a positive number, or an empty log name) fall back to the default. A site's `rtcamp_mcp` block replaces the bench-wide one as a whole, so repeat any bench-wide values the site should keep. The defaults live in `rtcamp_mcp/utils/contants.py`.
+
+## Always hidden
+
+Some data holds live credentials in plain-text fields, so it is never returned, whatever the user's permissions: `OAuth Bearer Token`, `OAuth Authorization Code`, `OAuth Client`, and `User.reset_password_key`. See `rtcamp_mcp/utils/contants.py`. Child-table DocTypes are read through their parent. Virtual DocTypes are not supported, because their controllers can run code outside the database's read-only guarantee.
+
+## Development
+
+### Tests
+
+```bash
+bench --site <site> run-tests --app rtcamp_mcp
+```
+
+If another app's test setup fails on the bench, add `--lightmode`.
+
+| File | Covers |
+| --- | --- |
+| `test_mcp.py` | Tools, permissions, the read-only guarantee and the call log |
+| `test_reports.py` | Report filters, defaults and result shaping |
+| `test_settings.py` | The site config limits |
+| `test_auth.py` | Login with the `X-API-Key` and `X-API-Secret` headers |
+| `test_client.py` | The launcher, run against a local stub of the endpoint |
+
+`test_mcp.py` commits its fixtures (two `@example.com` users and some ToDos with a comment and an edit) and deletes them afterwards, because each tool call starts its own read-only transaction. The other tests roll back or need no data.
+
+### Linting
+
+The app uses ruff with the settings in `pyproject.toml`. The launcher runs on users' machines rather than in the bench, so ruff checks it as Python 3.9 code (`per-file-target-version`).
+
+### File structure
+
+```
+rtcamp_mcp
+├── auth.py                   # login with the X-API-Key and X-API-Secret headers on the MCP endpoint
+├── hooks.py                  # install and migrate hooks, and the auth hook
+├── install.py                # creates the MCP User role
+├── migrate.py                # re-creates the role if it is missing
+├── mcp
+│   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools
+│   ├── access.py             # MCP User check, read-only transaction, time limit, call log
+│   ├── analytics_tools.py    # aggregation and user defaults
+│   ├── context_tools.py      # linked documents, history, global search, trees
+│   ├── defaults.py           # server-side values for the desk's JS filter defaults
+│   ├── prompts.py            # prompt templates
+│   ├── query.py              # validation of fields, filters and order_by
+│   ├── reports.py            # report discovery, filters, stored runs and result shaping
+│   ├── rtcamp_tools.py       # leave balance, timesheets, capacity, project health
+│   ├── settings.py           # limits a site can override under "rtcamp_mcp" in its config
+│   └── tools.py              # record and report tools
+├── public
+│   └── client
+│       └── rtcamp_erp_mcp.py # the launcher, served at /assets/rtcamp_mcp/client/
+├── tests                     # see Tests above
+└── utils
+    └── contants.py           # role and header names, default limits, always-hidden data
+```
+
+## References
+
+- [Model Context Protocol](https://modelcontextprotocol.io)
+- [frappe-mcp](https://github.com/frappe/mcp)
+- [Frappe REST API and authentication](https://docs.frappe.io/framework/user/en/api/rest)
+- [Frappe hooks](https://docs.frappe.io/framework/user/en/python-api/hooks)
