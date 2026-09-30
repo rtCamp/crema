@@ -170,15 +170,13 @@ def parse_order_by(meta: Meta, order_by: str | None) -> str | None:
 def parse_page(limit: int | None, offset: int, *, reports: bool = False) -> tuple[int, int]:
     """Apply the site's default and maximum to `limit`, and reject a negative `offset`.
 
-    Report rows use default_report_rows and max_report_rows; everything else default_page_length
-    and max_page_length.
+    Listings use default_page_length and max_page_length. Report rows use max_report_rows for both.
     """
     if offset < 0:
         frappe.throw(_("offset must not be negative"))
-    kind = "report_rows" if reports else "page_length"
-    maximum = get_setting(f"max_{kind}")
+    maximum = get_setting("max_report_rows" if reports else "max_page_length")
     if limit is None:
-        limit = get_setting(f"default_{kind}")
+        limit = maximum if reports else get_setting("default_page_length")
     return max(1, min(limit, maximum)), offset
 
 

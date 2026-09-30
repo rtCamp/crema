@@ -8,11 +8,12 @@ Ref:
 
 import frappe
 
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE
+from rtcamp_mcp.utils.contants import MCP_USER_ROLE, SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
 
 
 def after_install():
     create_mcp_role()
+    create_mcp_settings()
 
 
 def create_mcp_role():
@@ -24,3 +25,20 @@ def create_mcp_role():
         return
 
     frappe.get_doc({"doctype": "Role", "role_name": MCP_USER_ROLE, "desk_access": 0}).insert(ignore_permissions=True)
+
+
+def create_mcp_settings():
+    """Save MCP Settings with its defaults, filling in any field that has no value yet.
+
+    Frappe shows a Single DocType's defaults only until it is first saved, so they are stored.
+    Values already set are kept. Runs on install, and on existing sites through the
+    set_mcp_settings_defaults patch (Frappe marks every patch as done when an app is installed).
+    """
+    stored = frappe.db.get_singles_dict(SETTINGS_DOCTYPE)
+    missing = {name: default for name, default in SETTINGS_DEFAULTS.items() if not stored.get(name)}
+    if not missing:
+        return
+
+    settings = frappe.get_single(SETTINGS_DOCTYPE)
+    settings.update(missing)
+    settings.save(ignore_permissions=True)

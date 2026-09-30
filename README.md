@@ -198,7 +198,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | --- | --- |
 | `list_reports` | Saved reports (Script, Query and Custom) the user may run, filterable by name, module and DocType |
 | `describe_report` | A report's filters (name, type, options, required, default, and today's value of a computed default) |
-| `run_report` | Report rows (up to 1000 per page by default, optionally fewer columns), total row, summary cards, chart data, and the filters used |
+| `run_report` | Report rows (up to 1000 per call, optionally fewer columns), total row, summary cards, chart data, and the filters used. For a background report with no stored run yet, it starts one and tells the client to wait |
 | `list_report_runs` | Stored runs of a background report, with the filters each ran with |
 
 **Analytics**
@@ -235,7 +235,19 @@ The rtcamp app changes some HRMS functions, such as how leave days are counted, 
 Reports run through the same code as the desk report view. A user sees a report only if they have one of its roles and "report" permission on its DocType, and rows are filtered by their user permissions.
 
 - **Filters are sent the way the desk sends them.** Left-out filters get their defaults, including computed ones such as "a month ago" or the user's company. Only filters with a value are sent; an empty multi-select is sent as `[]`. Required filters without a default must be passed. Unknown filter names are refused when the report's filters are all known. The result echoes the filters used.
-- **Background ("prepared") reports** return a stored run. `list_report_runs` shows the runs and their filters, and `stored_run` reads one exactly. With no matching run, the client can pass `run_now: true` to run the report directly. That is still read-only, but can be slow.
+- **Background ("prepared") reports** are the ones the ERP generates in the background because they take long. `run_report` checks for one automatically:
+  - **A stored run with the same filters exists:** it returns that, with `stored_run` and `prepared_at`, so the client can say how old it is. Frappe keeps each stored run for the user who started it, so users only ever see their own.
+  - **None exists:** it starts one and returns no rows, just a status and a message telling the client to have the user wait, then ask again with the same filters:
+
+    | Status | Meaning |
+    | --- | --- |
+    | `queued` | A run has just been started |
+    | `preparing` | A run with these filters is already on its way |
+    | `failed` | The last run with these filters failed; its error is included. `refresh: true` tries again |
+    | `busy` | The user already has 3 runs on their way (`MAX_QUEUED_REPORT_RUNS`) |
+
+  - **How a run is started:** the MCP request queues a small job on the short queue, running as the same user. That job does what the desk's **Generate New Report** button does: it creates a Prepared Report, which Frappe runs on the long queue with that user's permissions, for up to 25 minutes. The MCP request itself writes nothing to the database. A fixed job ID, plus a check for runs already on their way, means asking twice doesn't start two runs.
+  - `refresh: true` starts a new run even when a stored one exists. `run_now: true` runs the report directly during the call instead, which suits only reports that finish in under about two minutes. `list_report_runs` shows the user's runs, and `stored_run` reads one exactly.
 - **Report Builder reports** are saved list views; use `list_documents` on their DocType instead.
 - **Filter values** containing quotes, backslashes, semicolons or SQL comments are refused, in case a report builds SQL from them by hand.
 
@@ -245,44 +257,34 @@ Connections, trees and search results only include records the user can read. Th
 
 ## How read-only is enforced
 
-- Only read tools exist, and every one is annotated `readOnlyHint: true`.
+- Only read tools exist, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's.
 - Each tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
-- Any single query that runs longer than 90 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold a web worker.
+- Any single query that runs longer than 120 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold the database indefinitely. The web server's own request timeout (120 seconds on a default bench) can end the request sooner.
 - Tool arguments are checked against each tool's schema, and extra arguments are rejected, so a client cannot pass something like `ignore_permissions`. Fields, filters, group-by and order-by must be plain fieldnames the user can read, and filter operators come from a fixed list. SQL expressions and functions are refused.
 - Access (logged in, enabled, MCP User role) is checked once for the request and again on every tool call. Logged-out requests get HTTP 401 before any tool code is loaded.
 - The `X-API-Key` and `X-API-Secret` headers are checked by the same Frappe function as the `Authorization` header, and only on the MCP endpoint; every other URL ignores them.
 
 ## Call log
 
-Every tool call is logged as one JSON line in `sites/<site>/logs/rtcamp_mcp.log`: user, tool, arguments, outcome (or error), duration and response size. It is written to the file only, never the database.
+Every tool call is logged as one JSON line in `sites/<site>/logs/rtcamp_mcp.log` (the name is set in [MCP Settings](#configuration)): user, tool, arguments, outcome (or error), duration and response size. It is written to the file only, never the database.
 
 ## Configuration
 
-These limits can be changed per site in `sites/<site>/site_config.json`, or for every site on the bench in `sites/common_site_config.json`, under an `rtcamp_mcp` key. Only list the ones you want to change:
+The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), which System Managers can edit. The defaults below are stored when the app is installed, and on existing sites by the `rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults` patch, which runs once on migrate. Values already saved are kept.
 
-```json
-"rtcamp_mcp": {
-    "max_statement_seconds": 90,
-    "call_log": "rtcamp_mcp",
-    "default_page_length": 50,
-    "max_page_length": 500,
-    "default_report_rows": 100,
-    "max_report_rows": 1000
-}
-```
+| Field | Setting | Default | What it controls |
+| --- | --- | --- | --- |
+| Query Time Limit (Seconds) | `max_statement_seconds` | 120 | Longest a single database query in a tool call may run before it is stopped. The web server's own request timeout can end the request sooner |
+| Default Rows | `default_page_length` | 50 | Rows returned by `list_documents` and `search_documents` when no `limit` is given |
+| Max Rows | `max_page_length` | 500 | Most rows or groups any listing tool returns, whatever `limit` asks for |
+| Max Report Rows | `max_report_rows` | 1000 | Most report rows `run_report` returns per call, and what it returns when no `limit` is given |
+| Call Log Name | `call_log` | `rtcamp_mcp` | Name of the call log file, `sites/<site>/logs/<name>.log` |
 
-| Setting | Default | What it controls |
-| --- | --- | --- |
-| `max_statement_seconds` | 90 | Longest a single database query in a tool call may run before it is stopped |
-| `call_log` | `rtcamp_mcp` | Name of the call log file (`sites/<site>/logs/<call_log>.log`) |
-| `default_page_length` | 50 | Rows returned by `list_documents` and `search_documents` when no `limit` is given |
-| `max_page_length` | 500 | Most rows or groups any listing tool returns, whatever `limit` asks for |
-| `default_report_rows` | 100 | Report rows `run_report` returns when no `limit` is given |
-| `max_report_rows` | 1000 | Most report rows `run_report` returns per call |
-
-Or from the command line: `bench --site <site> set-config -p rtcamp_mcp '{"max_page_length": 50}'`.
-
-Changes apply within a minute, with no restart, because Frappe re-reads config files every 60 seconds. Invalid values (not a positive number, or an empty log name) fall back to the default. A site's `rtcamp_mcp` block replaces the bench-wide one as a whole, so repeat any bench-wide values the site should keep. The defaults live in `rtcamp_mcp/utils/contants.py`.
+- **Changes apply from the next tool call**, with no restart: saving clears Frappe's cached copy of the settings.
+- **Saving refuses invalid values:** a limit of 0 or less, Default Rows above Max Rows, or a log name with anything but letters, digits, hyphens and underscores. The log name becomes a file name, so it can't point outside `logs/`.
+- **Changes are recorded in the document's history** (Track Changes is on).
+- **On a site not yet migrated since MCP Settings was added**, the server uses the defaults from `rtcamp_mcp/utils/contants.py`. So does any setting without a valid value.
+- **The `rtcamp_mcp` block in `site_config.json` is no longer read.** Earlier versions used it, so move any changed values into MCP Settings and remove the block.
 
 ## Always hidden
 
@@ -302,11 +304,13 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | --- | --- |
 | `test_mcp.py` | Tools, permissions, the read-only guarantee and the call log |
 | `test_reports.py` | Report filters, defaults and result shaping |
-| `test_settings.py` | The site config limits |
+| `test_settings.py` | Reading the limits from MCP Settings, and storing their defaults |
+| `test_background_reports.py` | Starting and reporting background runs of prepared reports |
 | `test_auth.py` | Login with the `X-API-Key` and `X-API-Secret` headers |
 | `test_client.py` | The launcher, run against a local stub of the endpoint |
 | `test_endpoint.py` | Serving the server at `/mcp` |
 | `test_oauth.py` | Registering clients with an `http://localhost` callback |
+| `rtcamp_mcp/doctype/mcp_settings/test_mcp_settings.py` | Validation when MCP Settings is saved |
 
 `test_mcp.py` commits its fixtures (two `@example.com` users and some ToDos with a comment and an edit) and deletes them afterwards, because each tool call starts its own read-only transaction. The other tests roll back or need no data.
 
@@ -322,8 +326,11 @@ rtcamp_mcp
 ├── endpoint.py               # serves the MCP server at /mcp
 ├── oauth.py                  # OAuth client registration with an http://localhost callback
 ├── hooks.py                  # install and migrate hooks, the /mcp route, the auth hook and the registration override
-├── install.py                # creates the MCP User role
+├── install.py                # creates the MCP User role and stores the MCP Settings defaults
 ├── migrate.py                # re-creates the role if it is missing
+├── patches
+│   └── v1_0
+│       └── set_mcp_settings_defaults.py  # stores the MCP Settings defaults on existing sites
 ├── mcp
 │   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools
 │   ├── access.py             # MCP User check, read-only transaction, time limit, call log
@@ -334,11 +341,14 @@ rtcamp_mcp
 │   ├── query.py              # validation of fields, filters and order_by
 │   ├── reports.py            # report discovery, filters, stored runs and result shaping
 │   ├── rtcamp_tools.py       # leave balance, timesheets, capacity, project health
-│   ├── settings.py           # limits a site can override under "rtcamp_mcp" in its config
+│   ├── settings.py           # reads the limits from MCP Settings, with fallbacks
 │   └── tools.py              # record and report tools
 ├── public
 │   └── client
 │       └── rtcamp_erp_mcp.py # the launcher, served at /assets/rtcamp_mcp/client/
+├── rtcamp_mcp
+│   └── doctype
+│       └── mcp_settings      # the MCP Settings DocType, its validation and tests
 ├── tests                     # see Tests above
 └── utils
     └── contants.py           # role and header names, default limits, always-hidden data

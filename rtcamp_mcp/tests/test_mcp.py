@@ -5,6 +5,7 @@ fixtures are committed in setUpClass and deleted again by a class cleanup.
 """
 
 import json
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import frappe
@@ -144,7 +145,9 @@ class TestMCP(IntegrationTestCase):
         tools = rpc(mcp, "tools/list")["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, TOOLS)
         for tool in tools:
-            self.assertTrue(tool["annotations"]["readOnlyHint"], tool["name"])
+            # run_report can start a background run of a prepared report, so it does not claim to
+            # be read-only, although its own database access is.
+            self.assertEqual(tool["annotations"]["readOnlyHint"], tool["name"] != "run_report", tool["name"])
             self.assertFalse(tool["annotations"]["destructiveHint"], tool["name"])
 
     def test_write_tools_do_not_exist(self):
@@ -278,10 +281,13 @@ class TestMCP(IntegrationTestCase):
     def test_report_filter_values_are_checked(self):
         self.assertIn("quotes", self.tool_error("run_report", report="ToDo", filters={"status": "x' or 1=1 --"}))
 
-    def test_background_report_runs_only_when_asked(self):
+    def test_run_now_runs_a_background_report_directly(self):
         not_prepared = {"prepared_report": True, "doc": None}
-        with patch("rtcamp_mcp.mcp.reports.run_query_report", return_value=not_prepared) as run:
-            self.assertEqual(self.tool_data("run_report", report="ToDo")["status"], "not_prepared")
+        with (
+            background_report(stored=None),
+            patch("rtcamp_mcp.mcp.reports.run_query_report", return_value=not_prepared) as run,
+        ):
+            self.tool_data("run_report", report="ToDo")
             self.assertFalse(run.call_args.kwargs["ignore_prepared_report"])
             self.tool_data("run_report", report="ToDo", run_now=True)
             self.assertTrue(run.call_args.kwargs["ignore_prepared_report"])
@@ -391,29 +397,47 @@ class TestMCP(IntegrationTestCase):
         result = rpc(mcp, "prompts/get", {"name": "project_health_check", "arguments": {"project": "PROJ-1"}})["result"]
         self.assertIn("PROJ-1", result["messages"][0]["content"]["text"])
 
+    def test_a_background_report_without_a_stored_run_is_started(self):
+        with background_report(stored=None) as enqueue:
+            data = self.tool_data("run_report", report="ToDo")
+        self.assertEqual((data["status"], data["filters"]), ("queued", {}))
+        self.assertIn("call run_report again with the same filters", data["message"])
+        self.assertEqual(enqueue.call_args.kwargs["report_name"], "ToDo")
+
+    def test_a_stored_run_is_returned_and_refresh_starts_a_new_one(self):
+        stored = frappe._dict(name="stored-run-1", modified="2026-09-29 10:00:00")
+        with background_report(stored=stored) as enqueue:
+            data = self.tool_data("run_report", report="ToDo")
+            self.assertEqual((data["stored_run"], data["rows"]), ("stored-run-1", [{"name": "A"}]))
+            enqueue.assert_not_called()
+
+            self.assertEqual(self.tool_data("run_report", report="ToDo", refresh=True)["status"], "queued")
+            enqueue.assert_called_once()
+
     def test_slow_queries_are_stopped(self):
         before = frappe.db.sql("select @@session.max_statement_time")[0][0]
-        with site_config(max_statement_seconds=1):
+        with mcp_settings(max_statement_seconds=1):
             with self.assertRaises(frappe.QueryTimeoutError), read_only_transaction():
                 frappe.db.sql("select sleep(3)")
         self.assertEqual(frappe.db.sql("select @@session.max_statement_time")[0][0], before)
 
-    def test_page_limits_come_from_site_config(self):
+    def test_page_limits_come_from_mcp_settings(self):
         filters = {"description": ["like", f"{TODO_PREFIX}%"]}
-        with site_config(default_page_length=1, max_page_length=1):
+        with mcp_settings(default_page_length=1, max_page_length=1):
             for limit in (None, 50):
                 arguments = {"limit": limit} if limit else {}
                 data = self.tool_data("list_documents", doctype="ToDo", filters=filters, **arguments)
                 self.assertEqual((len(data["data"]), data["has_more"]), (1, True), limit)
 
-    def test_report_rows_come_from_site_config(self):
+    def test_report_rows_come_from_mcp_settings(self):
         report = "Database Storage Usage By Tables"
-        with site_config(default_report_rows=1, max_report_rows=2):
-            self.assertEqual(len(self.tool_data("run_report", report=report)["rows"]), 1)
+        with mcp_settings(max_report_rows=2):
+            self.assertEqual(len(self.tool_data("run_report", report=report)["rows"]), 2)
+            self.assertEqual(len(self.tool_data("run_report", report=report, limit=1)["rows"]), 1)
             self.assertEqual(len(self.tool_data("run_report", report=report, limit=10)["rows"]), 2)
 
-    def test_call_log_name_comes_from_site_config(self):
-        with site_config(call_log="mcp_audit"), patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
+    def test_call_log_name_comes_from_mcp_settings(self):
+        with mcp_settings(call_log="mcp_audit"), patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
             self.tool_data("get_current_user")
         logger.assert_called_with("mcp_audit", allow_site=True)
 
@@ -431,9 +455,27 @@ class TestMCP(IntegrationTestCase):
         self.assertEqual(entries[1]["arguments"], {"report": "ToDo", "stored_run": "missing"})
 
 
-def site_config(**settings):
-    """Temporarily set this site's "rtcamp_mcp" config section."""
-    return patch.dict(frappe.local.conf, {"rtcamp_mcp": settings})
+@contextmanager
+def background_report(stored):
+    """Treat the ToDo report as a background report whose stored run for the user is `stored`."""
+    output = {
+        "prepared_report": True,
+        "doc": stored,
+        "columns": [{"fieldname": "name", "label": "Name"}],
+        "result": [{"name": "A"}] if stored else [],
+    }
+    with (
+        patch("rtcamp_mcp.mcp.reports.get_permitted_report", return_value=frappe._dict(prepared_report=1)),
+        patch("rtcamp_mcp.mcp.reports.run_query_report", return_value=output),
+        patch("rtcamp_mcp.mcp.reports.is_job_enqueued", return_value=False),
+        patch("rtcamp_mcp.mcp.reports.frappe.enqueue") as enqueue,
+    ):
+        yield enqueue
+
+
+def mcp_settings(**values):
+    """Temporarily use these MCP Settings values (without saving them)."""
+    return patch("rtcamp_mcp.mcp.settings.stored_settings", return_value=values)
 
 
 def make_user(email: str, roles: list[str]) -> None:

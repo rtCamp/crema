@@ -29,7 +29,10 @@ from rtcamp_mcp.mcp.reports import (
     get_report_filters,
     get_report_runs,
     get_runnable_reports,
+    read_stored_run,
+    resolve_report_call,
     shape_report_result,
+    start_stored_run,
 )
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
@@ -292,7 +295,7 @@ def describe_report(report: str) -> dict:
     return description
 
 
-@read_only_tool(mcp, title="Run report")
+@read_only_tool(mcp, title="Run report", read_only_hint=False)
 def run_report(
     report: str,
     filters: dict | None = None,
@@ -300,6 +303,7 @@ def run_report(
     limit: int | None = None,
     offset: int = 0,
     run_now: bool = False,
+    refresh: bool = False,
     stored_run: str | None = None,
 ) -> dict:
     """Run a saved report as the current user and return its rows, totals, summary and chart.
@@ -308,32 +312,39 @@ def run_report(
     ERP would use; required ones without a default must be passed. Dates are "YYYY-MM-DD", check
     filters are 0 or 1, and multi-select filters take a list. The result echoes the filters used.
 
+    Some reports take long, so the ERP prepares them in the background. For those, the result
+    comes from the user's latest stored run with the same filters (see stored_run and prepared_at
+    in the result). When there is none, a background run is started automatically and no rows
+    are returned: status "queued" (just started), "preparing" (already on its way), "failed" or
+    "busy" comes with a message. Tell the user to wait a few minutes, then call run_report again
+    with the same filters.
+
     Args:
         report: Report name as returned by list_reports.
         filters: Filter values keyed by filter fieldname, e.g. {"from_date": "2026-09-01"}.
         columns: Only return these column fieldnames, to keep wide reports small.
-        limit: Maximum number of rows to return. Defaults to the site's default_report_rows (100)
-            and is capped at its max_report_rows (1000).
+        limit: Maximum number of rows to return. Defaults to, and is capped at, the site's
+            max_report_rows (1000).
         offset: Number of rows to skip, for paging through a large result.
-        run_now: For reports prepared in the background, run the report now instead of reading
-            a stored run. This can be slow for large reports.
+        run_now: For a report prepared in the background, run it now, during this call, instead.
+            Only for ones that finish quickly: the call is stopped after about two minutes.
+        refresh: For a report prepared in the background, start a new background run even if a
+            stored one exists, e.g. when it is out of date or the last run failed.
         stored_run: Read this stored run of a background report (an id from list_report_runs),
             with the filters it was run with. Do not pass filters with it.
     """
     limit, offset = parse_page(limit, offset, reports=True)
-    applied_filters, data = execute_report(report, filters, run_now=run_now, stored_run=stored_run)
 
-    if data.get("prepared_report") and not data.get("doc"):
-        return {
-            "report": report,
-            "filters": applied_filters,
-            "status": "not_prepared",
-            "message": _(
-                "This report is prepared in the background and has no stored run for these filters. "
-                "Use list_report_runs to find one, or call run_report again with run_now=true to run "
-                "it now; that may be slow."
-            ),
-        }
+    if stored_run:
+        applied_filters, data = read_stored_run(report, filters, stored_run)
+    else:
+        call = resolve_report_call(report, filters)
+        if call.runs_in_background and refresh and not run_now:
+            return {"report": report, "filters": call.applied, **start_stored_run(call, refresh=True)}
+        data = execute_report(call, run_now=run_now)
+        if data.get("prepared_report") and not data.get("doc"):
+            return {"report": report, "filters": call.applied, **start_stored_run(call)}
+        applied_filters = call.applied
 
     result = {"report": report, "filters": applied_filters, **shape_report_result(data, columns, limit, offset)}
     if data.get("prepared_report"):

@@ -27,20 +27,31 @@ MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
 API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
 
-# Site config key under which a site can override the limits below; see rtcamp_mcp/mcp/settings.py.
-CONFIG_KEY = "rtcamp_mcp"
+# MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
+SETTINGS_DOCTYPE = "MCP Settings"
 
-# Defaults of the site-configurable limits (lower-case names in the config, e.g. max_page_length).
-# Longest a single database query may run inside a tool call before it is stopped.
-# Kept below the 120 s web worker timeout, so a slow query fails cleanly instead of killing the worker.
-MAX_STATEMENT_SECONDS = 90
+# Defaults of the limits in MCP Settings, and of its fields (lower-case, e.g. max_page_length).
+# Longest a single database query may run inside a tool call before it is stopped. The web server's
+# own request timeout (120 s on a default bench) can end the whole request sooner.
+MAX_STATEMENT_SECONDS = 120
 # Each tool call is logged to logs/<CALL_LOG>.log (file only, never the database).
 CALL_LOG = "rtcamp_mcp"
 # Rows returned when a tool call leaves out `limit`, and the most a call may ask for.
 DEFAULT_PAGE_LENGTH = 50
 MAX_PAGE_LENGTH = 500
-DEFAULT_REPORT_ROWS = 100
+# Most report rows run_report returns per call, and also what it returns when `limit` is left out:
+# a report is computed in full on every run, so returning fewer rows saves nothing on the server.
 MAX_REPORT_ROWS = 1000
+SETTINGS_DEFAULTS = {
+    "max_statement_seconds": MAX_STATEMENT_SECONDS,
+    "call_log": CALL_LOG,
+    "default_page_length": DEFAULT_PAGE_LENGTH,
+    "max_page_length": MAX_PAGE_LENGTH,
+    "max_report_rows": MAX_REPORT_ROWS,
+}
+
+# Background (prepared) reports that one user may have queued or running at once through the MCP.
+MAX_QUEUED_REPORT_RUNS = 3
 
 FILTER_OPERATORS = frozenset({"=", "!=", ">", "<", ">=", "<=", "like", "not like", "in", "not in", "between", "is"})
 
