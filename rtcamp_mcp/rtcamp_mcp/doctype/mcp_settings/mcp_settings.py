@@ -8,7 +8,13 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
-LIMITS = ("max_statement_seconds", "default_page_length", "max_page_length", "max_report_rows")
+LIMITS = (
+    "max_statement_seconds",
+    "default_page_length",
+    "max_page_length",
+    "max_report_rows",
+    "max_client_registrations_per_hour",
+)
 # The call log name becomes a file name under logs/, so it must not be able to leave that folder.
 LOG_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -24,6 +30,7 @@ class MCPSettings(Document):
 
         call_log: DF.Data
         default_page_length: DF.Int
+        max_client_registrations_per_hour: DF.Int
         max_page_length: DF.Int
         max_report_rows: DF.Int
         max_statement_seconds: DF.Int

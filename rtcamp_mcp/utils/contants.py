@@ -42,12 +42,18 @@ MAX_PAGE_LENGTH = 500
 # Most report rows run_report returns per call, and also what it returns when `limit` is left out:
 # a report is computed in full on every run, so returning fewer rows saves nothing on the server.
 MAX_REPORT_ROWS = 1000
+# OAuth client registrations allowed per IP address per hour. Registration needs no login, so this
+# bounds how many OAuth Client records anyone can create. A client registers once when it is first
+# connected, but people in one office may share an IP address, hence more than a handful. Frappe
+# counts each registration URL separately (see rtcamp_mcp/oauth.py).
+MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "call_log": CALL_LOG,
     "default_page_length": DEFAULT_PAGE_LENGTH,
     "max_page_length": MAX_PAGE_LENGTH,
     "max_report_rows": MAX_REPORT_ROWS,
+    "max_client_registrations_per_hour": MAX_CLIENT_REGISTRATIONS_PER_HOUR,
 }
 
 # Background (prepared) reports that one user may have queued or running at once through the MCP.

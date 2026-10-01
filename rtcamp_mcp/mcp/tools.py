@@ -331,7 +331,8 @@ def run_report(
         refresh: For a report prepared in the background, start a new background run even if a
             stored one exists, e.g. when it is out of date or the last run failed.
         stored_run: Read this stored run of a background report (an id from list_report_runs),
-            with the filters it was run with. Do not pass filters with it.
+            with the filters it was run with. Only the user's own runs can be read. Do not pass
+            filters with it.
     """
     limit, offset = parse_page(limit, offset, reports=True)
 
@@ -355,10 +356,11 @@ def run_report(
 
 @read_only_tool(mcp, title="List stored report runs")
 def list_report_runs(report: str, limit: int = 20) -> dict:
-    """List the stored runs of a report prepared in the background, newest first.
+    """List the user's own stored runs of a report prepared in the background, newest first.
 
     Each run shows the filters it was run with. Pass a run's id as stored_run to run_report to
-    read exactly that result, e.g. one someone generated in the ERP.
+    read exactly that result, e.g. one the user generated in the ERP. Runs started by other people
+    are not listed: their output reflects those people's permissions.
 
     Args:
         report: Report name as returned by list_reports.

@@ -16,7 +16,13 @@ class TestMCPSettings(UnitTestCase):
         settings().validate()
 
     def test_limits_must_be_greater_than_zero(self):
-        for fieldname in ("max_statement_seconds", "default_page_length", "max_page_length", "max_report_rows"):
+        for fieldname in (
+            "max_statement_seconds",
+            "default_page_length",
+            "max_page_length",
+            "max_report_rows",
+            "max_client_registrations_per_hour",
+        ):
             with self.assertRaises(frappe.ValidationError, msg=fieldname):
                 settings(**{fieldname: 0}).validate()
 

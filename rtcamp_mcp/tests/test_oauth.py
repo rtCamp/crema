@@ -1,7 +1,8 @@
 """Dynamic client registration with Claude Code's http://localhost sign-in callback.
 
 Registrations run through Frappe's handler, so the override hook applies, with developer mode
-off unless a test says otherwise. Created clients are rolled back with the class.
+off unless a test says otherwise. Created clients are rolled back with the class. Each test starts
+with a fresh rate-limit count for the client's (documentation-range) IP address.
 """
 
 import json
@@ -17,6 +18,7 @@ from werkzeug.wrappers import Request, Response
 
 REGISTER = "frappe.integrations.oauth2.register_client"
 CALLBACK = "http://localhost:41234/callback"
+CLIENT_IP = "192.0.2.10"
 
 
 def claude_code(**metadata) -> dict:
@@ -31,7 +33,15 @@ def claude_code(**metadata) -> dict:
     }
 
 
+def reset_rate_limit(ip: str = CLIENT_IP) -> None:
+    frappe.cache.delete_keys(f"rl:{REGISTER}:{ip}")
+
+
 class TestLocalhostRegistration(IntegrationTestCase):
+    def setUp(self):
+        reset_rate_limit()
+        self.addCleanup(reset_rate_limit)
+
     @contextmanager
     def site(self, registration_enabled=True, developer_mode=False):
         get_cached_value = frappe.get_cached_value
@@ -47,9 +57,14 @@ class TestLocalhostRegistration(IntegrationTestCase):
         ):
             yield
 
-    def register(self, metadata: dict, **site) -> tuple[int, dict]:
+    def register(self, metadata: dict, ip: str = CLIENT_IP, **site) -> tuple[int, dict]:
         request = Request(EnvironBuilder(method="POST", json=metadata).get_environ())
-        with self.site(**site), patch.object(frappe.local, "request", request, create=True):
+        with (
+            self.site(**site),
+            patch.object(frappe.local, "request", request, create=True),
+            patch.object(frappe.local, "request_ip", ip),
+            patch.dict(frappe.local.form_dict, {"cmd": REGISTER}),
+        ):
             response = execute_cmd(REGISTER)
         return response.status_code, json.loads(response.get_data())
 
@@ -93,3 +108,24 @@ class TestLocalhostRegistration(IntegrationTestCase):
     def test_nothing_is_registered_when_registration_is_off(self):
         with self.assertRaises(NotFound):
             self.register(claude_code(), registration_enabled=False)
+
+    def test_registrations_are_rate_limited_per_ip_address_as_set_in_mcp_settings(self):
+        frappes_reply = Response("{}", status=201, mimetype="application/json")
+        https_client = claude_code(redirect_uris=["https://claude.ai/api/mcp/auth_callback"])
+        other_ip = "192.0.2.11"
+        reset_rate_limit(other_ip)
+        self.addCleanup(reset_rate_limit, other_ip)
+        limit = 3
+
+        with (
+            patch("rtcamp_mcp.mcp.settings.stored_settings", return_value={"max_client_registrations_per_hour": limit}),
+            patch("frappe.integrations.oauth2.register_client", return_value=frappes_reply),
+        ):
+            for _ in range(limit):
+                self.assertEqual(self.register(https_client)[0], 201)
+            with self.assertRaises(frappe.RateLimitExceededError):  # answered with HTTP 429
+                self.register(https_client)
+            self.assertEqual(self.register(https_client, ip=other_ip)[0], 201)
+
+            with self.assertRaises(frappe.RateLimitExceededError):  # localhost callbacks count too
+                self.register(claude_code())

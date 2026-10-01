@@ -330,11 +330,17 @@ def prepare_report_filters(definitions: list[dict], filters: dict, definitions_c
 
 
 def get_report_runs(report_name: str, limit: int) -> list[dict]:
-    """Stored runs of a background report that the user may read, newest first."""
+    """The user's own stored runs of a background report, newest first.
+
+    Frappe lets anyone with the Prepared Report User role read every run of a report they can
+    open, but a run's output was produced with the permissions of whoever started it (an HR user's
+    run lists every employee). So only the user's own runs are offered, as the desk does when it
+    picks a stored run for the user automatically.
+    """
     runs = frappe.get_list(
         "Prepared Report",
-        filters={"report_name": report_name},
-        fields=["name", "status", "filters", "owner", "creation", "report_end_time", "error_message"],
+        filters={"report_name": report_name, "owner": frappe.session.user},
+        fields=["name", "status", "filters", "creation", "report_end_time", "error_message"],
         order_by="creation desc",
         limit=limit,
     )
@@ -343,7 +349,6 @@ def get_report_runs(report_name: str, limit: int) -> list[dict]:
             "run": run.name,
             "status": run.status,
             "filters": frappe.parse_json(run.filters) if run.filters else {},
-            "requested_by": run.owner,
             "requested_at": run.creation,
             "finished_at": run.report_end_time,
             **({"error": run.error_message[:300]} if run.error_message else {}),
@@ -353,10 +358,16 @@ def get_report_runs(report_name: str, limit: int) -> list[dict]:
 
 
 def get_stored_run_filters(report_name: str, run: str) -> dict:
-    """Return the filters of a completed stored run of `report_name`."""
-    stored = frappe.db.get_value("Prepared Report", run, ["report_name", "status", "filters"], as_dict=True)
-    if not stored or stored.report_name != report_name:
-        frappe.throw(_("Stored run {0} is not a run of report {1}").format(run, report_name), frappe.DoesNotExistError)
+    """Return the filters of a completed stored run of `report_name` that the user started.
+
+    Someone else's run is refused the same way as a missing one (see get_report_runs).
+    """
+    stored = frappe.db.get_value("Prepared Report", run, ["report_name", "owner", "status", "filters"], as_dict=True)
+    if not stored or stored.report_name != report_name or stored.owner != frappe.session.user:
+        frappe.throw(
+            _("Stored run {0} is not one of your runs of report {1}").format(run, report_name),
+            frappe.DoesNotExistError,
+        )
     if stored.status != "Completed":
         frappe.throw(_("Stored run {0} is {1}, not Completed").format(run, stored.status))
     return frappe.parse_json(stored.filters) if stored.filters else {}

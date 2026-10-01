@@ -15,6 +15,8 @@
   "max_page_length",
   "reports_section",
   "max_report_rows",
+  "registration_section",
+  "max_client_registrations_per_hour",
   "call_log_section",
   "call_log"
  ],
@@ -79,6 +81,20 @@
    "reqd": 1
   },
   {
+   "fieldname": "registration_section",
+   "fieldtype": "Section Break",
+   "label": "OAuth Client Registration"
+  },
+  {
+   "default": "20",
+   "description": "Most OAuth clients one IP address may register in an hour, further attempts get HTTP 429.",
+   "fieldname": "max_client_registrations_per_hour",
+   "fieldtype": "Int",
+   "label": "Client Registrations per IP per Hour",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
    "fieldname": "call_log_section",
    "fieldtype": "Section Break",
    "label": "Call Log"
@@ -96,7 +112,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-09-30 13:47:13.477926",
+ "modified": "2026-10-01 12:30:52.213642",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

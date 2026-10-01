@@ -31,8 +31,9 @@ def create_mcp_settings():
     """Save MCP Settings with its defaults, filling in any field that has no value yet.
 
     Frappe shows a Single DocType's defaults only until it is first saved, so they are stored.
-    Values already set are kept. Runs on install, and on existing sites through the
-    set_mcp_settings_defaults patch (Frappe marks every patch as done when an app is installed).
+    Values already set are kept. Runs on install, and on existing sites through the patches in
+    patches.txt, one for the original settings and one for each setting added since (Frappe marks
+    every patch as done when an app is installed).
     """
     stored = frappe.db.get_singles_dict(SETTINGS_DOCTYPE)
     missing = {name: default for name, default in SETTINGS_DEFAULTS.items() if not stored.get(name)}

@@ -15,6 +15,8 @@ from rtcamp_mcp.mcp.reports import (
     PREPARE_JOB,
     ReportCall,
     _prepare_job_id,
+    get_report_runs,
+    get_stored_run_filters,
     prepare_stored_run,
     start_stored_run,
 )
@@ -119,6 +121,23 @@ class TestBackgroundReports(IntegrationTestCase):
         stored_run("Queued", owner="someone@example.com")
 
         self.assertEqual(start_stored_run(report_call())["status"], "queued")
+
+    def test_only_the_users_own_runs_are_listed(self):
+        own = stored_run("Completed")
+        stored_run("Completed", owner="someone@example.com")
+
+        runs = get_report_runs(REPORT, 20)
+        self.assertEqual([run["run"] for run in runs], [own])
+        self.assertEqual(runs[0]["filters"], FILTERS)
+
+    def test_only_the_users_own_runs_can_be_read(self):
+        self.assertEqual(get_stored_run_filters(REPORT, stored_run("Completed")), FILTERS)
+
+        someone_elses = stored_run("Completed", owner="someone@example.com")
+        with self.assertRaisesRegex(frappe.DoesNotExistError, "not one of your runs"):
+            get_stored_run_filters(REPORT, someone_elses)
+        with self.assertRaisesRegex(frappe.DoesNotExistError, "not one of your runs"):
+            get_stored_run_filters(REPORT, "missing")  # refused the same way
 
     def test_the_job_starts_a_run_unless_one_is_on_its_way(self):
         with patch("rtcamp_mcp.mcp.reports.make_prepared_report") as make_prepared_report:

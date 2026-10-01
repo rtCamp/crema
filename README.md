@@ -53,7 +53,7 @@ The client is given only the URL. It gets HTTP 401, reads the site's sign-in det
 - **Show Auth Server Metadata** and **Show Protected Resource Metadata**, which publish the `/.well-known/` pages and the header on the 401 reply that tells clients where to sign in
 - **Enable Dynamic Client Registration**, so clients register themselves
 
-**Skip Authorization** hides the Allow screen, and **Resource Name** is the name users see.
+**Skip Authorization** skips the Allow screen for a client the user has already allowed (one holding an active token); a newly registered client always shows it. **Resource Name** is the name users see.
 
 **Then connect:**
 
@@ -199,7 +199,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | `list_reports` | Saved reports (Script, Query and Custom) the user may run, filterable by name, module and DocType |
 | `describe_report` | A report's filters (name, type, options, required, default, and today's value of a computed default) |
 | `run_report` | Report rows (up to 1000 per call, optionally fewer columns), total row, summary cards, chart data, and the filters used. For a background report with no stored run yet, it starts one and tells the client to wait |
-| `list_report_runs` | Stored runs of a background report, with the filters each ran with |
+| `list_report_runs` | The user's own stored runs of a background report, with the filters each ran with |
 
 **Analytics**
 
@@ -236,7 +236,7 @@ Reports run through the same code as the desk report view. A user sees a report 
 
 - **Filters are sent the way the desk sends them.** Left-out filters get their defaults, including computed ones such as "a month ago" or the user's company. Only filters with a value are sent; an empty multi-select is sent as `[]`. Required filters without a default must be passed. Unknown filter names are refused when the report's filters are all known. The result echoes the filters used.
 - **Background ("prepared") reports** are the ones the ERP generates in the background because they take long. `run_report` checks for one automatically:
-  - **A stored run with the same filters exists:** it returns that, with `stored_run` and `prepared_at`, so the client can say how old it is. Frappe keeps each stored run for the user who started it, so users only ever see their own.
+  - **A stored run with the same filters exists:** it returns that, with `stored_run` and `prepared_at`, so the client can say how old it is. Only the user's own runs are used.
   - **None exists:** it starts one and returns no rows, just a status and a message telling the client to have the user wait, then ask again with the same filters:
 
     | Status | Meaning |
@@ -247,7 +247,7 @@ Reports run through the same code as the desk report view. A user sees a report 
     | `busy` | The user already has 3 runs on their way (`MAX_QUEUED_REPORT_RUNS`) |
 
   - **How a run is started:** the MCP request queues a small job on the short queue, running as the same user. That job does what the desk's **Generate New Report** button does: it creates a Prepared Report, which Frappe runs on the long queue with that user's permissions, for up to 25 minutes. The MCP request itself writes nothing to the database. A fixed job ID, plus a check for runs already on their way, means asking twice doesn't start two runs.
-  - `refresh: true` starts a new run even when a stored one exists. `run_now: true` runs the report directly during the call instead, which suits only reports that finish in under about two minutes. `list_report_runs` shows the user's runs, and `stored_run` reads one exactly.
+  - `refresh: true` starts a new run even when a stored one exists. `run_now: true` runs the report directly during the call instead, which suits only reports that finish in under about two minutes. `list_report_runs` shows the user's own runs, and `stored_run` reads one of them exactly. Runs started by other people are never listed or read: their output reflects that person's permissions (an HR user's run covers every employee), and Frappe itself would show them to anyone with the Prepared Report User role.
 - **Report Builder reports** are saved list views; use `list_documents` on their DocType instead.
 - **Filter values** containing quotes, backslashes, semicolons or SQL comments are refused, in case a report builds SQL from them by hand.
 
@@ -270,7 +270,7 @@ Every tool call is logged as one JSON line in `sites/<site>/logs/rtcamp_mcp.log`
 
 ## Configuration
 
-The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), which System Managers can edit. The defaults below are stored when the app is installed, and on existing sites by the `rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults` patch, which runs once on migrate. Values already saved are kept.
+The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), which System Managers can edit. The defaults below are stored when the app is installed, and on existing sites by patches that run once on migrate: `rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults` for the original settings, and `set_client_registration_limit_default` for the registration limit, added later. Values already saved are kept.
 
 | Field | Setting | Default | What it controls |
 | --- | --- | --- | --- |
@@ -278,6 +278,7 @@ The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), whic
 | Default Rows | `default_page_length` | 50 | Rows returned by `list_documents` and `search_documents` when no `limit` is given |
 | Max Rows | `max_page_length` | 500 | Most rows or groups any listing tool returns, whatever `limit` asks for |
 | Max Report Rows | `max_report_rows` | 1000 | Most report rows `run_report` returns per call, and what it returns when no `limit` is given |
+| Client Registrations per IP per Hour | `max_client_registrations_per_hour` | 20 | OAuth clients one IP address may register in an hour; further attempts get HTTP 429. Registration needs no login, so this bounds how many OAuth Client records anyone can create. Frappe counts each registration URL separately |
 | Call Log Name | `call_log` | `rtcamp_mcp` | Name of the call log file, `sites/<site>/logs/<name>.log` |
 
 - **Changes apply from the next tool call**, with no restart: saving clears Frappe's cached copy of the settings.
@@ -305,14 +306,18 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | `test_mcp.py` | Tools, permissions, the read-only guarantee and the call log |
 | `test_reports.py` | Report filters, defaults and result shaping |
 | `test_settings.py` | Reading the limits from MCP Settings, and storing their defaults |
-| `test_background_reports.py` | Starting and reporting background runs of prepared reports |
+| `test_background_reports.py` | Starting and reporting background runs of prepared reports, and keeping stored runs to their owner |
 | `test_auth.py` | Login with the `X-API-Key` and `X-API-Secret` headers |
 | `test_client.py` | The launcher, run against a local stub of the endpoint |
 | `test_endpoint.py` | Serving the server at `/mcp` |
-| `test_oauth.py` | Registering clients with an `http://localhost` callback |
+| `test_oauth.py` | Registering clients with an `http://localhost` callback, and the registration rate limit |
 | `rtcamp_mcp/doctype/mcp_settings/test_mcp_settings.py` | Validation when MCP Settings is saved |
 
 `test_mcp.py` commits its fixtures (two `@example.com` users and some ToDos with a comment and an edit) and deletes them afterwards, because each tool call starts its own read-only transaction. The other tests roll back or need no data.
+
+### The frappe-mcp dependency
+
+frappe-mcp is installed from a fork that relaxes its exact Werkzeug and pydantic pins, which conflict with Frappe's. `pyproject.toml` pins it to one commit, so a later push to the fork cannot change what `bench setup requirements` installs. To update it, review the new commit and change the hash.
 
 ### Linting
 
@@ -324,13 +329,14 @@ The app uses ruff with the settings in `pyproject.toml`. The launcher runs on us
 rtcamp_mcp
 ├── auth.py                   # login with the X-API-Key and X-API-Secret headers on the MCP endpoint
 ├── endpoint.py               # serves the MCP server at /mcp
-├── oauth.py                  # OAuth client registration with an http://localhost callback
+├── oauth.py                  # OAuth client registration: http://localhost callbacks and the rate limit
 ├── hooks.py                  # install and migrate hooks, the /mcp route, the auth hook and the registration override
 ├── install.py                # creates the MCP User role and stores the MCP Settings defaults
 ├── migrate.py                # re-creates the role if it is missing
 ├── patches
 │   └── v1_0
-│       └── set_mcp_settings_defaults.py  # stores the MCP Settings defaults on existing sites
+│       ├── set_mcp_settings_defaults.py  # stores the MCP Settings defaults on existing sites
+│       └── set_client_registration_limit_default.py  # stores the registration limit's default on them
 ├── mcp
 │   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools
 │   ├── access.py             # MCP User check, read-only transaction, time limit, call log

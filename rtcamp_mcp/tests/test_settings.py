@@ -9,10 +9,11 @@ from frappe.tests import IntegrationTestCase, UnitTestCase
 from rtcamp_mcp import migrate
 from rtcamp_mcp.install import create_mcp_settings
 from rtcamp_mcp.mcp.settings import DEFAULTS, get_setting
-from rtcamp_mcp.patches.v1_0 import set_mcp_settings_defaults
+from rtcamp_mcp.patches.v1_0 import set_client_registration_limit_default, set_mcp_settings_defaults
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 PATCH = "rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults"
+REGISTRATION_LIMIT_PATCH = "rtcamp_mcp.patches.v1_0.set_client_registration_limit_default"
 
 
 def saved(values):
@@ -73,3 +74,14 @@ class TestCreateMCPSettings(IntegrationTestCase):
 
         set_mcp_settings_defaults.execute()
         self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_statement_seconds"), 120)
+
+    def test_sites_with_mcp_settings_get_the_registration_limit_from_a_patch(self):
+        self.assertIn(REGISTRATION_LIMIT_PATCH, get_patches_from_app("rtcamp_mcp", PatchType.post_model_sync))
+
+        create_mcp_settings()
+        frappe.db.set_single_value(SETTINGS_DOCTYPE, "max_report_rows", 300)
+        frappe.db.delete("Singles", {"doctype": SETTINGS_DOCTYPE, "field": "max_client_registrations_per_hour"})
+
+        set_client_registration_limit_default.execute()
+        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_client_registrations_per_hour"), 20)
+        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_report_rows"), 300)
