@@ -10,7 +10,7 @@ dependencies = [
     # Fork of frappe/mcp that relaxes its exact Werkzeug/pydantic pins, which conflict with frappe's.
     # Pinned to a commit (the head of its fix/version branch), so a later push to the fork cannot
     # change what gets installed. Move the pin deliberately, after reviewing the new commit.
-    "frappe-mcp @ git+https://github.com/niraj2477/mcp.git@b29e98188dba42d7c4dc4d5f5c37ea9efe6ea3a5",
+    "frappe-mcp @ git+https://github.com/niraj2477/mcp.git@1b16bf2b9acc8a3746b4e6a26bda542531083999",
 ]
 
 [build-system]
