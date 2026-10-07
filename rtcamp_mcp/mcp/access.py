@@ -95,7 +95,7 @@ def read_only_transaction() -> Iterator[None]:
         _limit_statement_time(previous_timeout)
 
 
-def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True) -> Callable:
+def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True, meta: dict | None = None) -> Callable:
     """Register the decorated function on `mcp` as a read-only tool.
 
     Each call is re-authorised, validated against the tool's input schema, and run inside
@@ -104,6 +104,9 @@ def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True) -> Call
 
     `read_only_hint=False` tells clients that the tool can start background work (run_report
     queues runs of background reports). Its own database access is read-only all the same.
+
+    `meta` is the tool's MCP `_meta`, e.g. `{"ui": {"resourceUri": ...}}` to have MCP Apps
+    clients show its result in that UI resource.
     """
 
     def decorator(fn: Callable) -> Callable:
@@ -114,7 +117,7 @@ def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True) -> Call
             idempotentHint=True,
             openWorldHint=False,
         )
-        tool = get_tool(fn, ToolOptions(annotations=annotations))
+        tool = get_tool(fn, ToolOptions(annotations=annotations, meta=meta))
         tool["input_schema"]["additionalProperties"] = False
 
         @functools.wraps(fn)
