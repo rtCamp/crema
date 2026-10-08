@@ -10,6 +10,7 @@ import frappe
 from frappe import _
 from frappe.model import table_fields
 from frappe.query_builder.functions import Count
+from frappe.utils import get_url_to_form
 
 from rtcamp_mcp.mcp import mcp
 from rtcamp_mcp.mcp.access import read_only_tool
@@ -215,6 +216,9 @@ def search_documents(doctype: str, text: str, limit: int | None = None) -> dict:
 def get_document(doctype: str, name: str | None = None) -> dict:
     """Get one record with its child tables, limited to the fields the current user can read.
 
+    The result's form_url is the record's link in the ERP: give it when you point the user to the
+    record, for example to change, submit or cancel it themselves.
+
     Args:
         doctype: DocType name, e.g. "Project".
         name: The record's name (ID). Leave empty for a Single DocType such as "System Settings".
@@ -225,6 +229,8 @@ def get_document(doctype: str, name: str | None = None) -> dict:
     data = doc.as_dict()
     for fieldname in BLOCKED_FIELDS.get(doctype, ()):
         data.pop(fieldname, None)
+    # Kept out of the way of a field that happens to be called form_url.
+    data.setdefault("form_url", get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name))
     return data
 
 

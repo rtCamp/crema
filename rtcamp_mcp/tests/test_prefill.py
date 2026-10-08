@@ -10,8 +10,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from rtcamp_mcp.install import create_mcp_role
+from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import mcp
+from rtcamp_mcp.mcp.access import can_prefill
 from rtcamp_mcp.mcp.prefill import (
     ValueProblem,
     cache_key,
@@ -22,12 +23,14 @@ from rtcamp_mcp.mcp.prefill import (
     resolve_link,
 )
 from rtcamp_mcp.tests.test_mcp import call_tool, rpc
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
+from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
 
 PREFILLER = "mcp-prefiller@example.com"
+READER = "mcp-prefill-reader@example.com"
+PREFILL_ROLE_ONLY = "mcp-prefill-role-only@example.com"
 TARGET = "mcp-prefill-target@example.com"
 TWINS = ("mcp-prefill-twin1@example.com", "mcp-prefill-twin2@example.com")
-USERS = (PREFILLER, TARGET, *TWINS)
+USERS = (PREFILLER, READER, PREFILL_ROLE_ONLY, TARGET, *TWINS)
 TODO_PREFIX = "rtcamp_mcp prefill test"
 
 
@@ -38,8 +41,10 @@ class TestPrefill(IntegrationTestCase):
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
 
-        create_mcp_role()
-        make_user(PREFILLER, "Prefill", "Maker", [MCP_USER_ROLE])
+        create_mcp_roles()
+        make_user(PREFILLER, "Prefill", "Maker", [MCP_USER_ROLE, MCP_PREFILL_ROLE])
+        make_user(READER, "Prefill", "Reader", [MCP_USER_ROLE])
+        make_user(PREFILL_ROLE_ONLY, "Prefill", "Role Only", [MCP_PREFILL_ROLE])
         make_user(TARGET, "Prefill", "Target Unique", [])
         for twin in TWINS:
             make_user(twin, "Prefill", "Twin", [])
@@ -127,6 +132,32 @@ class TestPrefill(IntegrationTestCase):
         self.assertEqual(self.prefill("ToDo", {"description": "x"})["required_still_empty"], [])
 
     # Who may prefill what
+
+    def test_prefilling_needs_both_roles(self):
+        self.assertTrue(can_prefill(PREFILLER))
+        self.assertTrue(can_prefill("Administrator"))
+        self.assertFalse(can_prefill(READER))  # MCP User alone only reads
+        self.assertFalse(can_prefill(PREFILL_ROLE_ONLY))  # the prefill role alone grants nothing
+
+        refused = {
+            "allowed": False,
+            "message": "You are not allowed to create or change records through the AI assistant.",
+        }
+        for user in (READER, PREFILL_ROLE_ONLY):
+            # Checked before anything else, whatever the DocType.
+            self.assertEqual(self.prefill("ToDo", {"description": "x"}, user=user), refused)
+            self.assertEqual(self.prefill("Custom Field", {"label": "x"}, user=user), refused)
+            self.assertEqual(self.prefill("No Such DocType", {"x": 1}, user=user), refused)
+
+    def test_the_roles_grant_no_desk_access(self):
+        roles = frappe.get_all("Role", {"name": ["in", [MCP_USER_ROLE, MCP_PREFILL_ROLE]]}, ["name", "desk_access"])
+        self.assertEqual({role.name: role.desk_access for role in roles}, {MCP_USER_ROLE: 0, MCP_PREFILL_ROLE: 0})
+
+    def test_the_prefill_role_is_checked_again_when_the_link_is_opened(self):
+        token = token_of(self.prefill("ToDo", {"description": f"{TODO_PREFIX} role removed"}))
+        with patch("rtcamp_mcp.mcp.prefill.can_prefill", return_value=False):
+            with self.assertRaises(frappe.PermissionError):
+                get_prefill_draft(token)
 
     def test_users_not_allowed_to_create_are_told_only_that(self):
         result = self.prefill("Custom Field", {"label": "Anything"}, user=PREFILLER)
@@ -319,11 +350,17 @@ class TestPrefill(IntegrationTestCase):
         refused = call_tool("prefill_form", doctype="Custom Field", values={"label": "x"})
         self.assertEqual(refused["structuredContent"]["message"], "You are not allowed to create Custom Field.")
 
+        frappe.set_user(READER)
+        refused = call_tool("prefill_form", doctype="ToDo", values={"description": "x"})
+        self.assertFalse(refused["structuredContent"]["allowed"])
+        self.assertIn("not allowed to create or change records", refused["structuredContent"]["message"])
+
     def test_clients_are_told_how_to_use_prefill_form(self):
         instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
         self.assertIn("prefill_form", instructions)
         self.assertIn("Never say the record was created or saved", instructions)
         self.assertIn("tell them only that they are not allowed", instructions)
+        self.assertIn("change, submit, cancel or delete an existing record, you cannot do it", instructions)
 
 
 def token_of(result: dict) -> str:

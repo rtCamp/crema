@@ -22,7 +22,7 @@ from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
 from rtcamp_mcp.mcp.settings import get_setting
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE
+from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE
 
 
 def check_mcp_access(user: str | None = None) -> None:
@@ -52,6 +52,20 @@ def check_mcp_access(user: str | None = None) -> None:
             _("The '{0}' role is required to use the rtCamp MCP server.").format(MCP_USER_ROLE),
             frappe.PermissionError,
         )
+
+
+def can_prefill(user: str | None = None) -> bool:
+    """Whether `user` may prefill forms: they need both the MCP User role, which lets them use the
+    MCP server at all, and the MCP Prefill User role. Administrator needs neither.
+
+    Prefilled forms are the only way the MCP server helps create or change data, so users with
+    just the MCP User role can only read, and the MCP Prefill User role alone grants nothing.
+    """
+    user = user or frappe.session.user
+    if user == "Administrator":
+        return True
+    roles = frappe.get_roles(user)
+    return MCP_USER_ROLE in roles and MCP_PREFILL_ROLE in roles
 
 
 @contextmanager

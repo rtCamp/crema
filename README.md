@@ -30,7 +30,8 @@ bench --site <site> install-app rtcamp_mcp
 ## Giving someone access
 
 1. **Assign the MCP User role.** It is created on install and migrate, and grants no data access by itself. Without it every request gets HTTP 403, even for System Managers. Administrator is the one exception and needs no role.
-2. **Choose how they sign in.** With [OAuth](#oauth) there is nothing to hand out: the client opens the ERP's login page. For an API key, generate one from **My Settings → API Access → Generate Keys**, or a System Manager does it from the User record. The key acts as that user, so treat it like a password.
+2. **To let them prefill forms, also assign the MCP Prefill User role.** Prefilled forms are the only way the server helps create anything (see [Prefilled forms](#prefilled-forms)). Prefilling needs both roles: MCP User alone only reads, and MCP Prefill User alone grants nothing. Without both, `prefill_form` tells them only that they are not allowed. It is created with MCP User, and grants nothing outside the MCP server.
+3. **Choose how they sign in.** With [OAuth](#oauth) there is nothing to hand out: the client opens the ERP's login page. For an API key, generate one from **My Settings → API Access → Generate Keys**, or a System Manager does it from the User record. The key acts as that user, so treat it like a password.
 
 What the user then sees is decided by their normal Frappe permissions: role permissions, user permissions, "only if creator", shared documents, permission query conditions and field permission levels. A user with only *select* permission on a DocType gets only its search fields.
 
@@ -190,7 +191,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | `list_documents` | Records the user may see, with `fields`, `filters`, `order_by`, `limit` (≤500 by default), `offset` |
 | `count_documents` | Number of records the user may see for the given filters |
 | `search_documents` | Records of one DocType whose name, title or search fields contain some text |
-| `get_document` | One record with its child tables, after a document-level permission check |
+| `get_document` | One record with its child tables, after a document-level permission check, and its link in the ERP (`form_url`) |
 
 **Reports**
 
@@ -236,7 +237,7 @@ The rtcamp app changes some HRMS functions, such as how leave days are counted, 
 
 **Prompt templates** (listed by MCP clients as ready-made prompts; in Claude Code, as slash commands): `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
 
-**Server instructions**, sent when a client connects, tell the AI to use `prefill_form` when the user asks to create something, never to say a record was created or saved, and, when the user may not create it, to say only that (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context.
+**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with `get_document`'s `form_url`, and when the user may not see something, say only that. For creating: use `prefill_form`, never say a record was created or saved, and when the user is not allowed, say only that. For changes to an existing record (edit, submit, cancel, delete): send the user to the record's form, since nothing else can make changes. Rules that must always hold are also in the tool descriptions, which every client shows the model.
 
 ### Reports
 
@@ -276,12 +277,13 @@ It works for any DocType, from its metadata and the user's permissions, with no 
   - a linked record that doesn't exist, or that the user's user permissions don't allow, by the rule Frappe applies on save. A link can name the record by its ID, or by its exact title (an employee's full name) among the records the user may select. A title shared by several records is refused, with their IDs.
 
   Child-table rows are checked the same way, under the parent's permissions.
+- **Only users with both the MCP User and MCP Prefill User roles may prefill forms** (Administrator needs neither). Without them, the tool says only "You are not allowed to create or change records through the AI assistant.", whatever the DocType. Both roles are checked again when the link is opened.
 - **A user who may not create the DocType** gets only "You are not allowed to create X."
 - **Some forms are never prefilled:** Single DocTypes (settings pages), child tables on their own, the credential DocTypes in [Always hidden](#always-hidden), and DocTypes that run code or call other systems once saved: Server Script, Client Script, System Console, Scheduled Job Type and Webhook (`PREFILL_BLOCKED_DOCTYPES`).
 - **The draft is kept in the cache, not the database**, so the tool call stays read-only. It expires after 24 hours (`PREFILL_DRAFT_HOURS`), and only the user it was made for can open it.
-- **The link opens the desk page `/app/mcp-prefill/<token>`.** The page checks that the user may still create the DocType, then opens a new form and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Going back from the form doesn't reopen it.
+- **The link opens the desk page `/app/mcp-prefill/<token>`.** The page checks that the user still has both roles and may still create the DocType, then opens a new form and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Going back from the form doesn't reopen it.
 - **The tool's result tells the AI** the values it used, the linked records it found by title, and the required fields still empty, which the form or the user fills in.
-- **Not covered:** steps that need a button (such as "Get Items From"), attachments, and screens that aren't desk forms (such as Next PMS's own timesheet screen).
+- **Not covered:** changing, submitting, cancelling or deleting an existing record (the AI tells the user to do it on the record's form), steps that need a button (such as "Get Items From"), attachments, and screens that aren't desk forms (such as Next PMS's own timesheet screen).
 
 The page is a standard Page, created by `migrate`. A site that sets Helpdesk's `block_endpoints` must also add `rtcamp_mcp.mcp.prefill.get_prefill_draft` to `allowed_custom_endpoints`.
 
@@ -300,7 +302,7 @@ Every tool call is logged as one JSON line in `sites/<site>/logs/rtcamp_mcp.log`
 
 ## Configuration
 
-The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), which System Managers can edit. The defaults below are stored when the app is installed, and on existing sites by patches that run once on migrate: `rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults` for the original settings, and `set_client_registration_limit_default` for the registration limit, added later. Values already saved are kept.
+The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), which System Managers can edit. It has a tab for each topic. The defaults below are stored when the app is installed, and on existing sites by patches that run once on migrate: `rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults` for the original settings, and `set_client_registration_limit_default` for the registration limit, added later. Values already saved are kept.
 
 | Field | Setting | Default | What it controls |
 | --- | --- | --- | --- |
@@ -362,7 +364,7 @@ rtcamp_mcp
 ├── endpoint.py               # serves the MCP server at /mcp
 ├── oauth.py                  # OAuth client registration: http://localhost callbacks and the rate limit
 ├── hooks.py                  # install and migrate hooks, the /mcp route, the auth hook and the registration override
-├── install.py                # creates the MCP User role and stores the MCP Settings defaults
+├── install.py                # creates the MCP User and MCP Prefill User roles, stores the MCP Settings defaults
 ├── migrate.py                # re-creates the role if it is missing
 ├── patches
 │   └── v1_0
@@ -370,7 +372,7 @@ rtcamp_mcp
 │       └── set_client_registration_limit_default.py  # stores the registration limit's default on them
 ├── mcp
 │   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools
-│   ├── access.py             # MCP User check, read-only transaction, time limit, call log
+│   ├── access.py             # MCP User and Prefill User checks, read-only transaction, time limit, call log
 │   ├── analytics_tools.py    # aggregation and user defaults
 │   ├── context_tools.py      # linked documents, history, global search, trees
 │   ├── defaults.py           # server-side values for the desk's JS filter defaults

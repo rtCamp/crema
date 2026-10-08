@@ -15,7 +15,7 @@ from frappe_mcp import MCP
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
-from rtcamp_mcp.install import create_mcp_role
+from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import handle_mcp, load_tools, mcp
 from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE
@@ -69,7 +69,7 @@ class TestMCP(IntegrationTestCase):
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
 
-        create_mcp_role()
+        create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])
         make_user(OUTSIDER, [])
         todo = make_todo(READER)
@@ -208,6 +208,27 @@ class TestMCP(IntegrationTestCase):
             self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)["name"], self.reader_todo
         )
         self.assertIn("permission", self.tool_error("get_document", doctype="ToDo", name=self.admin_todo))
+
+    def test_clients_are_told_how_to_read(self):
+        instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
+        for rule in (
+            "call get_user_defaults first",
+            "rather than guessing names",
+            "Quote the numbers tools return",
+            "give its form_url from get_document",
+            "tell them only that they are not allowed to see it",
+        ):
+            self.assertIn(rule, instructions)
+
+    def test_get_document_links_to_the_record(self):
+        frappe.set_user(READER)
+        data = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)
+        self.assertEqual(data["form_url"], frappe.utils.get_url_to_form("ToDo", self.reader_todo))
+        self.assertTrue(data["form_url"].endswith(f"/todo/{self.reader_todo}"))
+
+        frappe.set_user("Administrator")
+        settings = self.tool_data("get_document", doctype="System Settings")
+        self.assertTrue(settings["form_url"].endswith("/system-settings"))
 
     def test_unreadable_doctype_is_refused(self):
         frappe.set_user(READER)

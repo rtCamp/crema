@@ -19,6 +19,8 @@ Note:
 # MCP access
 # Users need this role, on top of their normal permissions, to use the MCP server.
 MCP_USER_ROLE = "MCP User"
+# And this one as well to prefill forms: the only way the MCP server helps create or change data.
+MCP_PREFILL_ROLE = "MCP Prefill User"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.

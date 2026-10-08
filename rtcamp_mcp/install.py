@@ -8,23 +8,23 @@ Ref:
 
 import frappe
 
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE, SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
+from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE, SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
 
 
 def after_install():
-    create_mcp_role()
+    create_mcp_roles()
     create_mcp_settings()
 
 
-def create_mcp_role():
-    """Create the role that grants access to the MCP server, if it does not exist yet.
+def create_mcp_roles():
+    """Create the roles that grant access to the MCP server and to prefilled forms, if they do not
+    exist yet.
 
-    It does not grant desk access, so assigning it never turns a website user into a system user.
+    Neither grants desk access, so assigning them never turns a website user into a system user.
     """
-    if frappe.db.exists("Role", MCP_USER_ROLE):
-        return
-
-    frappe.get_doc({"doctype": "Role", "role_name": MCP_USER_ROLE, "desk_access": 0}).insert(ignore_permissions=True)
+    for role in (MCP_USER_ROLE, MCP_PREFILL_ROLE):
+        if not frappe.db.exists("Role", role):
+            frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 0}).insert(ignore_permissions=True)
 
 
 def create_mcp_settings():

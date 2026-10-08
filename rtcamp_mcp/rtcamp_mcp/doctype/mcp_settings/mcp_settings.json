@@ -7,23 +7,23 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "queries_section",
+  "queries_tab",
   "max_statement_seconds",
-  "listing_section",
+  "listing_tab",
   "default_page_length",
   "listing_column_break",
   "max_page_length",
-  "reports_section",
+  "reports_tab",
   "max_report_rows",
-  "registration_section",
+  "registration_tab",
   "max_client_registrations_per_hour",
-  "call_log_section",
+  "call_log_tab",
   "call_log"
  ],
  "fields": [
   {
-   "fieldname": "queries_section",
-   "fieldtype": "Section Break",
+   "fieldname": "queries_tab",
+   "fieldtype": "Tab Break",
    "label": "Queries"
   },
   {
@@ -37,8 +37,8 @@
    "reqd": 1
   },
   {
-   "fieldname": "listing_section",
-   "fieldtype": "Section Break",
+   "fieldname": "listing_tab",
+   "fieldtype": "Tab Break",
    "label": "Listing Tools"
   },
   {
@@ -66,8 +66,8 @@
    "reqd": 1
   },
   {
-   "fieldname": "reports_section",
-   "fieldtype": "Section Break",
+   "fieldname": "reports_tab",
+   "fieldtype": "Tab Break",
    "label": "Reports"
   },
   {
@@ -81,8 +81,8 @@
    "reqd": 1
   },
   {
-   "fieldname": "registration_section",
-   "fieldtype": "Section Break",
+   "fieldname": "registration_tab",
+   "fieldtype": "Tab Break",
    "label": "OAuth Client Registration"
   },
   {
@@ -95,8 +95,8 @@
    "reqd": 1
   },
   {
-   "fieldname": "call_log_section",
-   "fieldtype": "Section Break",
+   "fieldname": "call_log_tab",
+   "fieldtype": "Tab Break",
    "label": "Call Log"
   },
   {
@@ -112,7 +112,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-01 12:30:52.213642",
+ "modified": "2026-10-08 09:56:26.161690",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

@@ -5,7 +5,7 @@ Endpoint: /api/method/rtcamp_mcp.mcp.handle_mcp
 
 Clients authenticate like any Frappe API client (OAuth bearer token, API key/secret, or a
 session). Only users with the MCP User role may connect, and each tool returns only what that
-user is permitted to read.
+user is permitted to read. Prefilling forms also needs the MCP Prefill User role.
 """
 
 import frappe
@@ -16,7 +16,19 @@ from rtcamp_mcp.mcp.access import check_mcp_access
 # Sent to clients when they connect; clients such as Claude add it to the model's context.
 INSTRUCTIONS = """\
 These tools read rtCamp's ERP as the signed-in user, with that user's permissions. They cannot \
-create, change or delete anything.
+create, change or delete anything. The only help with creating a record is prefill_form, which \
+prepares the form for the user to save; nothing else saves on their behalf.
+
+Reading:
+- When the user says "me", "my" or "today", call get_user_defaults first. It gives their \
+employee ID, company and today's date: don't guess them.
+- Find DocTypes and fields with list_doctypes and describe_doctype, and record IDs with \
+search_documents, rather than guessing names.
+- For totals and analysis, prefer a saved report (list_reports, run_report) when one fits.
+- Quote the numbers tools return, without estimating, and mention any notes a result includes.
+- When you point the user to a record, give its form_url from get_document.
+- If a tool says the user may not see something, tell them only that they are not allowed to see \
+it.
 
 When the user asks to create, add, apply for, raise or set up a record:
 1. Call describe_doctype for the DocType's fields, and look up the IDs of linked records \
@@ -26,9 +38,13 @@ already filled in.
 3. Give the user the link and say what it fills in. Never say the record was created or saved: \
 the user reviews the form and saves it.
 
-If prefill_form says the user is not allowed, tell them only that they are not allowed to create \
-it. Do not suggest workarounds or who else could do it. If it lists problems with values, fix them \
-or ask the user, then call it again.
+If prefill_form says the user is not allowed, tell them only that they are not allowed, as its \
+message says. Do not suggest workarounds or who else could do it. If it lists problems with values, \
+fix them or ask the user, then call it again.
+
+When the user asks to change, submit, cancel or delete an existing record, you cannot do it or \
+prepare it: tell them to do it on the record's form (its form_url from get_document), and what to \
+change if that helps.
 """
 
 mcp = frappe_mcp.MCP("rtcamp-mcp", instructions=INSTRUCTIONS)

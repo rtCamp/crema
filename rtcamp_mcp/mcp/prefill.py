@@ -9,6 +9,10 @@ the form either: unknown, hidden, read-only or fetched fields, fields at a permi
 cannot edit, field types that can hold code or files, invalid numbers, dates or options, and
 linked records that don't exist or that their user permissions exclude.
 
+Prefilling needs both the MCP User role, which grants use of the MCP server, and the MCP Prefill
+User role (see access.can_prefill): users with just MCP User can only read. Both are checked
+again when the link is opened.
+
 The draft is kept in the cache, not the database, so the tool call stays read-only. It expires
 after PREFILL_DRAFT_HOURS, and only the user it was made for can open it. The desk page
 /app/mcp-prefill/<token> (rtcamp_mcp/rtcamp_mcp/page/mcp_prefill) reads it with
@@ -29,6 +33,7 @@ from frappe.model.meta import Meta
 from frappe.permissions import get_allowed_docs_for_doctype
 from frappe.utils import add_to_date, get_url, now_datetime
 
+from rtcamp_mcp.mcp.access import can_prefill
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
@@ -54,12 +59,20 @@ class ValueProblem(Exception):
     """A value that can't be used, with the reason in words the AI can act on."""
 
 
+def not_allowed_to_prefill() -> str:
+    """What users who may not prefill forms are told: only that they are not allowed."""
+    return _("You are not allowed to create or change records through the AI assistant.")
+
+
 def prepare_draft(doctype: str, values: dict) -> dict:
     """Check `values` for a new `doctype` document, keep them as a draft, and return its link.
 
-    Returns `allowed: False` and a message when the user may not create the DocType. Raises a
-    ValidationError listing every value that can't be used, so the AI can fix them in one go.
+    Returns `allowed: False` and a message when the user may not prefill forms or create the
+    DocType. Raises a ValidationError listing every value that can't be used, so the AI can fix
+    them in one go.
     """
+    if not can_prefill():
+        return {"allowed": False, "message": not_allowed_to_prefill()}
     meta = get_meta_for_mcp(doctype)
     if meta.issingle:
         frappe.throw(_("{0} is a settings page (a Single DocType), so it has no new form to fill in").format(doctype))
@@ -370,9 +383,11 @@ def cache_key(token: str) -> str:
 def get_prefill_draft(token: str) -> dict:
     """Return the draft behind a prefill link, for the form page to fill in a new form.
 
-    Only the user the draft was made for gets it, and only while they may still create the
-    DocType.
+    Only the user the draft was made for gets it, and only while they may still prefill forms
+    and create the DocType.
     """
+    if not can_prefill():
+        frappe.throw(not_allowed_to_prefill(), frappe.PermissionError)
     draft = frappe.cache.get_value(cache_key(token), use_local_cache=False) if TOKEN.match(token or "") else None
     if not draft or draft.get("user") != frappe.session.user:
         frappe.throw(
