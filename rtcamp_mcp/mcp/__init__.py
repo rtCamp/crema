@@ -37,8 +37,9 @@ def load_tools():
     import rtcamp_mcp.mcp.rtcamp_tools
     import rtcamp_mcp.mcp.tools
 
-    # Throwaway MCP Apps test (step 1 of the AI guide plan); delete with ui_spike.py.
-    if frappe.conf.developer_mode and not frappe.flags.in_test:
+    # Throwaway MCP Apps test (step 1 of the AI guide plan); delete with ui_spike.py. Loaded only
+    # on sites with "rtcamp_mcp_ui_spike": 1 in their site config.
+    if frappe.conf.get("rtcamp_mcp_ui_spike") and not frappe.flags.in_test:
         import rtcamp_mcp.mcp.ui_spike  # noqa: F401
 
 
