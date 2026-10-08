@@ -1,6 +1,6 @@
 # rtCamp MCP
 
-A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. It cannot create, change or delete anything.
+A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. It cannot create, change or delete anything itself: to create a record, it gives the user a link that opens the form already filled in, for them to review and save (see [Prefilled forms](#prefilled-forms)).
 
 Built on [frappe-mcp](https://github.com/frappe/mcp). Scaffolded from [rtCamp/frappe-skeleton](https://github.com/rtCamp/frappe-skeleton).
 
@@ -186,7 +186,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | --- | --- |
 | `get_current_user` | The authenticated user and their roles |
 | `list_doctypes` | DocTypes the user can read, filterable by name and module |
-| `describe_doctype` | Fields of a DocType that the user can read, including child tables |
+| `describe_doctype` | Fields of a DocType that the user can read, including child tables; whether the user may create it; and which fields the form fills in itself (fetched, read-only or hidden) |
 | `list_documents` | Records the user may see, with `fields`, `filters`, `order_by`, `limit` (≤500 by default), `offset` |
 | `count_documents` | Number of records the user may see for the given filters |
 | `search_documents` | Records of one DocType whose name, title or search fields contain some text |
@@ -217,6 +217,12 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | `global_search` | Records of any type matching some text, like the search bar (via `frappe_search` when installed) |
 | `get_tree` | A hierarchy such as Department, Account or Cost Center, up to 3 levels deep |
 
+**Creating records**
+
+| Tool | What it returns |
+| --- | --- |
+| `prefill_form` | A link that opens a new form already filled in with the given values, after checking them as the form would. Nothing is saved: the user reviews the form and saves it. See [Prefilled forms](#prefilled-forms) |
+
 **rtCamp shortcuts**
 
 | Tool | What it returns |
@@ -229,6 +235,8 @@ Through the launcher, the same problems come back as MCP errors that say what to
 The rtcamp app changes some HRMS functions, such as how leave days are counted, when its hooks module is imported. Outside developer mode a worker that has only served API calls may not have imported it yet, so the endpoint imports every installed app's hooks module before running a tool, as a desk page load does.
 
 **Prompt templates** (listed by MCP clients as ready-made prompts; in Claude Code, as slash commands): `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
+
+**Server instructions**, sent when a client connects, tell the AI to use `prefill_form` when the user asks to create something, never to say a record was created or saved, and, when the user may not create it, to say only that (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context.
 
 ### Reports
 
@@ -255,9 +263,31 @@ Reports run through the same code as the desk report view. A user sees a report 
 
 Connections, trees and search results only include records the user can read. The desk's own Connections counts and tree view skip that check.
 
+### Prefilled forms
+
+`prefill_form` lets the AI prepare a new record without creating it. The user asks for something, such as a day of leave, and the AI calls the tool with the DocType and the values. The user gets a link that opens the new form with the values filled in. Nothing is saved until they click Save, with their own permissions and the form's own validation.
+
+It works for any DocType, from its metadata and the user's permissions, with no code for particular DocTypes.
+
+- **Values are checked as the form would check them.** Each value that can't be used is reported with the reason, all at once, so the AI can fix them in one go:
+  - a field that doesn't exist, is fetched from another field, read-only, hidden, or at a permission level the user can't edit;
+  - a field type that can hold code or files (Code, HTML Editor, JSON, Password, Attach, Signature and so on). The user fills those in;
+  - a value that isn't a valid number, date (`YYYY-MM-DD`), time, option or checkbox, or is too long;
+  - a linked record that doesn't exist, or that the user's user permissions don't allow, by the rule Frappe applies on save. A link can name the record by its ID, or by its exact title (an employee's full name) among the records the user may select. A title shared by several records is refused, with their IDs.
+
+  Child-table rows are checked the same way, under the parent's permissions.
+- **A user who may not create the DocType** gets only "You are not allowed to create X."
+- **Some forms are never prefilled:** Single DocTypes (settings pages), child tables on their own, the credential DocTypes in [Always hidden](#always-hidden), and DocTypes that run code or call other systems once saved: Server Script, Client Script, System Console, Scheduled Job Type and Webhook (`PREFILL_BLOCKED_DOCTYPES`).
+- **The draft is kept in the cache, not the database**, so the tool call stays read-only. It expires after 24 hours (`PREFILL_DRAFT_HOURS`), and only the user it was made for can open it.
+- **The link opens the desk page `/app/mcp-prefill/<token>`.** The page checks that the user may still create the DocType, then opens a new form and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Going back from the form doesn't reopen it.
+- **The tool's result tells the AI** the values it used, the linked records it found by title, and the required fields still empty, which the form or the user fills in.
+- **Not covered:** steps that need a button (such as "Get Items From"), attachments, and screens that aren't desk forms (such as Next PMS's own timesheet screen).
+
+The page is a standard Page, created by `migrate`. A site that sets Helpdesk's `block_endpoints` must also add `rtcamp_mcp.mcp.prefill.get_prefill_draft` to `allowed_custom_endpoints`.
+
 ## How read-only is enforced
 
-- Only read tools exist, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's.
+- Only read tools exist, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's. `prefill_form` writes nothing to the database either: it keeps its draft in the cache, and the user saves the form themselves.
 - Each tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
 - Any single query that runs longer than 120 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold the database indefinitely. The web server's own request timeout (120 seconds on a default bench) can end the request sooner.
 - Tool arguments are checked against each tool's schema, and extra arguments are rejected, so a client cannot pass something like `ignore_permissions`. Fields, filters, group-by and order-by must be plain fieldnames the user can read, and filter operators come from a fixed list. SQL expressions and functions are refused.
@@ -304,6 +334,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | File | Covers |
 | --- | --- |
 | `test_mcp.py` | Tools, permissions, the read-only guarantee and the call log |
+| `test_prefill.py` | Prefilled forms: checking values, permissions and user permissions, child tables, and drafts kept for their user |
 | `test_reports.py` | Report filters, defaults and result shaping |
 | `test_settings.py` | Reading the limits from MCP Settings, and storing their defaults |
 | `test_background_reports.py` | Starting and reporting background runs of prepared reports, and keeping stored runs to their owner |
@@ -313,11 +344,11 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | `test_oauth.py` | Registering clients with an `http://localhost` callback, and the registration rate limit |
 | `rtcamp_mcp/doctype/mcp_settings/test_mcp_settings.py` | Validation when MCP Settings is saved |
 
-`test_mcp.py` commits its fixtures (two `@example.com` users and some ToDos with a comment and an edit) and deletes them afterwards, because each tool call starts its own read-only transaction. The other tests roll back or need no data.
+`test_mcp.py` and `test_prefill.py` commit their fixtures (`@example.com` users, and ToDos with a comment and an edit) and delete them afterwards, because each tool call starts its own read-only transaction. `test_prefill.py` also removes the drafts it made from the cache. The other tests roll back or need no data.
 
 ### The frappe-mcp dependency
 
-frappe-mcp is installed from a fork that relaxes its exact Werkzeug and pydantic pins, which conflict with Frappe's. `pyproject.toml` pins it to one commit, so a later push to the fork cannot change what `bench setup requirements` installs. To update it, review the new commit and change the hash.
+frappe-mcp is installed from a fork that relaxes its exact Werkzeug and pydantic pins, which conflict with Frappe's, and adds server instructions. `pyproject.toml` pins it to one commit, so a later push to the fork cannot change what `bench setup requirements` installs. To update it, review the new commit and change the hash.
 
 ### Linting
 
@@ -343,6 +374,8 @@ rtcamp_mcp
 │   ├── analytics_tools.py    # aggregation and user defaults
 │   ├── context_tools.py      # linked documents, history, global search, trees
 │   ├── defaults.py           # server-side values for the desk's JS filter defaults
+│   ├── prefill.py            # prefilled forms: checking values, the draft, and the API the form page reads it from
+│   ├── prefill_tools.py      # the prefill_form tool
 │   ├── prompts.py            # prompt templates
 │   ├── query.py              # validation of fields, filters and order_by
 │   ├── reports.py            # report discovery, filters, stored runs and result shaping
@@ -353,8 +386,10 @@ rtcamp_mcp
 │   └── client
 │       └── rtcamp_erp_mcp.py # the launcher, served at /assets/rtcamp_mcp/client/
 ├── rtcamp_mcp
-│   └── doctype
-│       └── mcp_settings      # the MCP Settings DocType, its validation and tests
+│   ├── doctype
+│   │   └── mcp_settings      # the MCP Settings DocType, its validation and tests
+│   └── page
+│       └── mcp_prefill       # the page that opens a prefilled draft as a new form
 ├── tests                     # see Tests above
 └── utils
     └── contants.py           # role and header names, default limits, always-hidden data

@@ -38,6 +38,7 @@ TOOLS = {
     "describe_report",
     "run_report",
     "list_report_runs",
+    "prefill_form",
     "get_user_defaults",
     "aggregate_documents",
     "get_linked_documents",

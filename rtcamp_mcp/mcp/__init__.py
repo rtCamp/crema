@@ -13,7 +13,25 @@ import frappe_mcp
 
 from rtcamp_mcp.mcp.access import check_mcp_access
 
-mcp = frappe_mcp.MCP("rtcamp-mcp")
+# Sent to clients when they connect; clients such as Claude add it to the model's context.
+INSTRUCTIONS = """\
+These tools read rtCamp's ERP as the signed-in user, with that user's permissions. They cannot \
+create, change or delete anything.
+
+When the user asks to create, add, apply for, raise or set up a record:
+1. Call describe_doctype for the DocType's fields, and look up the IDs of linked records \
+(search_documents, list_documents) when you need them.
+2. Call prefill_form with the values the user gave. It returns a link that opens the form \
+already filled in.
+3. Give the user the link and say what it fills in. Never say the record was created or saved: \
+the user reviews the form and saves it.
+
+If prefill_form says the user is not allowed, tell them only that they are not allowed to create \
+it. Do not suggest workarounds or who else could do it. If it lists problems with values, fix them \
+or ask the user, then call it again.
+"""
+
+mcp = frappe_mcp.MCP("rtcamp-mcp", instructions=INSTRUCTIONS)
 
 
 def load_app_hooks():
@@ -33,14 +51,10 @@ def load_tools():
     """Import every module that registers tools or prompts on `mcp`."""
     import rtcamp_mcp.mcp.analytics_tools
     import rtcamp_mcp.mcp.context_tools
+    import rtcamp_mcp.mcp.prefill_tools
     import rtcamp_mcp.mcp.prompts
     import rtcamp_mcp.mcp.rtcamp_tools
-    import rtcamp_mcp.mcp.tools
-
-    # Throwaway MCP Apps test (step 1 of the AI guide plan); delete with ui_spike.py. Loaded only
-    # on sites with "rtcamp_mcp_ui_spike": 1 in their site config.
-    if frappe.conf.get("rtcamp_mcp_ui_spike") and not frappe.flags.in_test:
-        import rtcamp_mcp.mcp.ui_spike  # noqa: F401
+    import rtcamp_mcp.mcp.tools  # noqa: F401
 
 
 # Guests are let through to check_mcp_access, which answers them with HTTP 401: the status on

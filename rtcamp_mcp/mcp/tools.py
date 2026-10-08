@@ -93,7 +93,9 @@ def list_doctypes(
 def describe_doctype(doctype: str) -> dict:
     """Describe a DocType's fields, limited to the fields the current user can read.
 
-    Call this before list_documents to learn valid fieldnames for fields, filters and order_by.
+    Call this before list_documents to learn valid fieldnames for fields, filters and order_by,
+    and before prefill_form to learn which fields to fill in. Fields marked `fetched_from`,
+    `read_only` or `hidden` are filled in by the form itself.
 
     Args:
         doctype: DocType name, e.g. "Employee" or "Project".
@@ -123,6 +125,7 @@ def describe_doctype(doctype: str) -> dict:
         "description": meta.description,
         "is_single": bool(meta.issingle),
         "is_submittable": bool(meta.is_submittable),
+        "can_create": bool(frappe.has_permission(doctype, "create")),
         "title_field": meta.title_field,
         "search_fields": [f for f in meta.get_search_fields() if f in readable],
         "standard_fields": [f for f in meta.default_fields if f in readable],
@@ -379,4 +382,11 @@ def _describe_field(df) -> dict:
         field["options"] = df.options
     if df.reqd:
         field["required"] = True
+    # Filled in by the form rather than the user; prefill_form refuses values for them.
+    if df.fetch_from and not df.fetch_if_empty:
+        field["fetched_from"] = df.fetch_from
+    if df.read_only:
+        field["read_only"] = True
+    if df.hidden:
+        field["hidden"] = True
     return field
