@@ -527,11 +527,14 @@ class TestMCP(IntegrationTestCase):
         def instructions(server):
             return rpc(server, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
 
-        self.assertIn(
-            "Tools that change data: add_todo, add_todo_then_fail. They save as soon as they are called. "
-            "Before calling one, tell the user exactly what it will change and wait for them to agree.",
-            instructions(server),
-        )
+        for rule in (
+            "Tools that change data: add_todo, add_todo_then_fail. They save as soon as they are called.",
+            "ask the user in one message for every other required argument they haven't given",
+            "never make up a value",
+            "tell them exactly what it will change and wait for them to agree",
+            "If it returns ask_user_for instead of saving, ask the user for those the same way",
+        ):
+            self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
 
         # A call that succeeds is committed...

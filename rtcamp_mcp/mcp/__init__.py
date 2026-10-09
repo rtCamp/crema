@@ -172,16 +172,22 @@ def build_server(read_paths: tuple[str, ...], write_paths: tuple[str, ...]) -> f
 
 
 def instructions_for(write_tools: list[str]) -> str:
-    """The server instructions, naming the tools that change data when there are any.
+    """The server instructions, naming the tools that change data when there are any, and how to
+    use them: ask the user first, as for prefill_form.
 
     MCP clients show the model each tool's name, description and arguments, but not whether it
-    changes data (its annotations), so the instructions say which do.
+    changes data (its annotations), so the instructions say which do. A write tool that needs more
+    from the user once called returns ask_user_for, in the shape prefill_form returns it, without
+    saving anything.
     """
     if not write_tools:
         return INSTRUCTIONS
     return (
         f"{INSTRUCTIONS}\nTools that change data: {', '.join(write_tools)}. They save as soon as they are "
-        "called. Before calling one, tell the user exactly what it will change and wait for them to agree.\n"
+        "called. Before calling one, look up what you can (record IDs, the user's defaults), ask the user "
+        "in one message for every other required argument they haven't given, offering the choices, and "
+        "never make up a value. Then tell them exactly what it will change and wait for them to agree. If "
+        "it returns ask_user_for instead of saving, ask the user for those the same way and call it again.\n"
     )
 
 
