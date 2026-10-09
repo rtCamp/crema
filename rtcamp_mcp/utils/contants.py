@@ -19,8 +19,9 @@ Note:
 # MCP access
 # Users need this role, on top of their normal permissions, to use the MCP server.
 MCP_USER_ROLE = "MCP User"
-# And this one as well to prefill forms: the only way the MCP server helps create or change data.
-MCP_PREFILL_ROLE = "MCP Prefill User"
+# And this one as well for the AI to create or change data, within their own permissions: to
+# prefill forms, which the user then saves, and to call the tools other apps add that change data.
+MCP_WRITE_ROLE = "MCP Write User"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.
@@ -29,9 +30,11 @@ MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
 API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
 
-# The hook in which other apps list functions to serve as MCP tools, by dotted path, e.g.
-# rtcamp_mcp_tools = ["my_app.mcp.open_tasks"] in their hooks.py; see get_server in mcp/__init__.py.
+# The hooks in which other apps list functions to serve as MCP tools, by dotted path, e.g.
+# rtcamp_mcp_tools = ["my_app.mcp.open_tasks"] in their hooks.py: tools that only read, and tools
+# that change data. See get_server in mcp/__init__.py.
 APP_TOOLS_HOOK = "rtcamp_mcp_tools"
+APP_WRITE_TOOLS_HOOK = "rtcamp_mcp_write_tools"
 
 # MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"

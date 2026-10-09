@@ -12,7 +12,7 @@ from frappe.tests import IntegrationTestCase
 
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import mcp
-from rtcamp_mcp.mcp.access import can_prefill
+from rtcamp_mcp.mcp.access import can_write
 from rtcamp_mcp.mcp.prefill import (
     ValueProblem,
     cache_key,
@@ -29,14 +29,14 @@ from rtcamp_mcp.mcp.prefill import (
 )
 from rtcamp_mcp.mcp.tools import describe_doctype
 from rtcamp_mcp.tests.test_mcp import call_tool, rpc
-from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
+from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
 
 PREFILLER = "mcp-prefiller@example.com"
 READER = "mcp-prefill-reader@example.com"
-PREFILL_ROLE_ONLY = "mcp-prefill-role-only@example.com"
+WRITE_ROLE_ONLY = "mcp-write-role-only@example.com"
 TARGET = "mcp-prefill-target@example.com"
 TWINS = ("mcp-prefill-twin1@example.com", "mcp-prefill-twin2@example.com")
-USERS = (PREFILLER, READER, PREFILL_ROLE_ONLY, TARGET, *TWINS)
+USERS = (PREFILLER, READER, WRITE_ROLE_ONLY, TARGET, *TWINS)
 TODO_PREFIX = "rtcamp_mcp prefill test"
 
 
@@ -48,9 +48,9 @@ class TestPrefill(IntegrationTestCase):
         cls.addClassCleanup(cls.delete_fixtures)
 
         create_mcp_roles()
-        make_user(PREFILLER, "Prefill", "Maker", [MCP_USER_ROLE, MCP_PREFILL_ROLE])
+        make_user(PREFILLER, "Prefill", "Maker", [MCP_USER_ROLE, MCP_WRITE_ROLE])
         make_user(READER, "Prefill", "Reader", [MCP_USER_ROLE])
-        make_user(PREFILL_ROLE_ONLY, "Prefill", "Role Only", [MCP_PREFILL_ROLE])
+        make_user(WRITE_ROLE_ONLY, "Write", "Role Only", [MCP_WRITE_ROLE])
         make_user(TARGET, "Prefill", "Target Unique", [])
         for twin in TWINS:
             make_user(twin, "Prefill", "Twin", [])
@@ -238,26 +238,26 @@ class TestPrefill(IntegrationTestCase):
     # Who may prefill what
 
     def test_prefilling_needs_both_roles(self):
-        self.assertTrue(can_prefill(PREFILLER))
-        self.assertTrue(can_prefill("Administrator"))
-        self.assertFalse(can_prefill(READER))  # MCP User alone only reads
-        self.assertFalse(can_prefill(PREFILL_ROLE_ONLY))  # the prefill role alone grants nothing
+        self.assertTrue(can_write(PREFILLER))
+        self.assertTrue(can_write("Administrator"))
+        self.assertFalse(can_write(READER))  # MCP User alone only reads
+        self.assertFalse(can_write(WRITE_ROLE_ONLY))  # the write role alone grants nothing
 
         refused = {
             "allowed": False,
             "message": "You are not allowed to create or change records through the AI assistant.",
         }
-        for user in (READER, PREFILL_ROLE_ONLY):
+        for user in (READER, WRITE_ROLE_ONLY):
             # Checked before anything else, whatever the DocType.
             self.assertEqual(self.prefill("ToDo", {"description": "x"}, user=user), refused)
             self.assertEqual(self.prefill("Custom Field", {"label": "x"}, user=user), refused)
             self.assertEqual(self.prefill("No Such DocType", {"x": 1}, user=user), refused)
 
     def test_the_roles_grant_no_desk_access(self):
-        roles = frappe.get_all("Role", {"name": ["in", [MCP_USER_ROLE, MCP_PREFILL_ROLE]]}, ["name", "desk_access"])
-        self.assertEqual({role.name: role.desk_access for role in roles}, {MCP_USER_ROLE: 0, MCP_PREFILL_ROLE: 0})
+        roles = frappe.get_all("Role", {"name": ["in", [MCP_USER_ROLE, MCP_WRITE_ROLE]]}, ["name", "desk_access"])
+        self.assertEqual({role.name: role.desk_access for role in roles}, {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0})
 
-    def test_the_prefill_role_is_checked_again_when_the_link_is_opened(self):
+    def test_the_write_role_is_checked_again_when_the_link_is_opened(self):
         token = token_of(self.prefill("ToDo", {"description": f"{TODO_PREFIX} role removed"}))
         with patch("rtcamp_mcp.mcp.access.has_roles", return_value=False):
             with self.assertRaises(frappe.PermissionError):
@@ -265,11 +265,11 @@ class TestPrefill(IntegrationTestCase):
 
     def test_the_form_page_and_its_endpoints_need_both_roles(self):
         self.assertEqual(
-            {get_prefill_draft.required_roles, record_prefill_saved.required_roles}, {(MCP_USER_ROLE, MCP_PREFILL_ROLE)}
+            {get_prefill_draft.required_roles, record_prefill_saved.required_roles}, {(MCP_USER_ROLE, MCP_WRITE_ROLE)}
         )
         token = token_of(self.prefill("ToDo", {"description": f"{TODO_PREFIX} gated"}))
         page = frappe.get_doc("Page", PREFILL_PAGE)
-        for user in (READER, PREFILL_ROLE_ONLY):
+        for user in (READER, WRITE_ROLE_ONLY):
             frappe.set_user(user)
             # Refused for the role, before the token is even looked at.
             with self.assertRaises(frappe.PermissionError, msg=user):
@@ -277,8 +277,8 @@ class TestPrefill(IntegrationTestCase):
             with self.assertRaises(frappe.PermissionError, msg=user):
                 record_prefill_saved(token, "anything")
             self.assertEqual(prefill_link_status(token)["allowed"], False)
-        # The page needs the prefill role; its draft endpoint then needs MCP User as well (above).
-        self.assertTrue(page.is_permitted())  # as PREFILL_ROLE_ONLY
+        # The page needs the write role; its draft endpoint then needs MCP User as well (above).
+        self.assertTrue(page.is_permitted())  # as WRITE_ROLE_ONLY
         frappe.set_user(READER)
         self.assertFalse(page.is_permitted())
         frappe.set_user(PREFILLER)
@@ -519,7 +519,7 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("ask for every one they haven't given", instructions)
         self.assertIn("never make up a value", instructions)
         self.assertIn("call prefill_status with the link", instructions)
-        self.assertIn("change, submit, cancel or delete an existing record, you cannot do it", instructions)
+        self.assertIn("and no tool that changes data does it, you cannot do it or prepare it", instructions)
 
 
 def token_of(result: dict) -> str:

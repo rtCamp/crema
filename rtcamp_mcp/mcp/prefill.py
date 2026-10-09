@@ -9,9 +9,9 @@ the form either: unknown, hidden, read-only or fetched fields, fields at a permi
 cannot edit, field types that can hold code or files, invalid numbers, dates or options, and
 linked records that don't exist or that their user permissions exclude.
 
-Prefilling needs both the MCP User role, which grants use of the MCP server, and the MCP Prefill
-User role (see access.can_prefill): users with just MCP User can only read. Both are checked
-again when the link is opened.
+Prefilling needs both the MCP User role, which grants use of the MCP server, and the MCP Write
+User role (see access.can_write): users with just MCP User can only read. Both are checked again
+when the link is opened.
 
 The draft is kept in the cache, not the database, so the tool call stays read-only. It expires
 after PREFILL_DRAFT_HOURS, and only the user it was made for can open it. The desk page
@@ -33,13 +33,13 @@ from frappe.model.meta import Meta
 from frappe.permissions import get_allowed_docs_for_doctype
 from frappe.utils import add_to_date, get_datetime, get_url, get_url_to_form, now_datetime
 
-from rtcamp_mcp.mcp.access import can_prefill, whitelist_for_roles
+from rtcamp_mcp.mcp.access import can_write, not_allowed_to_write, whitelist_for_roles
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
     MAX_PREFILL_ROWS,
-    MCP_PREFILL_ROLE,
     MCP_USER_ROLE,
+    MCP_WRITE_ROLE,
     PREFILL_BLOCKED_DOCTYPES,
     PREFILL_CACHE_KEY,
     PREFILL_DRAFT_HOURS,
@@ -61,11 +61,6 @@ class ValueProblem(Exception):
     """A value that can't be used, with the reason in words the AI can act on."""
 
 
-def not_allowed_to_prefill() -> str:
-    """What users who may not prefill forms are told: only that they are not allowed."""
-    return _("You are not allowed to create or change records through the AI assistant.")
-
-
 def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False) -> dict:
     """Check `values` for a new `doctype` document, keep them as a draft, and return its link.
 
@@ -75,8 +70,8 @@ def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False) -
     as `ask_user_for` and no link, so the AI asks the user first, unless `fill_rest_on_form` says
     the user will fill them in on the form.
     """
-    if not can_prefill():
-        return {"allowed": False, "message": not_allowed_to_prefill()}
+    if not can_write():
+        return {"allowed": False, "message": not_allowed_to_write()}
     meta = get_meta_for_mcp(doctype)
     if meta.issingle:
         frappe.throw(_("{0} is a settings page (a Single DocType), so it has no new form to fill in").format(doctype))
@@ -494,7 +489,7 @@ def own_draft(token: str) -> dict | None:
     return draft if draft and draft.get("user") == frappe.session.user else None
 
 
-@whitelist_for_roles(MCP_USER_ROLE, MCP_PREFILL_ROLE)
+@whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE)
 def get_prefill_draft(token: str) -> dict:
     """Return the draft behind a prefill link, for the form page to fill in a new form.
 
@@ -511,7 +506,7 @@ def get_prefill_draft(token: str) -> dict:
     return {"doctype": draft["doctype"], "fields": draft["fields"], "tables": draft["tables"]}
 
 
-@whitelist_for_roles(MCP_USER_ROLE, MCP_PREFILL_ROLE, methods=["POST"])
+@whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, methods=["POST"])
 def record_prefill_saved(token: str, name: str) -> bool:
     """Note that the form a prefill link opened was saved as record `name`, for prefill_status.
 
@@ -545,8 +540,8 @@ def record_prefill_saved(token: str, name: str) -> bool:
 
 def prefill_link_status(link: str) -> dict:
     """Whether the user saved the form prefill link `link` opened, and as which record."""
-    if not can_prefill():
-        return {"allowed": False, "message": not_allowed_to_prefill()}
+    if not can_write():
+        return {"allowed": False, "message": not_allowed_to_write()}
     token = (link or "").strip().split("?")[0].rstrip("/").rsplit("/", 1)[-1]
     saved = frappe.cache.get_value(saved_key(token), use_local_cache=False) if TOKEN.match(token) else None
     if saved and saved.get("user") == frappe.session.user:

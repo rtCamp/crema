@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults
 rtcamp_mcp.patches.v1_0.set_client_registration_limit_default
+rtcamp_mcp.patches.v1_0.rename_prefill_role

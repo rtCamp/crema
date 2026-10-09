@@ -13,7 +13,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import get_url_to_form
 
 from rtcamp_mcp.mcp import mcp
-from rtcamp_mcp.mcp.access import can_prefill, read_only_tool
+from rtcamp_mcp.mcp.access import can_write, read_only_tool
 from rtcamp_mcp.mcp.prefill import fields_to_ask_for
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
@@ -127,13 +127,13 @@ def describe_doctype(doctype: str) -> dict:
             fields.append(_describe_field(df))
 
     may_create = frappe.has_permission(doctype, "create")
-    # New records are only ever prepared with prefill_form, which needs the prefill roles too.
+    # New records are only ever prepared with prefill_form, which needs the MCP Write User role too.
     can_create = bool(
         may_create
         and not meta.issingle
         and not meta.istable
         and meta.name not in PREFILL_BLOCKED_DOCTYPES
-        and can_prefill()
+        and can_write()
     )
     description = {
         "doctype": meta.name,

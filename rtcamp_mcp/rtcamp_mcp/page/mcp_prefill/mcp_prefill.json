@@ -4,7 +4,7 @@
  "docstatus": 0,
  "doctype": "Page",
  "idx": 0,
- "modified": "2026-10-09 08:47:40.000000",
+ "modified": "2026-10-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "mcp-prefill",
@@ -12,7 +12,7 @@
  "page_name": "mcp-prefill",
  "roles": [
   {
-   "role": "MCP Prefill User"
+   "role": "MCP Write User"
   }
  ],
  "script": null,

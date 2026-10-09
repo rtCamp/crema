@@ -1,6 +1,6 @@
 # rtCamp MCP
 
-A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. It cannot create, change or delete anything itself: to create a record, it gives the user a link that opens the form already filled in, for them to review and save (see [Prefilled forms](#prefilled-forms)).
+A [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. Its own tools are all read-only: to create a record, it gives the user a link that opens the form already filled in, for them to review and save (see [Prefilled forms](#prefilled-forms)). Other apps can add tools of their own, including tools that change data, which only users with the MCP Write User role get (see [Tools from other apps](#tools-from-other-apps)).
 
 Built on [frappe-mcp](https://github.com/frappe/mcp). Scaffolded from [rtCamp/frappe-skeleton](https://github.com/rtCamp/frappe-skeleton).
 
@@ -30,7 +30,7 @@ bench --site <site> install-app rtcamp_mcp
 ## Giving someone access
 
 1. **Assign the MCP User role.** It is created on install and migrate, and grants no data access by itself. Without it every request gets HTTP 403, even for System Managers. Administrator is the one exception and needs no role.
-2. **To let them prefill forms, also assign the MCP Prefill User role.** Prefilled forms are the only way the server helps create anything (see [Prefilled forms](#prefilled-forms)). Prefilling needs both roles: MCP User alone only reads, and MCP Prefill User alone grants nothing. Without both, `prefill_form` tells them only that they are not allowed. It is created with MCP User, and grants nothing outside the MCP server.
+2. **To let the AI create or change data for them, also assign the MCP Write User role.** It covers both ways the server does that: [prefilled forms](#prefilled-forms), which the user reviews and saves, and the [tools other apps add](#tools-from-other-apps) that change data, which save when called. It needs MCP User too: MCP User alone only reads, and MCP Write User alone grants nothing. Without both, `prefill_form` tells them only that they are not allowed, and they don't get the tools that change data. Their own permissions still decide what they may create or change. It is created with MCP User, and grants nothing outside the MCP server. On sites that had its earlier name, MCP Prefill User, `migrate` renames it, and its users keep it.
 3. **Choose how they sign in.** With [OAuth](#oauth) there is nothing to hand out: the client opens the ERP's login page. For an API key, generate one from **My Settings → API Access → Generate Keys**, or a System Manager does it from the User record. The key acts as that user, so treat it like a password.
 
 What the user then sees is decided by their normal Frappe permissions: role permissions, user permissions, "only if creator", shared documents, permission query conditions and field permission levels. A user with only *select* permission on a DocType gets only its search fields.
@@ -72,7 +72,7 @@ Things to know:
 - Custom connectors in Claude Desktop and claude.ai connect from Anthropic's servers, so the site must be reachable from the internet over HTTPS. Claude Code signs in from the user's machine.
 - Claude Code receives the sign-in on the user's own machine, at `http://localhost:<port>/callback`. Frappe's registration refuses that address on sites not in developer mode, so rtcamp_mcp takes over the registration endpoint for this case (`rtcamp_mcp/oauth.py`). A registration whose callbacks are all https or loopback, one of them `http://localhost`, is accepted, with Frappe's other checks still applied. It works the same with or without developer mode, and every other registration goes to Frappe unchanged.
 - Open `https://<site>/.well-known/oauth-protected-resource` and check that it shows `https://` addresses. Frappe builds them from the incoming request, so a proxy that forwards plain http produces http addresses.
-- Like an API key, a Frappe OAuth token works on the whole Frappe API as that user. The read-only guarantee covers the MCP endpoint.
+- Like an API key, a Frappe OAuth token works on the whole Frappe API as that user. The MCP endpoint's guarantees, such as its read-only tools, cover only that endpoint.
 - To cut a client off, set its **OAuth Bearer Token** to Revoked, or delete its **OAuth Client**.
 
 ### API key over HTTP
@@ -238,7 +238,7 @@ The rtcamp app changes some HRMS functions, such as how leave days are counted, 
 
 **Prompt templates** (listed by MCP clients as ready-made prompts; in Claude Code, as slash commands): `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
 
-**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with the `form_url` that `get_document` returns next to the record's data, and when the user may not see something, say only that. For creating: ask the user, in one message, for the required fields they haven't given (`ask_user_for`) and offer the choices, never make up a value, then use `prefill_form`, never say a record was created or saved, check with `prefill_status` once the user says they saved it, and when the user is not allowed, say only that. For changes to an existing record (edit, submit, cancel, delete): send the user to the record's form, since nothing else can make changes. Rules that must always hold are also in the tool descriptions, which every client shows the model.
+**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. When other apps add tools that change data, the instructions sent to users who get them end by naming those tools: before calling one, the AI says what it will change and waits for the user to agree. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with the `form_url` that `get_document` returns next to the record's data, and when the user may not see something, say only that. For creating, unless a tool that changes data does exactly what was asked: ask the user, in one message, for the required fields they haven't given (`ask_user_for`) and offer the choices, never make up a value, then use `prefill_form`, never say a record was created or saved, check with `prefill_status` once the user says they saved it, and when the user is not allowed, say only that. For changes to an existing record (edit, submit, cancel, delete) that no tool does: send the user to the record's form. Rules that must always hold are also in the tool descriptions, which every client shows the model.
 
 ### Reports
 
@@ -279,12 +279,12 @@ It works for any DocType, from its metadata and the user's permissions, with no 
   - a linked record that doesn't exist, or that the user's user permissions don't allow, by the rule Frappe applies on save. Both get the same answer, so the tool never reveals whether a record exists. A link can name the record by its ID, or by its exact title (an employee's full name). A title shared by several records is refused, with their IDs.
 
   Child-table rows are checked the same way, under the parent's permissions.
-- **Only users with both the MCP User and MCP Prefill User roles may prefill forms** (Administrator needs neither). Without them, the tool says only "You are not allowed to create or change records through the AI assistant.", whatever the DocType. Both roles are checked again when the link is opened.
+- **Only users with both the MCP User and MCP Write User roles may prefill forms** (Administrator needs neither). Without them, the tool says only "You are not allowed to create or change records through the AI assistant.", whatever the DocType. Both roles are checked again when the link is opened.
 - **A user who may not create the DocType** gets only "You are not allowed to create X."
 - **The AI asks before it prefills.** `describe_doctype` lists, as `ask_user_for`, the required fields of a new record that only the user can fill in: those without a default for them (so not a default company, date or status, or an employee set as their user default), that the form doesn't fetch or fill in itself (read-only or hidden), and that they may edit, with the choices (a Select's options, or the DocType a Link points to). A required table lists the fields its rows need. The server instructions tell the AI to ask for the ones the user hasn't given, in one message, and not to make up values. `prefill_form` enforces it: while such a field (or one in a row given) is empty, it returns them as `ask_user_for` and no link, unless the AI passes `fill_rest_on_form` because the user said they'll fill them in on the form. Fields required only under a condition aren't asked for: the server can't evaluate the form's conditions, and the form asks for them on save. A required field it can't fill, such as an attachment, is listed as `on_form_only`.
 - **Some forms are never prefilled:** Single DocTypes (settings pages), child tables on their own, the credential DocTypes in [Always hidden](#always-hidden), and DocTypes that run code or call other systems once saved: Server Script, Client Script, System Console, Scheduled Job Type and Webhook (`PREFILL_BLOCKED_DOCTYPES`).
 - **The draft is kept in the cache, not the database**, so the tool call stays read-only. It expires after 24 hours (`PREFILL_DRAFT_HOURS`), and only the user it was made for can open it.
-- **The link opens the desk page `/app/mcp-prefill/<token>`**, which only users with the MCP Prefill User role can load. The page checks that the user still has both roles and may still create the DocType, then opens a new form, as the desk's own new-form route does (a required table starts with an empty row, which takes the first row given), and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Each field the assistant gave a value for is highlighted, as are the table cells of the rows it filled: blue when filled in as asked, yellow when the form's scripts changed the value, red when it couldn't be filled in. The banner has a key to the colours. The highlights go once the form shows another record, including this one after it is saved. Going back from the form doesn't reopen it.
+- **The link opens the desk page `/app/mcp-prefill/<token>`**, which only users with the MCP Write User role can load. The page checks that the user still has both roles and may still create the DocType, then opens a new form, as the desk's own new-form route does (a required table starts with an empty row, which takes the first row given), and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Each field the assistant gave a value for is highlighted, as are the table cells of the rows it filled: blue when filled in as asked, yellow when the form's scripts changed the value, red when it couldn't be filled in. The banner has a key to the colours. The highlights go once the form shows another record, including this one after it is saved. Going back from the form doesn't reopen it.
 - **The tool's result tells the AI** the values it used, the linked records it found by title, and the required fields left for the user to fill in on the form (`required_still_empty`).
 - **Saving is reported back.** When the user saves the form, the page notes which record the link became (`record_prefill_saved`), so `prefill_status` can tell the AI, and it can follow up ("saved as HR-LAP-0012; submit it when you're ready") instead of guessing. The server notes it only for a record of the draft's DocType that the user created after the draft was made and can read, and ignores anything else without an error. It's kept for 24 hours. A form saved after its page was reloaded isn't tracked.
 - **Not covered:** changing, submitting, cancelling or deleting an existing record (the AI tells the user to do it on the record's form), steps that need a button (such as "Get Items From"), attachments, and screens that aren't desk forms (such as Next PMS's own timesheet screen).
@@ -293,10 +293,11 @@ The page is a standard Page, created by `migrate`. A site that sets Helpdesk's `
 
 ### Tools from other apps
 
-Another app can add its own tools without changing this one. It lists functions, by dotted path, in its `hooks.py`:
+Another app can add its own tools without changing this one. It lists functions, by dotted path, in its `hooks.py`: tools that only read in `rtcamp_mcp_tools`, and tools that change data in `rtcamp_mcp_write_tools`.
 
 ```python
 rtcamp_mcp_tools = ["my_app.mcp.open_tasks"]
+rtcamp_mcp_write_tools = ["my_app.mcp.complete_task"]
 ```
 
 ```python
@@ -319,23 +320,41 @@ def open_tasks(project: str, limit: int = 20) -> dict:
         limit=limit,
     )
     return {"tasks": tasks}
+
+
+def complete_task(task: str) -> dict:
+    """Mark a task as completed.
+
+    Args:
+        task: The task's ID.
+    """
+    doc = frappe.get_doc("Task", task)
+    doc.status = "Completed"
+    doc.save()  # checks the user's write permission
+    return {"task": doc.name, "status": doc.status}
 ```
 
 - **Each function becomes a tool named after it.** Its docstring is the description the AI reads (an `Args:` section describes the arguments), and its type hints give the arguments' types. Calls are checked against them, and any other argument is refused. The title clients show comes from the name (`open_tasks` is "Open Tasks").
-- **It runs like this app's own tools:** only for users with the MCP User role, in a read-only transaction (any write fails, even with `ignore_permissions`), under the query time limit, and logged in the call log. Its result is converted to JSON. Return a dict, which clients also receive as structured data.
-- **The function must apply the user's permissions itself**, as Frappe's API does: use `frappe.get_list`, `frappe.has_permission` and `doc.check_permission`, not `frappe.get_all`, `frappe.db` reads or `ignore_permissions`. The MCP User role only lets the user reach the server, not see more.
+- **A read tool runs like this app's own tools:** only for users with the MCP User role, in a read-only transaction (any write fails, even with `ignore_permissions`), under the query time limit, and logged in the call log.
+- **A write tool is only for users who may write**, with both the MCP User and MCP Write User roles (see [Giving someone access](#giving-someone-access)). Others don't get it at all, and a call that reaches it anyway is told only "You are not allowed to create or change records through the AI assistant."
+  - **The AI and the client ask first.** Its docstring is used as the app wrote it. The server instructions name it as a tool that changes data, which the AI must confirm with the user before calling. It is also annotated as changing data (`readOnlyHint: false`, `destructiveHint: true`), so clients such as Claude ask the user too.
+  - **Each call is its own transaction:** committed when the function returns, rolled back if it raises, so a failed call leaves nothing behind. Don't commit inside the function, which would keep a failed call's earlier writes.
+  - Arguments, the time limit and the call log (with `"writes": true`) work as for read tools.
+- **Results are converted to JSON.** Return a dict, which clients also receive as structured data.
+- **The function must apply the user's permissions itself**, as Frappe's API does: use `frappe.get_list`, `frappe.has_permission` and `doc.check_permission` to read, and `doc.insert()`, `doc.save()` and `doc.submit()` without `ignore_permissions` to write, not `frappe.get_all`, `frappe.db` or `ignore_permissions`. Then the AI can never do more than the user could in the desk. The roles only let the user reach the tools.
 - **It can't replace a tool that's already there**, this app's or another app's, and it must be a function with a docstring. A path that breaks either rule, or can't be imported, is left out and recorded in the Error Log ("MCP tool <path> was not added"). The other tools keep working.
-- **Hooks belong to a site**, so a site lists only the tools of the apps installed on it, even when one bench serves several sites.
+- **Hooks belong to a site**, so a site lists only the tools of the apps installed on it, even when one bench serves several sites, and a user lists only the tools they may call.
 - The app doesn't need to import or require rtcamp_mcp: on a site without it, the hook is ignored. Don't register tools on `rtcamp_mcp.mcp.mcp` directly, which skips all of the above. After deploying a new or changed tool, run `migrate`, which clears the cached hooks, and restart, as for any code change.
 
 ## How read-only is enforced
 
-- Only read tools exist, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's. `prefill_form` writes nothing to the database either: it keeps its draft in the cache, and the user saves the form themselves. Tools that other apps add are registered the same way, read-only (see [Tools from other apps](#tools-from-other-apps)).
-- Each tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
+- This app's tools only read, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's. `prefill_form` writes nothing to the database either: it keeps its draft in the cache, and the user saves the form themselves.
+- **Tools that change data come only from other apps**, listed in `rtcamp_mcp_write_tools`, and only users with the MCP Write User role get them (see [Tools from other apps](#tools-from-other-apps)). Everything below applies to them too, except the read-only transaction: each of their calls is committed if it succeeds and rolled back if it fails. Read tools that other apps add are read-only like this app's.
+- Each read tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
 - Any single query that runs longer than 120 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold the database indefinitely. The web server's own request timeout (120 seconds on a default bench) can end the request sooner.
 - Tool arguments are checked against each tool's schema, and extra arguments are rejected, so a client cannot pass something like `ignore_permissions`. Fields, filters, group-by and order-by must be plain fieldnames the user can read, and filter operators come from a fixed list. SQL expressions and functions are refused.
 - Access (logged in, enabled, MCP User role) is checked once for the request and again on every tool call. Logged-out requests get HTTP 401 before any tool code is loaded.
-- **Every endpoint the app adds is gated by role.** The MCP endpoint needs MCP User (`check_mcp_access`). The prefill endpoints, `get_prefill_draft` and `record_prefill_saved`, need MCP User and MCP Prefill User, checked by `whitelist_for_roles` before they run (HTTP 403 otherwise). The `mcp-prefill` page needs MCP Prefill User, so it isn't even served to others. The only endpoint open without a role is OAuth client registration, which clients use before anyone signs in, and which is rate-limited. A test lists every endpoint the app serves and fails on any that isn't gated.
+- **Every endpoint the app adds is gated by role.** The MCP endpoint needs MCP User (`check_mcp_access`). The prefill endpoints, `get_prefill_draft` and `record_prefill_saved`, need MCP User and MCP Write User, checked by `whitelist_for_roles` before they run (HTTP 403 otherwise). The `mcp-prefill` page needs MCP Write User, so it isn't even served to others. The only endpoint open without a role is OAuth client registration, which clients use before anyone signs in, and which is rate-limited. A test lists every endpoint the app serves and fails on any that isn't gated.
 - The `X-API-Key` and `X-API-Secret` headers are checked by the same Frappe function as the `Authorization` header, and only on the MCP endpoint; every other URL ignores them.
 
 ## Call log
@@ -377,7 +396,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 
 | File | Covers |
 | --- | --- |
-| `test_mcp.py` | Tools, permissions, the read-only guarantee, the call log, that every endpoint is gated by role, and tools other apps add through the hook (with `sample_app_tools.py` standing in for another app) |
+| `test_mcp.py` | Tools, permissions, the read-only guarantee, the call log, that every endpoint is gated by role, and the read and write tools other apps add through the hooks (with `sample_app_tools.py` standing in for another app) |
 | `test_prefill.py` | Prefilled forms: checking values, permissions and user permissions, child tables, and drafts kept for their user |
 | `test_reports.py` | Report filters, defaults and result shaping |
 | `test_settings.py` | Reading the limits from MCP Settings, and storing their defaults |
@@ -385,6 +404,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | `test_auth.py` | Login with the `X-API-Key` and `X-API-Secret` headers |
 | `test_client.py` | The launcher, run against a local stub of the endpoint |
 | `test_endpoint.py` | Serving the server at `/mcp` |
+| `test_patches.py` | Renaming the MCP Prefill User role to MCP Write User, so its users keep it |
 | `test_oauth.py` | Registering clients with an `http://localhost` callback, and the registration rate limit |
 | `rtcamp_mcp/doctype/mcp_settings/test_mcp_settings.py` | Validation when MCP Settings is saved |
 
@@ -406,15 +426,16 @@ rtcamp_mcp
 ├── endpoint.py               # serves the MCP server at /mcp
 ├── oauth.py                  # OAuth client registration: http://localhost callbacks and the rate limit
 ├── hooks.py                  # install and migrate hooks, the /mcp route, the auth hook and the registration override
-├── install.py                # creates the MCP User and MCP Prefill User roles, stores the MCP Settings defaults
-├── migrate.py                # re-creates the role if it is missing
+├── install.py                # creates the MCP User and MCP Write User roles, stores the MCP Settings defaults
+├── migrate.py                # re-creates the roles if they are missing
 ├── patches
 │   └── v1_0
 │       ├── set_mcp_settings_defaults.py  # stores the MCP Settings defaults on existing sites
-│       └── set_client_registration_limit_default.py  # stores the registration limit's default on them
+│       ├── set_client_registration_limit_default.py  # stores the registration limit's default on them
+│       └── rename_prefill_role.py  # renames MCP Prefill User to MCP Write User
 ├── mcp
 │   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools, and adds other apps' tools
-│   ├── access.py             # role checks (and whitelist_for_roles), read-only transaction, time limit, call log
+│   ├── access.py             # role checks (and whitelist_for_roles), read-only and write tools and their transactions, time limit, call log
 │   ├── analytics_tools.py    # aggregation and user defaults
 │   ├── context_tools.py      # linked documents, history, global search, trees
 │   ├── defaults.py           # server-side values for the desk's JS filter defaults
