@@ -18,6 +18,7 @@ from rtcamp_mcp.mcp.reports import (
     get_report_runs,
     get_stored_run_filters,
     prepare_stored_run,
+    read_stored_run,
     start_stored_run,
 )
 from rtcamp_mcp.utils.contants import MAX_QUEUED_REPORT_RUNS
@@ -138,6 +139,22 @@ class TestBackgroundReports(IntegrationTestCase):
             get_stored_run_filters(REPORT, someone_elses)
         with self.assertRaisesRegex(frappe.DoesNotExistError, "not one of your runs"):
             get_stored_run_filters(REPORT, "missing")  # refused the same way
+
+    def test_a_run_started_without_filters_reads_as_no_filters(self):
+        run = stored_run("Completed", filters=None)
+        self.assertEqual(frappe.db.get_value("Prepared Report", run, "filters"), "null")  # as Frappe stores it
+        self.assertEqual(get_stored_run_filters(REPORT, run), {})
+        self.assertEqual(get_report_runs(REPORT, 20)[0]["filters"], {})
+
+        # Reading it runs the report on the stored run alone.
+        with (
+            patch("rtcamp_mcp.mcp.reports.get_permitted_report", return_value=frappe._dict(prepared_report=1)),
+            patch("rtcamp_mcp.mcp.reports.get_report_filters", return_value=([], False)),
+            patch("rtcamp_mcp.mcp.reports.run_query_report", return_value={"result": []}) as run_query_report,
+        ):
+            applied, _data = read_stored_run(REPORT, None, run)
+        self.assertEqual(applied, {})
+        self.assertEqual(run_query_report.call_args.kwargs["filters"], {"prepared_report_name": run})
 
     def test_the_job_starts_a_run_unless_one_is_on_its_way(self):
         with patch("rtcamp_mcp.mcp.reports.make_prepared_report") as make_prepared_report:

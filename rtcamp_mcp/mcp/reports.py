@@ -348,7 +348,7 @@ def get_report_runs(report_name: str, limit: int) -> list[dict]:
         {
             "run": run.name,
             "status": run.status,
-            "filters": frappe.parse_json(run.filters) if run.filters else {},
+            "filters": parse_stored_filters(run.filters),
             "requested_at": run.creation,
             "finished_at": run.report_end_time,
             **({"error": run.error_message[:300]} if run.error_message else {}),
@@ -370,7 +370,17 @@ def get_stored_run_filters(report_name: str, run: str) -> dict:
         )
     if stored.status != "Completed":
         frappe.throw(_("Stored run {0} is {1}, not Completed").format(run, stored.status))
-    return frappe.parse_json(stored.filters) if stored.filters else {}
+    return parse_stored_filters(stored.filters)
+
+
+def parse_stored_filters(value: str | None) -> dict:
+    """The filters a stored run was started with, as a dict.
+
+    Frappe stores the filters of a run started without any as the JSON `null`, which reads as no
+    filters, like an empty value.
+    """
+    filters = frappe.parse_json(value) if value else None
+    return filters if isinstance(filters, dict) else {}
 
 
 def split_report_rows(data: dict) -> tuple[list[dict], list[dict], dict | None]:
