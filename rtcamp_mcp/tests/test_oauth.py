@@ -16,6 +16,8 @@ from werkzeug.exceptions import NotFound
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
+from rtcamp_mcp import oauth
+
 REGISTER = "frappe.integrations.oauth2.register_client"
 CALLBACK = "http://localhost:41234/callback"
 CLIENT_IP = "192.0.2.10"
@@ -33,8 +35,14 @@ def claude_code(**metadata) -> dict:
     }
 
 
+# Frappe's rate limiter names the counter after the requested method in Frappe 16, and after the
+# decorated function in newer Frappe (its module and name), so both are cleared.
+RATE_LIMIT_COUNTERS = (REGISTER, f"{oauth.register_client.__module__}.{oauth.register_client.__qualname__}")
+
+
 def reset_rate_limit(ip: str = CLIENT_IP) -> None:
-    frappe.cache.delete_keys(f"rl:{REGISTER}:{ip}")
+    for counter in RATE_LIMIT_COUNTERS:
+        frappe.cache.delete_keys(f"rl:{counter}:{ip}")
 
 
 class TestLocalhostRegistration(IntegrationTestCase):

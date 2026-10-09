@@ -380,7 +380,7 @@ The limits are set in **MCP Settings** (`https://<site>/app/mcp-settings`), whic
 | Default Rows | `default_page_length` | 50 | Rows returned by `list_documents` and `search_documents` when no `limit` is given |
 | Max Rows | `max_page_length` | 500 | Most rows or groups any listing tool returns, whatever `limit` asks for |
 | Max Report Rows | `max_report_rows` | 1000 | Most report rows `run_report` returns per call, and what it returns when no `limit` is given |
-| Client Registrations per IP per Hour | `max_client_registrations_per_hour` | 20 | OAuth clients one IP address may register in an hour; further attempts get HTTP 429. Registration needs no login, so this bounds how many OAuth Client records anyone can create. Frappe counts each registration URL separately |
+| Client Registrations per IP per Hour | `max_client_registrations_per_hour` | 20 | OAuth clients one IP address may register in an hour; further attempts get HTTP 429. Registration needs no login, so this bounds how many OAuth Client records anyone can create. Frappe 16 counts each registration URL separately; newer Frappe counts them together |
 | Call Log Name | `call_log` | `rtcamp_mcp` | Name of the call log file, `sites/<site>/logs/<name>.log` |
 
 - **Changes apply from the next tool call**, with no restart: saving clears Frappe's cached copy of the settings.

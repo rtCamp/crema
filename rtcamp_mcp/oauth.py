@@ -14,8 +14,9 @@ mode. Every other registration goes to Frappe's register_client unchanged.
 
 Because both registration URLs lead here, this is also where registration is rate-limited: it
 needs no login, and Frappe's own endpoint has no limit. The limit is set in MCP Settings and read
-on every registration. Frappe's rate limiter counts per IP address and per requested URL, so a
-client using both URLs (or /api/v2) gets a count for each.
+on every registration. Frappe's rate limiter counts per IP address. Frappe 16 also counts per
+requested URL, so a client using both URLs gets a count for each; newer Frappe keeps one count for
+this function, whichever URL or API version reached it.
 """
 
 import ipaddress

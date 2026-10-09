@@ -53,7 +53,7 @@ MAX_PAGE_LENGTH = 500
 MAX_REPORT_ROWS = 1000
 # OAuth client registrations allowed per IP address per hour. Registration needs no login, so this
 # bounds how many OAuth Client records anyone can create. A client registers once when it is first
-# connected, but people in one office may share an IP address, hence more than a handful. Frappe
+# connected, but people in one office may share an IP address, hence more than a handful. Frappe 16
 # counts each registration URL separately (see rtcamp_mcp/oauth.py).
 MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
 SETTINGS_DEFAULTS = {
