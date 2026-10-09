@@ -216,8 +216,10 @@ def search_documents(doctype: str, text: str, limit: int | None = None) -> dict:
 def get_document(doctype: str, name: str | None = None) -> dict:
     """Get one record with its child tables, limited to the fields the current user can read.
 
-    The result's form_url is the record's link in the ERP: give it when you point the user to the
-    record, for example to change, submit or cancel it themselves.
+    The result's data holds the record's fields. Its form_url is the record's link in the ERP: give
+    it when you point the user to the record, for example to change, submit or cancel it
+    themselves. It is kept apart from the fields, so a field that happens to be called form_url
+    stays in data and never stands in for the link.
 
     Args:
         doctype: DocType name, e.g. "Project".
@@ -229,9 +231,12 @@ def get_document(doctype: str, name: str | None = None) -> dict:
     data = doc.as_dict()
     for fieldname in BLOCKED_FIELDS.get(doctype, ()):
         data.pop(fieldname, None)
-    # Kept out of the way of a field that happens to be called form_url.
-    data.setdefault("form_url", get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name))
-    return data
+    return {
+        "doctype": doc.doctype,
+        "name": doc.name,
+        "form_url": get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name),
+        "data": data,
+    }
 
 
 @read_only_tool(mcp, title="List reports")

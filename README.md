@@ -191,7 +191,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | `list_documents` | Records the user may see, with `fields`, `filters`, `order_by`, `limit` (≤500 by default), `offset` |
 | `count_documents` | Number of records the user may see for the given filters |
 | `search_documents` | Records of one DocType whose name, title or search fields contain some text |
-| `get_document` | One record with its child tables, after a document-level permission check, and its link in the ERP (`form_url`) |
+| `get_document` | One record with its child tables (`data`), after a document-level permission check, and its link in the ERP (`form_url`), kept apart from the record's fields so a field of the same name can't replace it |
 
 **Reports**
 
@@ -237,7 +237,7 @@ The rtcamp app changes some HRMS functions, such as how leave days are counted, 
 
 **Prompt templates** (listed by MCP clients as ready-made prompts; in Claude Code, as slash commands): `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
 
-**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with `get_document`'s `form_url`, and when the user may not see something, say only that. For creating: use `prefill_form`, never say a record was created or saved, and when the user is not allowed, say only that. For changes to an existing record (edit, submit, cancel, delete): send the user to the record's form, since nothing else can make changes. Rules that must always hold are also in the tool descriptions, which every client shows the model.
+**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with the `form_url` that `get_document` returns next to the record's data, and when the user may not see something, say only that. For creating: use `prefill_form`, never say a record was created or saved, and when the user is not allowed, say only that. For changes to an existing record (edit, submit, cancel, delete): send the user to the record's form, since nothing else can make changes. Rules that must always hold are also in the tool descriptions, which every client shows the model.
 
 ### Reports
 

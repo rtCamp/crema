@@ -205,7 +205,7 @@ class TestMCP(IntegrationTestCase):
     def test_get_document_checks_document_permission(self):
         frappe.set_user(READER)
         self.assertEqual(
-            self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)["name"], self.reader_todo
+            self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)["data"]["name"], self.reader_todo
         )
         self.assertIn("permission", self.tool_error("get_document", doctype="ToDo", name=self.admin_todo))
 
@@ -215,7 +215,7 @@ class TestMCP(IntegrationTestCase):
             "call get_user_defaults first",
             "rather than guessing names",
             "Quote the numbers tools return",
-            "give its form_url from get_document",
+            "give the form_url get_document returns next to the record's data, never a field of the record",
             "tell them only that they are not allowed to see it",
         ):
             self.assertIn(rule, instructions)
@@ -229,6 +229,19 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user("Administrator")
         settings = self.tool_data("get_document", doctype="System Settings")
         self.assertTrue(settings["form_url"].endswith("/system-settings"))
+
+    def test_a_field_called_form_url_stays_in_the_data_apart_from_the_link(self):
+        frappe.set_user(READER)
+        todo = frappe.get_doc("ToDo", self.reader_todo)
+        fields = {**todo.as_dict(), "form_url": "https://example.com/not-the-erp"}
+        with (
+            patch("rtcamp_mcp.mcp.tools.get_readable_doc", return_value=todo),
+            patch.object(todo, "as_dict", return_value=fields),
+        ):
+            result = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)
+        self.assertEqual(result["form_url"], frappe.utils.get_url_to_form("ToDo", self.reader_todo))
+        self.assertEqual(result["data"]["form_url"], "https://example.com/not-the-erp")
+        self.assertEqual((result["doctype"], result["name"]), ("ToDo", self.reader_todo))
 
     def test_unreadable_doctype_is_refused(self):
         frappe.set_user(READER)
@@ -257,7 +270,9 @@ class TestMCP(IntegrationTestCase):
 
     def test_credential_doctypes_and_fields_are_blocked_for_everyone(self):
         self.assertIn("not available", self.tool_error("list_documents", doctype="OAuth Bearer Token"))
-        self.assertNotIn("reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator"))
+        self.assertNotIn(
+            "reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator")["data"]
+        )
         self.tool_error("list_documents", doctype="User", fields=["reset_password_key"])
 
     def test_sql_in_arguments_is_refused(self):
@@ -268,7 +283,7 @@ class TestMCP(IntegrationTestCase):
         self.tool_error("list_documents", doctype="ToDo", order_by="name; drop table `tabToDo`")
 
     def test_results_are_plain_json(self):
-        data = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)
+        data = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)["data"]
         self.assertIsInstance(data["creation"], str)
 
     # Reports
