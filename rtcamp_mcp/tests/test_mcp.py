@@ -32,6 +32,8 @@ load_tools()
 
 READER = "mcp-reader@example.com"
 WRITER = "mcp-writer@example.com"
+# May read Prepared Reports, so may start background runs, but not other users' records.
+PREPARER = "mcp-preparer@example.com"
 OUTSIDER = "mcp-outsider@example.com"
 TODO_PREFIX = "rtcamp_mcp test"
 SAMPLE_APP_TOOLS = "rtcamp_mcp.tests.sample_app_tools"
@@ -123,6 +125,7 @@ class TestMCP(IntegrationTestCase):
         create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])
         make_user(WRITER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
+        make_user(PREPARER, [MCP_USER_ROLE, "Prepared Report User"])
         make_user(OUTSIDER, [])
         todo = make_todo(READER)
         cls.reader_todo, cls.admin_todo = todo.name, make_todo("Administrator").name
@@ -142,7 +145,7 @@ class TestMCP(IntegrationTestCase):
             frappe.db.delete("Comment", {"reference_doctype": "ToDo", "reference_name": ("in", todos)})
         for name in todos:
             frappe.delete_doc("ToDo", name, force=True, ignore_permissions=True)
-        for email in (READER, WRITER, OUTSIDER):
+        for email in (READER, WRITER, PREPARER, OUTSIDER):
             if frappe.db.exists("User", email):
                 frappe.delete_doc("User", email, force=True, ignore_permissions=True)
             for contact in frappe.get_all("Contact", {"email_id": email}, pluck="name"):
@@ -625,6 +628,26 @@ class TestMCP(IntegrationTestCase):
             enqueue.assert_not_called()
 
             self.assertEqual(self.tool_data("run_report", report="ToDo", refresh=True)["status"], "queued")
+            enqueue.assert_called_once()
+
+    def test_refresh_refuses_link_filter_values_the_user_may_not_read(self):
+        # Frappe's query_report.run refuses them before running a report, on the other paths. A refresh
+        # queues a background run without going through it, so it must refuse them as well.
+        user_filter = {"fieldname": "user", "fieldtype": "Link", "options": "User", "label": "User"}
+        filters = {"user": "Administrator"}
+        with (
+            background_report(stored=None) as enqueue,
+            patch("rtcamp_mcp.mcp.reports.get_report_filters", return_value=([user_filter], False)),
+        ):
+            frappe.set_user(PREPARER)
+            message = self.tool_error("run_report", report="ToDo", filters=filters, refresh=True)
+            self.assertIn("You do not have permission to access User: Administrator", message)
+            enqueue.assert_not_called()
+
+            frappe.set_user("Administrator")
+            self.assertEqual(
+                self.tool_data("run_report", report="ToDo", filters=filters, refresh=True)["status"], "queued"
+            )
             enqueue.assert_called_once()
 
     def test_slow_queries_are_stopped(self):

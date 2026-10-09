@@ -242,7 +242,7 @@ The rtcamp app changes some HRMS functions, such as how leave days are counted, 
 
 ### Reports
 
-Reports run through the same code as the desk report view. A user sees a report only if they have one of its roles and "report" permission on its DocType, and rows are filtered by their user permissions.
+Reports run through the same code as the desk report view. A user sees a report only if they have one of its roles and "report" permission on its DocType, and rows are filtered by their user permissions. A Link filter must name a record the user may read or select, as the desk checks, including when a background run is started (which doesn't go through the desk's report code).
 
 - **Filters are sent the way the desk sends them.** Left-out filters get their defaults, including computed ones such as "a month ago" or the user's company. Only filters with a value are sent; an empty multi-select is sent as `[]`. Required filters without a default must be passed. Unknown filter names are refused when the report's filters are all known. The result echoes the filters used.
 - **Background ("prepared") reports** are the ones the ERP generates in the background because they take long. `run_report` checks for one automatically:

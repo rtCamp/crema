@@ -1,7 +1,8 @@
 """Background (prepared) reports: starting a stored run when there is none, and telling the client.
 
 Stored runs are inserted without their hooks, so no real report job is queued, and are rolled
-back after each test. Queuing the MCP's own job is patched out.
+back after each test. Queuing the MCP's own job is patched out, and so is Frappe's check of Link
+filter values, which needs a real report (test_mcp runs it for real).
 """
 
 from unittest.mock import patch
@@ -27,8 +28,11 @@ REPORT = "rtcamp_mcp test report"
 FILTERS = {"company": "rtCamp"}
 
 
+LINK_FILTERS = [{"fieldname": "company", "fieldtype": "Link", "options": "Company"}]
+
+
 def report_call(filters: dict | None = FILTERS) -> ReportCall:
-    return ReportCall(REPORT, True, dict(filters or {}), filters or None, False, [])
+    return ReportCall(REPORT, True, dict(filters or {}), filters or None, False, LINK_FILTERS)
 
 
 def stored_run(status: str, filters: dict | None = FILTERS, owner: str = "Administrator", error=None) -> str:
@@ -55,7 +59,21 @@ class TestBackgroundReports(IntegrationTestCase):
         job_waiting = patch("rtcamp_mcp.mcp.reports.is_job_enqueued", return_value=False)
         self.job_waiting = job_waiting.start()
         self.addCleanup(job_waiting.stop)
+        check_link_filters = patch("rtcamp_mcp.mcp.reports.validate_filters_permissions")
+        self.check_link_filters = check_link_filters.start()
+        self.addCleanup(check_link_filters.stop)
         self.addCleanup(frappe.db.rollback)
+
+    def test_link_filter_values_are_checked_before_anything_else(self):
+        # As query_report.run checks them, with the filters the run is started with.
+        start_stored_run(report_call())
+        self.check_link_filters.assert_called_once_with(REPORT, FILTERS, "Administrator", LINK_FILTERS)
+
+        self.check_link_filters.side_effect = frappe.ValidationError("You do not have permission to access Company")
+        stored_run("Error")
+        with self.assertRaises(frappe.ValidationError):
+            start_stored_run(report_call(), refresh=True)
+        self.enqueue.assert_called_once()  # only the first call queued a run
 
     def test_a_run_is_queued_when_there_is_none(self):
         result = start_stored_run(report_call())

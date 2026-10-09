@@ -26,7 +26,7 @@ from frappe.core.doctype.prepared_report.prepared_report import (
     process_filters_for_prepared_report,
 )
 from frappe.desk.desk_views import DeskViews
-from frappe.desk.query_report import get_column_as_dict, get_report_doc, get_script
+from frappe.desk.query_report import get_column_as_dict, get_report_doc, get_script, validate_filters_permissions
 from frappe.desk.query_report import run as run_query_report
 from frappe.utils.background_jobs import is_job_enqueued
 
@@ -157,8 +157,13 @@ def start_stored_run(call: ReportCall, *, refresh: bool = False) -> dict:
 
     Reports a run already queued or running, or the last run's error (unless `refresh`).
     Otherwise queues `prepare_stored_run`, at most once at a time per user, report and filters.
+
+    First it refuses Link filter values the user may not read, as query_report.run does before it
+    runs a report: a run started here doesn't go through it, and the job that starts it doesn't
+    check them either.
     """
     filters = call.stored_run_filters
+    validate_filters_permissions(call.report, filters, frappe.session.user, call.link_filters)
     job_id = _prepare_job_id(call.report, filters)
     latest = _latest_run(call.report, filters)
 
