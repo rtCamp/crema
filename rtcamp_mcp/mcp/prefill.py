@@ -31,13 +31,15 @@ from frappe.model import no_value_fields, table_fields
 from frappe.model.create_new import get_new_doc
 from frappe.model.meta import Meta
 from frappe.permissions import get_allowed_docs_for_doctype
-from frappe.utils import add_to_date, get_url, now_datetime
+from frappe.utils import add_to_date, get_datetime, get_url, get_url_to_form, now_datetime
 
-from rtcamp_mcp.mcp.access import can_prefill
+from rtcamp_mcp.mcp.access import can_prefill, whitelist_for_roles
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
     MAX_PREFILL_ROWS,
+    MCP_PREFILL_ROLE,
+    MCP_USER_ROLE,
     PREFILL_BLOCKED_DOCTYPES,
     PREFILL_CACHE_KEY,
     PREFILL_DRAFT_HOURS,
@@ -463,7 +465,13 @@ def save_draft(doctype: str, fields: list, tables: list) -> str:
     """Keep a draft in the cache for the session user, and return its token."""
     token = frappe.generate_hash(length=32)
     key = cache_key(token)
-    draft = {"user": frappe.session.user, "doctype": doctype, "fields": fields, "tables": tables}
+    draft = {
+        "user": frappe.session.user,
+        "doctype": doctype,
+        "fields": fields,
+        "tables": tables,
+        "created": str(now_datetime()),
+    }
     frappe.cache.set_value(key, draft, expires_in_sec=PREFILL_DRAFT_HOURS * 3600)
     # set_value ignores a missing Redis; the form page, in another request, would then find nothing.
     if not frappe.cache.get_value(key, use_local_cache=False):
@@ -475,20 +483,109 @@ def cache_key(token: str) -> str:
     return f"{PREFILL_CACHE_KEY}:{token}"
 
 
-@frappe.whitelist()
+def saved_key(token: str) -> str:
+    """Where the record a prefill link was saved as is noted."""
+    return f"{cache_key(token)}:saved"
+
+
+def own_draft(token: str) -> dict | None:
+    """The draft behind `token`, if it exists and was made for the session user."""
+    draft = frappe.cache.get_value(cache_key(token), use_local_cache=False) if TOKEN.match(token or "") else None
+    return draft if draft and draft.get("user") == frappe.session.user else None
+
+
+@whitelist_for_roles(MCP_USER_ROLE, MCP_PREFILL_ROLE)
 def get_prefill_draft(token: str) -> dict:
     """Return the draft behind a prefill link, for the form page to fill in a new form.
 
-    Only the user the draft was made for gets it, and only while they may still prefill forms
-    and create the DocType.
+    Only users who may prefill forms may call it. Only the user the draft was made for gets it,
+    and only while they may still create the DocType.
     """
-    if not can_prefill():
-        frappe.throw(not_allowed_to_prefill(), frappe.PermissionError)
-    draft = frappe.cache.get_value(cache_key(token), use_local_cache=False) if TOKEN.match(token or "") else None
-    if not draft or draft.get("user") != frappe.session.user:
+    draft = own_draft(token)
+    if not draft:
         frappe.throw(
             _("This link has expired or was made for another user. Ask for the form again."), frappe.DoesNotExistError
         )
     if not frappe.has_permission(draft["doctype"], "create"):
         frappe.throw(_("You are not allowed to create {0}.").format(_(draft["doctype"])), frappe.PermissionError)
     return {"doctype": draft["doctype"], "fields": draft["fields"], "tables": draft["tables"]}
+
+
+@whitelist_for_roles(MCP_USER_ROLE, MCP_PREFILL_ROLE, methods=["POST"])
+def record_prefill_saved(token: str, name: str) -> bool:
+    """Note that the form a prefill link opened was saved as record `name`, for prefill_status.
+
+    The form page calls this when the user saves. Only users who may prefill forms may call it.
+    It is noted only when the record is what the link prepared: of the draft's DocType, created by the user after the draft was made, and
+    readable by them. Anything else is ignored rather than refused, so saving never shows an
+    error because of it, and it reveals nothing about records that aren't the user's.
+    """
+    draft = own_draft(token)
+    if not draft or not isinstance(name, str):
+        return False
+    doctype = draft["doctype"]
+    record = frappe.db.get_value(doctype, name, ["name", "owner", "creation"], as_dict=True)
+    if (
+        not record
+        or record.owner != frappe.session.user
+        or get_datetime(record.creation) < get_datetime(draft["created"])
+    ):
+        return False
+    may_read = frappe.has_permission(doctype, "read", doc=record.name)
+    if not may_read:
+        return False
+
+    frappe.cache.set_value(
+        saved_key(token),
+        {"user": frappe.session.user, "doctype": doctype, "name": record.name},
+        expires_in_sec=PREFILL_DRAFT_HOURS * 3600,
+    )
+    return True
+
+
+def prefill_link_status(link: str) -> dict:
+    """Whether the user saved the form prefill link `link` opened, and as which record."""
+    if not can_prefill():
+        return {"allowed": False, "message": not_allowed_to_prefill()}
+    token = (link or "").strip().split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+    saved = frappe.cache.get_value(saved_key(token), use_local_cache=False) if TOKEN.match(token) else None
+    if saved and saved.get("user") == frappe.session.user:
+        doctype, name = saved["doctype"], saved["name"]
+        docstatus = frappe.db.get_value(doctype, name, "docstatus")
+        if docstatus is None:
+            return {
+                "saved": True,
+                "doctype": doctype,
+                "name": name,
+                "note": _("It was saved as {0} {1}, which has since been deleted.").format(_(doctype), name),
+            }
+        status = {
+            "saved": True,
+            "doctype": doctype,
+            "name": name,
+            "form_url": get_url_to_form(doctype, name),
+            "state": record_state(frappe.get_meta(doctype), docstatus),
+        }
+        if status["state"] == "Draft":
+            status["note"] = _("Saved as a draft: the user submits it on its form when it is ready.")
+        return status
+
+    draft = own_draft(token)
+    if draft:
+        return {
+            "saved": False,
+            "doctype": draft["doctype"],
+            "note": _(
+                "The form from this link hasn't been saved yet. A form saved after reloading its page "
+                "isn't tracked, so if the user says they saved it, look for it with list_documents."
+            ),
+        }
+    return {"saved": False, "note": _("This link has expired, or was made for another user.")}
+
+
+def record_state(meta: Meta, docstatus: int) -> str:
+    """A saved record's state in words: Saved, or for a submittable DocType Draft, Submitted or
+    Cancelled."""
+    if not meta.is_submittable:
+        return "Saved"
+    return {0: "Draft", 1: "Submitted", 2: "Cancelled"}.get(int(docstatus), "Saved")

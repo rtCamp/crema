@@ -54,6 +54,12 @@ def check_mcp_access(user: str | None = None) -> None:
         )
 
 
+def has_roles(*roles: str, user: str | None = None) -> bool:
+    """Whether `user` has every one of `roles`. Administrator needs none, as for the MCP server."""
+    user = user or frappe.session.user
+    return user == "Administrator" or set(roles) <= set(frappe.get_roles(user))
+
+
 def can_prefill(user: str | None = None) -> bool:
     """Whether `user` may prefill forms: they need both the MCP User role, which lets them use the
     MCP server at all, and the MCP Prefill User role. Administrator needs neither.
@@ -61,11 +67,29 @@ def can_prefill(user: str | None = None) -> bool:
     Prefilled forms are the only way the MCP server helps create or change data, so users with
     just the MCP User role can only read, and the MCP Prefill User role alone grants nothing.
     """
-    user = user or frappe.session.user
-    if user == "Administrator":
-        return True
-    roles = frappe.get_roles(user)
-    return MCP_USER_ROLE in roles and MCP_PREFILL_ROLE in roles
+    return has_roles(MCP_USER_ROLE, MCP_PREFILL_ROLE, user=user)
+
+
+def whitelist_for_roles(*roles: str, methods: list[str] | None = None) -> Callable:
+    """`frappe.whitelist` for an HTTP endpoint that only users with every one of `roles` may call.
+
+    Anyone else gets HTTP 403 before the endpoint runs, and guests are refused by frappe.whitelist
+    itself. The endpoint keeps the roles as `required_roles`, so a test can check that every
+    endpoint of the app is gated.
+    """
+
+    def decorator(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def gated(*args, **kwargs):
+            if not has_roles(*roles):
+                frappe.throw(_("You are not allowed to do this."), frappe.PermissionError)
+            return fn(*args, **kwargs)
+
+        endpoint = frappe.whitelist(methods=methods)(gated)
+        endpoint.required_roles = roles
+        return endpoint
+
+    return decorator
 
 
 @contextmanager

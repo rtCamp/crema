@@ -45,6 +45,9 @@ those fields in on the form themselves.
 4. Give the user the link and say what it fills in, and which fields in required_still_empty they \
 still need to fill in. Never say the record was created or saved: the user reviews the form and \
 saves it.
+5. When the user says they saved it, or comes back to it, call prefill_status with the link. Give \
+the record's name and form_url, and if it is a Draft that needs submitting, tell them to submit it \
+on its form.
 
 If prefill_form says the user is not allowed, tell them only that they are not allowed, as its \
 message says. Do not suggest workarounds or who else could do it. If it lists problems with values, \

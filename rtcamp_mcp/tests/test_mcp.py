@@ -4,7 +4,9 @@ Each tool call commits whatever is pending before it starts its READ ONLY transa
 fixtures are committed in setUpClass and deleted again by a class cleanup.
 """
 
+import importlib
 import json
+import pkgutil
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -15,10 +17,11 @@ from frappe_mcp import MCP
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
+import rtcamp_mcp
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import handle_mcp, load_tools, mcp
 from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE
+from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE
 
 load_tools()
 
@@ -39,6 +42,7 @@ TOOLS = {
     "run_report",
     "list_report_runs",
     "prefill_form",
+    "prefill_status",
     "get_user_defaults",
     "aggregate_documents",
     "get_linked_documents",
@@ -56,6 +60,25 @@ def rpc(server: MCP, method: str, params: dict | None = None) -> dict:
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
     request = Request(EnvironBuilder(method="POST", json=body).get_environ())
     return json.loads(server.handle(request, Response()).get_data())
+
+
+def app_endpoints() -> dict:
+    """Every whitelisted function this app defines, by the /api/method/ path it is served at.
+
+    Found the way Frappe resolves a path, by module attribute, so endpoints registered through a
+    wrapper (such as the MCP endpoint, which frappe_mcp wraps) are found too. Frappe's own
+    endpoints that a module imports, such as get_user_permissions, are left out: Frappe serves
+    them at their own path anyway, with its own checks.
+    """
+    endpoints = {}
+    for module_info in pkgutil.walk_packages(rtcamp_mcp.__path__, "rtcamp_mcp."):
+        if ".tests" in module_info.name:
+            continue
+        module = importlib.import_module(module_info.name)
+        for attribute, value in vars(module).items():
+            if callable(value) and value in frappe.whitelisted and not value.__module__.startswith("frappe."):
+                endpoints[f"{module_info.name}.{attribute}"] = value
+    return endpoints
 
 
 def call_tool(tool: str, server: MCP = mcp, **arguments) -> dict:
@@ -208,6 +231,29 @@ class TestMCP(IntegrationTestCase):
             self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)["data"]["name"], self.reader_todo
         )
         self.assertIn("permission", self.tool_error("get_document", doctype="ToDo", name=self.admin_todo))
+
+    def test_every_endpoint_of_the_app_is_gated_by_role(self):
+        # The two endpoints that can't require a role, because they answer before anyone signs in.
+        open_endpoints = {
+            # OAuth clients register before sign-in; it is rate-limited (rtcamp_mcp/oauth.py).
+            "rtcamp_mcp.oauth.register_client",
+            # Lets guests through only to answer 401, which starts OAuth sign-in; check_mcp_access
+            # then requires the MCP User role for everything else.
+            "rtcamp_mcp.mcp.handle_mcp",
+        }
+        endpoints = app_endpoints()
+        self.assertTrue(open_endpoints <= set(endpoints), set(endpoints))
+        self.assertIn("rtcamp_mcp.mcp.prefill.get_prefill_draft", endpoints)
+        for path, fn in endpoints.items():
+            if path not in open_endpoints:
+                self.assertTrue(getattr(fn, "required_roles", None), f"{path} is not gated by role")
+        self.assertEqual(
+            endpoints["rtcamp_mcp.mcp.prefill.record_prefill_saved"].required_roles, (MCP_USER_ROLE, MCP_PREFILL_ROLE)
+        )
+
+        frappe.set_user(READER)  # MCP User alone: refused before the endpoint runs
+        with self.assertRaises(frappe.PermissionError):
+            endpoints["rtcamp_mcp.mcp.prefill.get_prefill_draft"]("0" * 32)
 
     def test_clients_are_told_how_to_read(self):
         instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]

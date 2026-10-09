@@ -25,6 +25,24 @@
   // The form whose fields are marked, for which record, and the marked elements.
   let marked = null;
 
+  // Prefilled forms not saved yet, by their new document's temporary name, with the link's token.
+  const unsaved = new Map();
+
+  // When a prefilled form is saved, the desk renames its document to the record's name. Note it,
+  // so the AI assistant can tell which record its link became (the prefill_status tool).
+  $(document).on("rename", (event, doctype, old_name, new_name) => {
+    const prefill = unsaved.get(old_name);
+    if (prefill && prefill.doctype === doctype) {
+      unsaved.delete(old_name);
+      frappe
+        .xcall("rtcamp_mcp.mcp.prefill.record_prefill_saved", {
+          token: prefill.token,
+          name: new_name,
+        })
+        .catch(() => {});
+    }
+  });
+
   // The desk reuses one form for every record of a DocType: once it shows another record, or this
   // one after it is saved under its new name, the marks no longer apply.
   $(document).on("form-refresh", (event, frm) => {
@@ -77,6 +95,7 @@
     // (frappe/public/js/frappe/views/formview.js, render_new_doc).
     const doc = frappe.model.get_new_doc(draft.doctype, null, null, true);
     const empty_rows = starting_rows(doc);
+    unsaved.set(doc.name, { token, doctype: draft.doctype });
     // Replace this page in the browser history, so Back leaves the form rather than reopening it.
     frappe.route_flags.replace_route = true;
     frappe.set_route("Form", draft.doctype, doc.name);

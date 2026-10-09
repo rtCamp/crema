@@ -20,8 +20,12 @@ from rtcamp_mcp.mcp.prefill import (
     clean_value,
     fields_to_ask_for,
     get_prefill_draft,
+    prefill_link_status,
     prepare_draft,
+    record_prefill_saved,
+    record_state,
     resolve_link,
+    saved_key,
 )
 from rtcamp_mcp.mcp.tools import describe_doctype
 from rtcamp_mcp.tests.test_mcp import call_tool, rpc
@@ -69,7 +73,7 @@ class TestPrefill(IntegrationTestCase):
         self.tokens = []
 
     def tearDown(self):
-        frappe.cache.delete_value([cache_key(token) for token in self.tokens])
+        frappe.cache.delete_value([key(token) for token in self.tokens for key in (cache_key, saved_key)])
         frappe.set_user("Administrator")
         super().tearDown()
 
@@ -184,6 +188,53 @@ class TestPrefill(IntegrationTestCase):
         self.assertFalse(described["can_create"])
         self.assertNotIn("ask_user_for", described)
 
+    # Telling the AI which record the form became
+
+    def test_a_saved_form_is_reported_as_its_record(self):
+        result = self.prefill("ToDo", {"description": f"{TODO_PREFIX} saved"})
+        link, token = result["url"], token_of(result)
+        before = prefill_link_status(link)
+        self.assertEqual((before["saved"], before["doctype"]), (False, "ToDo"))
+        self.assertIn("hasn't been saved yet", before["note"])
+
+        todo = frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} saved"}).insert()
+        self.assertTrue(record_prefill_saved(token, todo.name))
+        after = prefill_link_status(link)
+        self.assertEqual((after["saved"], after["name"], after["state"]), (True, todo.name, "Saved"))
+        self.assertEqual(after["form_url"], frappe.utils.get_url_to_form("ToDo", todo.name))
+        self.assertEqual(prefill_link_status(token)["name"], todo.name)  # the token alone works too
+
+        todo.delete()
+        self.assertIn("since been deleted", prefill_link_status(link)["note"])
+
+    def test_only_the_record_the_link_made_is_noted(self):
+        result = self.prefill("ToDo", {"description": f"{TODO_PREFIX} not saved"})
+        link, token = result["url"], token_of(result)
+        frappe.set_user(TARGET)
+        someone_elses = frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} someone else's"}).insert(
+            ignore_permissions=True
+        )
+        frappe.set_user("Administrator")
+        for name in (self.todo.name, someone_elses.name, "no-such-todo"):  # older, not theirs, missing
+            self.assertFalse(record_prefill_saved(token, name), name)
+        self.assertFalse(prefill_link_status(link)["saved"])
+
+        # Another user can neither note nor read anything about the link.
+        mine = frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} mine"}).insert()
+        frappe.set_user(PREFILLER)
+        self.assertFalse(record_prefill_saved(token, mine.name))
+        self.assertEqual(
+            prefill_link_status(link), {"saved": False, "note": "This link has expired, or was made for another user."}
+        )
+        self.assertFalse(prefill_link_status("https://example.com/not-a-link")["saved"])
+
+    def test_a_record_s_state_says_whether_it_still_needs_submitting(self):
+        submittable, plain = frappe._dict(is_submittable=1), frappe._dict(is_submittable=0)
+        self.assertEqual(
+            [record_state(submittable, status) for status in (0, 1, 2)], ["Draft", "Submitted", "Cancelled"]
+        )
+        self.assertEqual(record_state(plain, 0), "Saved")
+
     # Who may prefill what
 
     def test_prefilling_needs_both_roles(self):
@@ -208,9 +259,30 @@ class TestPrefill(IntegrationTestCase):
 
     def test_the_prefill_role_is_checked_again_when_the_link_is_opened(self):
         token = token_of(self.prefill("ToDo", {"description": f"{TODO_PREFIX} role removed"}))
-        with patch("rtcamp_mcp.mcp.prefill.can_prefill", return_value=False):
+        with patch("rtcamp_mcp.mcp.access.has_roles", return_value=False):
             with self.assertRaises(frappe.PermissionError):
                 get_prefill_draft(token)
+
+    def test_the_form_page_and_its_endpoints_need_both_roles(self):
+        self.assertEqual(
+            {get_prefill_draft.required_roles, record_prefill_saved.required_roles}, {(MCP_USER_ROLE, MCP_PREFILL_ROLE)}
+        )
+        token = token_of(self.prefill("ToDo", {"description": f"{TODO_PREFIX} gated"}))
+        page = frappe.get_doc("Page", PREFILL_PAGE)
+        for user in (READER, PREFILL_ROLE_ONLY):
+            frappe.set_user(user)
+            # Refused for the role, before the token is even looked at.
+            with self.assertRaises(frappe.PermissionError, msg=user):
+                get_prefill_draft(token)
+            with self.assertRaises(frappe.PermissionError, msg=user):
+                record_prefill_saved(token, "anything")
+            self.assertEqual(prefill_link_status(token)["allowed"], False)
+        # The page needs the prefill role; its draft endpoint then needs MCP User as well (above).
+        self.assertTrue(page.is_permitted())  # as PREFILL_ROLE_ONLY
+        frappe.set_user(READER)
+        self.assertFalse(page.is_permitted())
+        frappe.set_user(PREFILLER)
+        self.assertTrue(page.is_permitted())
 
     def test_users_not_allowed_to_create_are_told_only_that(self):
         result = self.prefill("Custom Field", {"label": "Anything"}, user=PREFILLER)
@@ -431,6 +503,14 @@ class TestPrefill(IntegrationTestCase):
         self.assertFalse(refused["structuredContent"]["allowed"])
         self.assertIn("not allowed to create or change records", refused["structuredContent"]["message"])
 
+    def test_the_status_tool_works_through_the_mcp_server(self):
+        tool = next(t for t in rpc(mcp, "tools/list")["result"]["tools"] if t["name"] == "prefill_status")
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        result = self.prefill("ToDo", {"description": f"{TODO_PREFIX} status via MCP"})
+        status = call_tool("prefill_status", link=result["url"])
+        self.assertFalse(status.get("isError"), status["content"][0]["text"])
+        self.assertFalse(status["structuredContent"]["saved"])
+
     def test_clients_are_told_how_to_use_prefill_form(self):
         instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
         self.assertIn("prefill_form", instructions)
@@ -438,6 +518,7 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("tell them only that they are not allowed", instructions)
         self.assertIn("ask for every one they haven't given", instructions)
         self.assertIn("never make up a value", instructions)
+        self.assertIn("call prefill_status with the link", instructions)
         self.assertIn("change, submit, cancel or delete an existing record, you cannot do it", instructions)
 
 
