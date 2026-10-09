@@ -52,7 +52,10 @@
     opened.add(token);
 
     await frappe.model.with_doctype(draft.doctype);
-    const doc = frappe.model.get_new_doc(draft.doctype);
+    // Required tables start with an empty row, as on the desk's own new-form route
+    // (frappe/public/js/frappe/views/formview.js, render_new_doc).
+    const doc = frappe.model.get_new_doc(draft.doctype, null, null, true);
+    const empty_rows = starting_rows(doc);
     // Replace this page in the browser history, so Back leaves the form rather than reopening it.
     frappe.route_flags.replace_route = true;
     frappe.set_route("Form", draft.doctype, doc.name);
@@ -64,7 +67,7 @@
       );
       return;
     }
-    await fill(frm, draft);
+    await fill(frm, draft, empty_rows);
   }
 
   function show(page, text) {
@@ -93,7 +96,7 @@
     return null;
   }
 
-  async function fill(frm, draft) {
+  async function fill(frm, draft, empty_rows) {
     const asked = [];
 
     for (const [fieldname, value] of draft.fields) {
@@ -115,8 +118,12 @@
 
     for (const table of draft.tables) {
       const table_label = label(frm.doctype, table.fieldname);
+      const empty = empty_rows[table.fieldname] || [];
       for (const row of table.rows) {
-        const child = frm.add_child(table.fieldname);
+        // The table's starting empty row takes the first row, as a person would fill it in.
+        const child =
+          take_empty_row(frm, table.fieldname, empty) ||
+          frm.add_child(table.fieldname);
         for (const [fieldname, value] of row) {
           const item = {
             doc: child,
@@ -142,6 +149,39 @@
     }
 
     report(frm, asked);
+  }
+
+  // The rows the new document starts with in each table (the empty row of a required one), with
+  // what they hold, so filling the table can start in them rather than below them.
+  function starting_rows(doc) {
+    const rows = {};
+    for (const [fieldname, value] of Object.entries(doc)) {
+      if (Array.isArray(value)) {
+        rows[fieldname] = value.map((row) => ({ row, held: contents(row) }));
+      }
+    }
+    return rows;
+  }
+
+  // A starting row still in the table and still as it started, so not one the form's scripts
+  // removed or filled in.
+  function take_empty_row(frm, fieldname, empty) {
+    while (empty.length) {
+      const { row, held } = empty.shift();
+      if ((frm.doc[fieldname] || []).includes(row) && contents(row) === held) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  // A row's values, without the grid's own state (__checked and so on) or its position.
+  function contents(row) {
+    return JSON.stringify(
+      Object.entries(row).filter(
+        ([key]) => !key.startsWith("__") && key !== "idx",
+      ),
+    );
   }
 
   // Tell the user the form was filled in, and which values its scripts changed or refused.
