@@ -1,5 +1,6 @@
 """
-prefill_form: prepare a new document as a link that opens its form filled in.
+prefill_form: prepare a new document, or changes to an existing one, as a link that opens its form
+filled in.
 prefill_status: whether the user has saved that form yet, and as which record.
 
 The tool checks the values and keeps them as a draft in the cache. It writes nothing to the
@@ -11,13 +12,21 @@ from rtcamp_mcp.mcp.access import read_only_tool
 from rtcamp_mcp.mcp.prefill import prefill_link_status, prepare_draft
 
 
-@read_only_tool(mcp, title="Prefill a new form")
-def prefill_form(doctype: str, values: dict, fill_rest_on_form: bool = False) -> dict:
-    """Prepare a new record as a link that opens its form already filled in, for the user to review and save.
+@read_only_tool(mcp, title="Prefill a form")
+def prefill_form(doctype: str, values: dict, fill_rest_on_form: bool = False, name: str = "") -> dict:
+    """Prepare a new record, or changes to an existing one, as a link that opens its form already filled in, for the user to review and save.
 
-    Use this when the user asks to create, add, apply for, raise or set up something: a leave
-    application, an expense claim, a task, a custom field, and so on. It saves nothing: the user
-    opens the link, checks the form and clicks Save, so never say the record was created.
+    Use this when the user asks to create, add, apply for, raise or set up something (a leave
+    application, an expense claim, a task, a custom field, and so on), or to change an existing
+    record. It saves nothing: the user opens the link, checks the form and clicks Save, so never
+    say the record was created or changed.
+
+    To change a record, pass its name and only the values to change, after reading it with
+    get_document (its can_change says whether the user may). null empties a field. A child table
+    takes a list of row changes: {"name": <row ID from get_document>, ...fields} changes that row,
+    {"name": <row ID>, "remove": true} removes it, and a row without a name is added; rows not
+    listed stay as they are. Values the record already has come back as unchanged. A submitted
+    record only takes the changes its form allows after submitting.
 
     Ask before you call it. describe_doctype's ask_user_for lists the fields only the user can fill
     in; ask for the ones they haven't given in a single message, offering the options listed, and
@@ -33,11 +42,12 @@ def prefill_form(doctype: str, values: dict, fill_rest_on_form: bool = False) ->
     record it became.
 
     Args:
-        doctype: DocType of the new record, e.g. "Leave Application".
+        doctype: DocType of the record, e.g. "Leave Application".
         values: Field values by fieldname, as listed by describe_doctype. Link fields take the linked record's ID or its exact title, such as an employee's full name. Dates are YYYY-MM-DD, times HH:MM:SS, checkboxes 0 or 1. A child table takes a list of rows, each an object of the child table's fieldnames.
-        fill_rest_on_form: Set to true only when the user has said they will fill in the remaining required fields on the form themselves; the link is then made with them empty.
+        fill_rest_on_form: Set to true only when the user has said they will fill in the remaining required fields on the form themselves; the link is then made with them empty. Only for a new record.
+        name: The ID of an existing record to change. Leave it out for a new record. A Single DocType (a settings page) is always changed, so it needs no name.
     """
-    return prepare_draft(doctype, values, fill_rest_on_form)
+    return prepare_draft(doctype, values, fill_rest_on_form, name or None)
 
 
 @read_only_tool(mcp, title="Check a prefilled form")

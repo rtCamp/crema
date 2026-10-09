@@ -1,13 +1,16 @@
 """
-Prefilled forms: check the values an AI proposes for a new document, keep them as a draft, and
-give the user a link that opens the form filled in. Nothing is saved: the user reviews the form
-and saves it, with their own permissions and the form's own validation.
+Prefilled forms: check the values an AI proposes for a new document, or the changes it proposes
+to an existing one, keep them as a draft, and give the user a link that opens the form with them
+filled in. Nothing is saved: the user reviews the form and saves it, with their own permissions
+and the form's own validation.
 
 Everything comes from the DocType's metadata and the user's permissions, so this works for any
 DocType without code for particular ones. A value is refused when the user could not enter it on
 the form either: unknown, hidden, read-only or fetched fields, fields at a permission level they
 cannot edit, field types that can hold code or files, invalid numbers, dates or options, and
-linked records that don't exist or that their user permissions exclude.
+linked records that don't exist or that their user permissions exclude. A change to an existing
+record is also refused when its form would not take it: a field that can't change once saved, or,
+on a submitted record, a field that can't change after submitting.
 
 Prefilling needs both the MCP User role, which grants use of the MCP server, and the MCP Write
 User role (see access.can_write): users with just MCP User can only read. Both are checked again
@@ -31,7 +34,7 @@ from frappe.model import no_value_fields, table_fields
 from frappe.model.create_new import get_new_doc
 from frappe.model.meta import Meta
 from frappe.permissions import get_allowed_docs_for_doctype
-from frappe.utils import add_to_date, get_datetime, get_url, get_url_to_form, now_datetime
+from frappe.utils import add_to_date, flt, get_datetime, get_time, get_url, get_url_to_form, getdate, now_datetime
 
 from rtcamp_mcp.mcp.access import can_write, not_allowed_to_write, whitelist_for_roles
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
@@ -61,8 +64,10 @@ class ValueProblem(Exception):
     """A value that can't be used, with the reason in words the AI can act on."""
 
 
-def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False) -> dict:
+def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False, name: str | None = None) -> dict:
     """Check `values` for a new `doctype` document, keep them as a draft, and return its link.
+    With `name`, or for a Single DocType, they are changes to that existing record instead: see
+    prepare_changes.
 
     Returns `allowed: False` and a message when the user may not prefill forms or create the
     DocType. Raises a ValidationError listing every value that can't be used, so the AI can fix
@@ -73,10 +78,12 @@ def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False) -
     if not can_write():
         return {"allowed": False, "message": not_allowed_to_write()}
     meta = get_meta_for_mcp(doctype)
-    if meta.issingle:
-        frappe.throw(_("{0} is a settings page (a Single DocType), so it has no new form to fill in").format(doctype))
+    if meta.istable:
+        frappe.throw(_("{0} is a child table: prefill the record it belongs to").format(doctype))
     if meta.name in PREFILL_BLOCKED_DOCTYPES:
         frappe.throw(_("{0} can't be prefilled; the user fills it in on the form themselves").format(doctype))
+    if name or meta.issingle:
+        return prepare_changes(meta, name or meta.name, values)
     if not frappe.has_permission(meta.name, "create"):
         return {"allowed": False, "message": _("You are not allowed to create {0}.").format(_(meta.name))}
     if not isinstance(values, dict) or not values:
@@ -129,8 +136,88 @@ def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False) -
     }
 
 
+def prepare_changes(meta: Meta, name: str, values: dict) -> dict:
+    """Check `values` as changes to the existing `meta` record `name`, keep them as a draft, and
+    return the link that opens the record with them made.
+
+    The user needs write permission on the record, and a record they can't read gets the same
+    answer as one that doesn't exist. A submitted record takes only the changes its form allows
+    after submitting, and a cancelled one none. A value may empty a field that isn't required. A
+    table takes a list of row changes (see check_row_changes); rows it doesn't list are kept.
+    Values the record already has are left out and listed as `unchanged`; when nothing is left to
+    change, there is no link.
+    """
+    if not (
+        isinstance(name, str)
+        and frappe.db.exists(meta.name, name)
+        and frappe.has_permission(meta.name, "read", doc=name)
+    ):
+        frappe.throw(
+            _("There is no {0} {1} that you may change").format(_(meta.name), repr(name)), frappe.DoesNotExistError
+        )
+    may_write = frappe.has_permission(meta.name, "write", doc=name)
+    if not may_write:
+        return {"allowed": False, "message": _("You are not allowed to change {0} {1}.").format(_(meta.name), name)}
+    doc = frappe.get_doc(meta.name, name)
+    if doc.docstatus == 2:
+        frappe.throw(
+            _("{0} {1} is cancelled, so it can't be changed: the user can amend it on its form").format(
+                _(meta.name), name
+            )
+        )
+    if not isinstance(values, dict) or not values:
+        frappe.throw(_("values must be an object of field values, by fieldname"))
+
+    problems: list[str] = []
+    matches: list[str] = []
+    unchanged: list[str] = []
+    fields, tables = check_values(meta, values, problems, matches, doc=doc, unchanged=unchanged)
+    if problems:
+        frappe.throw(
+            _("These changes can't be made. Fix them (describe_doctype lists the fields) and call again:")
+            + "\n- "
+            + "\n- ".join(problems)
+        )
+
+    result = {"allowed": True, "doctype": meta.name, "name": doc.name, "unchanged": unchanged}
+    if not fields and not tables:
+        return {
+            **result,
+            "complete": False,
+            "note": _("The record already has these values, so there is nothing to change and no link."),
+        }
+
+    token = save_draft(meta.name, fields, tables, name=doc.name, modified=str(doc.modified))
+    return {
+        **result,
+        "complete": True,
+        "url": get_url(f"/app/{PREFILL_PAGE}/{token}"),
+        "values": dict(fields),
+        "rows": {
+            table["fieldname"]: {
+                "added": sum(1 for row in table["rows"] if not row["name"]),
+                "changed": sum(1 for row in table["rows"] if row["name"] and not row["remove"]),
+                "removed": sum(1 for row in table["rows"] if row["remove"]),
+            }
+            for table in tables
+        },
+        "matched": matches,
+        "link_expires": str(add_to_date(now_datetime(), hours=PREFILL_DRAFT_HOURS)),
+        "note": _(
+            "Nothing has been saved. The link opens {0} {1} with these changes made; the user reviews them and saves it."
+        ).format(_(meta.name), doc.name),
+    }
+
+
 def check_values(
-    meta: Meta, values: dict, problems: list[str], matches: list[str], parent: str | None = None, where: str = ""
+    meta: Meta,
+    values: dict,
+    problems: list[str],
+    matches: list[str],
+    parent: str | None = None,
+    where: str = "",
+    doc=None,
+    unchanged: list[str] | None = None,
 ) -> tuple[list, list]:
     """Return the usable `values` for a new `meta` document, in form order, as
     `([[fieldname, value], ...], [{"fieldname": table, "rows": [...]}, ...])`.
@@ -138,6 +225,12 @@ def check_values(
     Each value that can't be used adds a line to `problems`, prefixed with `where`. A linked
     record found by its title adds a line to `matches`. `parent` is the parent DocType when
     `meta` is a child table, whose permissions then apply.
+
+    With `doc`, the values are changes to that saved record or table row instead. An empty value
+    (null or "") then empties the field, unless it is required. A field is refused when the form
+    would not let it change (see check_change), a table takes row changes (see
+    check_row_changes), and a value the record already has is left out and its label added to
+    `unchanged`.
     """
     if not isinstance(values, dict):
         problems.append(where + _("must be an object of field values, by fieldname"))
@@ -148,6 +241,7 @@ def check_values(
             problems.append(where + _("{0} has no field {1}").format(meta.name, repr(fieldname)))
 
     writable = set(meta.get_permlevel_access("write", parenttype=parent))
+    current = doc.as_dict() if doc is not None else {}
     fields: dict = {}
     tables: dict = {}
     # A Dynamic Link takes its DocType from another field, so it is checked after the others.
@@ -157,10 +251,28 @@ def check_values(
         value = values[df.fieldname]
         try:
             check_field(df, writable)
+            if doc is None:
+                if df.fieldtype in table_fields:
+                    tables[df.fieldname] = check_rows(meta, df, value, problems, matches, where)
+                elif value not in (None, ""):
+                    fields[df.fieldname] = clean_value(meta, df, value, fields, matches, label, parent or meta.name)
+                continue
+
+            check_change(df, doc)
             if df.fieldtype in table_fields:
-                tables[df.fieldname] = check_rows(meta, df, value, problems, matches, where)
-            elif value not in (None, ""):
-                fields[df.fieldname] = clean_value(meta, df, value, fields, matches, label, parent or meta.name)
+                if rows := check_row_changes(meta, df, value, doc, problems, matches, unchanged, where):
+                    tables[df.fieldname] = rows
+                continue
+            if value in (None, ""):
+                if df.reqd:
+                    raise ValueProblem(_("it is required, so it can't be emptied"))
+                cleaned = 0 if df.fieldtype == "Check" else None
+            else:
+                cleaned = clean_value(meta, df, value, {**current, **fields}, matches, label, parent or meta.name)
+            if same_value(df, current.get(df.fieldname), cleaned):
+                unchanged.append(label)
+            else:
+                fields[df.fieldname] = cleaned
         except ValueProblem as e:
             problems.append(f"{label}: {e}")
 
@@ -184,6 +296,110 @@ def check_field(df, writable: set[int]) -> None:
         raise ValueProblem(_("{0} fields can't be prefilled; the user fills it in on the form").format(df.fieldtype))
     if df.permlevel not in writable:
         raise ValueProblem(_("you are not allowed to edit it"))
+
+
+def check_change(df, doc) -> None:
+    """Raise ValueProblem unless the form of the saved record `doc` lets `df` change, as Frappe
+    checks on save. A table's rows are checked one by one (see check_row_changes)."""
+    if df.set_only_once:
+        raise ValueProblem(_("it can't be changed once the record is saved"))
+    if doc.docstatus == 1 and not df.allow_on_submit and df.fieldtype not in table_fields:
+        raise ValueProblem(_("it can't be changed once the record is submitted"))
+
+
+def check_row_changes(
+    meta: Meta, df, rows, doc, problems: list[str], matches: list[str], unchanged: list[str], where: str
+) -> list[dict]:
+    """Return the usable changes to child table `df` of the saved record `doc`, each as
+    `{"name": row ID or None, "remove": bool, "fields": [[fieldname, value], ...]}`.
+
+    Each entry of `rows` is an object: with the `name` of one of the table's rows (as get_document
+    returns it) to change that row's fields, with `name` and `"remove": true` to remove that row,
+    or without `name` to add a row. Rows not listed are kept as they are. A submitted record's
+    form lets rows be added or removed only in a table that may change after submitting.
+    """
+    if not isinstance(rows, list):
+        raise ValueProblem(_("must be a list of rows"))
+    if len(rows) > MAX_PREFILL_ROWS:
+        raise ValueProblem(_("has more than {0} rows").format(MAX_PREFILL_ROWS))
+
+    child_meta = frappe.get_meta(df.options)
+    link_field = next((d.fieldname for d in child_meta.fields if d.fieldtype == "Link"), None)
+    existing = {row.name: row for row in doc.get(df.fieldname) or []}
+    table_label = _(df.label) if df.label else df.fieldname
+    rows_fixed = doc.docstatus == 1 and not df.allow_on_submit
+    changes = []
+    seen = set()
+    for number, row in enumerate(rows, 1):
+        if df.fieldtype == "Table MultiSelect" and not isinstance(row, dict) and link_field:
+            row = {link_field: row}
+        if not isinstance(row, dict):
+            problems.append(f"{where}{table_label}, entry {number}: " + _("must be an object of field values"))
+            continue
+        row = dict(row)
+        row_name, remove = row.pop("name", None), row.pop("remove", False)
+
+        if row_name is None:
+            row_where = f"{where}{table_label}, new row {number}: "
+            if remove:
+                problems.append(row_where + _("remove needs the name of the row to remove"))
+            elif rows_fixed:
+                problems.append(row_where + _("rows can't be added once the record is submitted"))
+            else:
+                row_fields, _tables = check_values(
+                    child_meta, row, problems, matches, parent=meta.name, where=row_where
+                )
+                if row_fields:
+                    changes.append({"name": None, "remove": False, "fields": row_fields})
+            continue
+
+        current = existing.get(row_name)
+        if current is None or row_name in seen:
+            problems.append(
+                f"{where}{table_label}, entry {number}: "
+                + (
+                    _("there is no row {0}").format(repr(row_name))
+                    if current is None
+                    else _("this row is listed twice")
+                )
+            )
+            continue
+        seen.add(row_name)
+        row_where = f"{where}{table_label} row {current.idx}: "
+        if remove not in (True, False, None):
+            problems.append(row_where + _("remove must be true or left out"))
+        elif remove:
+            if row:
+                problems.append(row_where + _("a row to remove takes only its name and remove"))
+            elif rows_fixed:
+                problems.append(row_where + _("rows can't be removed once the record is submitted"))
+            else:
+                changes.append({"name": row_name, "remove": True, "fields": []})
+        else:
+            row_fields, _tables = check_values(
+                child_meta, row, problems, matches, parent=meta.name, where=row_where, doc=current, unchanged=unchanged
+            )
+            if row_fields:
+                changes.append({"name": row_name, "remove": False, "fields": row_fields})
+    return changes
+
+
+def same_value(df, current, new) -> bool:
+    """Whether `new`, as check_values cleans it, is the value `current` a saved record has."""
+    if current in (None, "") and new in (None, ""):
+        return True
+    fieldtype = df.fieldtype
+    if fieldtype in NUMBER_FIELDTYPES or fieldtype in ("Check", "Int", "Duration"):
+        return flt(current) == flt(new)
+    if current in (None, "") or new in (None, ""):
+        return False
+    if fieldtype == "Date":
+        return getdate(current).isoformat() == new
+    if fieldtype == "Datetime":
+        return get_datetime(current).strftime("%Y-%m-%d %H:%M:%S") == new
+    if fieldtype == "Time":
+        return get_time(current).strftime("%H:%M:%S") == new
+    return str(current) == str(new)
 
 
 def check_rows(meta: Meta, df, rows, problems: list[str], matches: list[str], where: str) -> list[list]:
@@ -456,13 +672,16 @@ def new_record_defaults(doctype: str) -> dict:
         return {}
 
 
-def save_draft(doctype: str, fields: list, tables: list) -> str:
-    """Keep a draft in the cache for the session user, and return its token."""
+def save_draft(doctype: str, fields: list, tables: list, name: str | None = None, modified: str | None = None) -> str:
+    """Keep a draft in the cache for the session user, and return its token. For changes to an
+    existing record, `name` is the record and `modified` when it was last saved."""
     token = frappe.generate_hash(length=32)
     key = cache_key(token)
     draft = {
         "user": frappe.session.user,
         "doctype": doctype,
+        "name": name,
+        "modified": modified,
         "fields": fields,
         "tables": tables,
         "created": str(now_datetime()),
@@ -491,19 +710,32 @@ def own_draft(token: str) -> dict | None:
 
 @whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE)
 def get_prefill_draft(token: str) -> dict:
-    """Return the draft behind a prefill link, for the form page to fill in a new form.
+    """Return the draft behind a prefill link, for the form page to fill in a new form, or to make
+    its changes on the existing record `name`.
 
     Only users who may prefill forms may call it. Only the user the draft was made for gets it,
-    and only while they may still create the DocType.
+    and only while they may still create the DocType, or change the record. `changed_since` says
+    whether the record has been saved again since the changes were prepared.
     """
     draft = own_draft(token)
     if not draft:
         frappe.throw(
             _("This link has expired or was made for another user. Ask for the form again."), frappe.DoesNotExistError
         )
-    if not frappe.has_permission(draft["doctype"], "create"):
-        frappe.throw(_("You are not allowed to create {0}.").format(_(draft["doctype"])), frappe.PermissionError)
-    return {"doctype": draft["doctype"], "fields": draft["fields"], "tables": draft["tables"]}
+    doctype, name = draft["doctype"], draft.get("name")
+    if name:
+        if not (frappe.db.exists(doctype, name) and frappe.has_permission(doctype, "write", doc=name)):
+            frappe.throw(_("You are not allowed to change {0} {1}.").format(_(doctype), name), frappe.PermissionError)
+    elif not frappe.has_permission(doctype, "create"):
+        frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
+    return {
+        "doctype": doctype,
+        "name": name,
+        "changed_since": bool(name)
+        and get_datetime(frappe.db.get_value(doctype, name, "modified")) != get_datetime(draft["modified"]),
+        "fields": draft["fields"],
+        "tables": draft["tables"],
+    }
 
 
 @whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, methods=["POST"])
@@ -511,28 +743,31 @@ def record_prefill_saved(token: str, name: str) -> bool:
     """Note that the form a prefill link opened was saved as record `name`, for prefill_status.
 
     The form page calls this when the user saves. Only users who may prefill forms may call it.
-    It is noted only when the record is what the link prepared: of the draft's DocType, created by the user after the draft was made, and
-    readable by them. Anything else is ignored rather than refused, so saving never shows an
-    error because of it, and it reveals nothing about records that aren't the user's.
+    It is noted only when the record is what the link prepared, and readable by the user: for a
+    new form, a record of the draft's DocType that they created after the draft was made; for
+    changes, the draft's record, last saved by them after the draft was made. Anything else is
+    ignored rather than refused, so saving never shows an error because of it, and it reveals
+    nothing about records that aren't the user's.
     """
     draft = own_draft(token)
     if not draft or not isinstance(name, str):
         return False
-    doctype = draft["doctype"]
-    record = frappe.db.get_value(doctype, name, ["name", "owner", "creation"], as_dict=True)
-    if (
-        not record
-        or record.owner != frappe.session.user
-        or get_datetime(record.creation) < get_datetime(draft["created"])
-    ):
-        return False
-    may_read = frappe.has_permission(doctype, "read", doc=record.name)
+    doctype, user, made = draft["doctype"], frappe.session.user, get_datetime(draft["created"])
+    if draft.get("name"):
+        record = frappe.db.get_value(doctype, name, ["modified_by", "modified"], as_dict=True)
+        if name != draft["name"] or not record or record.modified_by != user or get_datetime(record.modified) < made:
+            return False
+    else:
+        record = frappe.db.get_value(doctype, name, ["owner", "creation"], as_dict=True)
+        if not record or record.owner != user or get_datetime(record.creation) < made:
+            return False
+    may_read = frappe.has_permission(doctype, "read", doc=name)
     if not may_read:
         return False
 
     frappe.cache.set_value(
         saved_key(token),
-        {"user": frappe.session.user, "doctype": doctype, "name": record.name},
+        {"user": user, "doctype": doctype, "name": name},
         expires_in_sec=PREFILL_DRAFT_HOURS * 3600,
     )
     return True
@@ -546,7 +781,8 @@ def prefill_link_status(link: str) -> dict:
     saved = frappe.cache.get_value(saved_key(token), use_local_cache=False) if TOKEN.match(token) else None
     if saved and saved.get("user") == frappe.session.user:
         doctype, name = saved["doctype"], saved["name"]
-        docstatus = frappe.db.get_value(doctype, name, "docstatus")
+        meta = frappe.get_meta(doctype)
+        docstatus = 0 if meta.issingle else frappe.db.get_value(doctype, name, "docstatus")
         if docstatus is None:
             return {
                 "saved": True,
@@ -558,14 +794,24 @@ def prefill_link_status(link: str) -> dict:
             "saved": True,
             "doctype": doctype,
             "name": name,
-            "form_url": get_url_to_form(doctype, name),
-            "state": record_state(frappe.get_meta(doctype), docstatus),
+            "form_url": get_url_to_form(doctype, None if meta.issingle else name),
+            "state": record_state(meta, docstatus),
         }
         if status["state"] == "Draft":
             status["note"] = _("Saved as a draft: the user submits it on its form when it is ready.")
         return status
 
     draft = own_draft(token)
+    if draft and draft.get("name"):
+        return {
+            "saved": False,
+            "doctype": draft["doctype"],
+            "name": draft["name"],
+            "note": _(
+                "The changes from this link haven't been saved yet. Changes saved after reloading the "
+                "page aren't tracked, so if the user says they saved them, check with get_document."
+            ),
+        }
     if draft:
         return {
             "saved": False,

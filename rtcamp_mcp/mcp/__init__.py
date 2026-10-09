@@ -64,9 +64,18 @@ If prefill_form or a tool that changes data says the user is not allowed, tell t
 they are not allowed, as its message says. Do not suggest workarounds or who else could do it. If \
 it lists problems with values, fix them or ask the user, then call it again.
 
-When the user asks to change, submit, cancel or delete an existing record, and no tool that \
-changes data does it, you cannot do it or prepare it: tell them to do it on the record's form (its \
-form_url from get_document), and what to change if that helps.
+When the user asks to change an existing record, and no tool that changes data does exactly that:
+1. Call get_document for it. If its can_change is false, tell the user only that they are not \
+allowed to change it, and stop.
+2. Ask, in one message, about anything unclear in what to change. Never make up a value.
+3. Call prefill_form with the doctype, the record's name and only the values to change, with \
+child table rows by their name. If it lists problems, fix them or ask the user, then call it again.
+4. Give the user the link and say what it changes. Never say the record was changed or saved: the \
+user reviews the changes and saves them. Use prefill_status as for a new record.
+
+When the user asks to submit, cancel or delete a record, and no tool that changes data does it, \
+you cannot do it or prepare it: tell them to do it on the record's form (its form_url from \
+get_document).
 """
 
 mcp = frappe_mcp.MCP(SERVER_NAME, instructions=INSTRUCTIONS)

@@ -1,4 +1,5 @@
-// Opens a draft made by the MCP tool prefill_form as a new, unsaved form: /app/mcp-prefill/<token>.
+// Opens a draft made by the MCP tool prefill_form, /app/mcp-prefill/<token>: as a new, unsaved form,
+// or for changes to an existing record, as that record's form with the changes made but not saved.
 //
 // The values are set one at a time, in form order, the way a person would enter them, so the form's
 // own scripts and fetches run (a Link fills in the fields fetched from it, a child row's item fills in
@@ -12,11 +13,13 @@
   const opened = new Set();
   const FORM_WAIT_SECONDS = 15;
 
-  // How each value the assistant gave is marked on the form, and named in the banner's key.
+  // How each value the assistant gave is marked on the form, and named in the banner's key (when
+  // changing a record, by `change_key`).
   const MARKS = {
     filled: {
       css: "mcp-prefill-filled",
       key: __("filled in by your assistant"),
+      change_key: __("set by your assistant"),
     },
     changed: { css: "mcp-prefill-changed", key: __("changed by the form") },
     failed: { css: "mcp-prefill-failed", key: __("could not be filled in") },
@@ -27,6 +30,8 @@
 
   // Prefilled forms not saved yet, by their new document's temporary name, with the link's token.
   const unsaved = new Map();
+  // Records with prefilled changes not saved yet, by record_key, with the link's token.
+  const changing = new Map();
 
   // When a prefilled form is saved, the desk renames its document to the record's name. Note it,
   // so the AI assistant can tell which record its link became (the prefill_status tool).
@@ -34,14 +39,38 @@
     const prefill = unsaved.get(old_name);
     if (prefill && prefill.doctype === doctype) {
       unsaved.delete(old_name);
-      frappe
-        .xcall("rtcamp_mcp.mcp.prefill.record_prefill_saved", {
-          token: prefill.token,
-          name: new_name,
-        })
-        .catch(() => {});
+      note_saved(prefill.token, new_name);
     }
   });
+
+  // The desk announces every save (and submit, update or cancel) of a form. Note one of a record
+  // with prefilled changes, as above. Once the marked record is saved, the banner and marks no
+  // longer apply.
+  $(document).on("save", (event, doc) => {
+    const key = record_key(doc.doctype, doc.name);
+    if (changing.has(key)) {
+      note_saved(changing.get(key), doc.name);
+      changing.delete(key);
+    }
+    if (
+      marked &&
+      marked.frm.doctype === doc.doctype &&
+      marked.docname === doc.name
+    ) {
+      marked.frm.set_intro("");
+      unmark();
+    }
+  });
+
+  function note_saved(token, name) {
+    frappe
+      .xcall("rtcamp_mcp.mcp.prefill.record_prefill_saved", { token, name })
+      .catch(() => {});
+  }
+
+  function record_key(doctype, name) {
+    return JSON.stringify([doctype, name]);
+  }
 
   // The desk reuses one form for every record of a DocType: once it shows another record, or this
   // one after it is saved under its new name, the marks no longer apply.
@@ -91,6 +120,10 @@
     opened.add(token);
 
     await frappe.model.with_doctype(draft.doctype);
+    if (draft.name) {
+      await open_record(draft, token);
+      return;
+    }
     // Required tables start with an empty row, as on the desk's own new-form route
     // (frappe/public/js/frappe/views/formview.js, render_new_doc).
     const doc = frappe.model.get_new_doc(draft.doctype, null, null, true);
@@ -108,6 +141,24 @@
       return;
     }
     await fill(frm, draft, empty_rows);
+  }
+
+  // Open the record the draft changes, as it is saved now, and make the changes on its form.
+  async function open_record(draft, token) {
+    frappe.model.remove_from_locals(draft.doctype, draft.name);
+    await frappe.model.with_doc(draft.doctype, draft.name);
+    changing.set(record_key(draft.doctype, draft.name), token);
+    frappe.route_flags.replace_route = true;
+    frappe.set_route("Form", draft.doctype, draft.name);
+
+    const frm = await wait_for_form(draft.doctype, draft.name);
+    if (!frm) {
+      frappe.msgprint(
+        __("The form took too long to open. Reload the page to try again."),
+      );
+      return;
+    }
+    await change(frm, draft);
   }
 
   function show(page, text) {
@@ -140,24 +191,10 @@
     const asked = [];
 
     for (const [fieldname, value] of draft.fields) {
-      const item = {
-        doc: frm.doc,
-        fieldname,
-        value,
-        label: label(frm.doctype, fieldname),
-      };
-      asked.push(item);
-      try {
-        await frm.set_value(fieldname, value);
-      } catch {
-        item.failed = true;
-      }
-      // Fetches and scripts this value started finish before the next one is set.
-      await frappe.after_ajax();
+      asked.push(await set_field(frm, fieldname, value));
     }
 
     for (const table of draft.tables) {
-      const table_label = label(frm.doctype, table.fieldname);
       const empty = empty_rows[table.fieldname] || [];
       for (const row of table.rows) {
         // The table's starting empty row takes the first row, as a person would fill it in.
@@ -165,31 +202,118 @@
           take_empty_row(frm, table.fieldname, empty) ||
           frm.add_child(table.fieldname);
         for (const [fieldname, value] of row) {
-          const item = {
-            doc: child,
-            table: table.fieldname,
-            fieldname,
-            value,
-            label: `${table_label} ${child.idx}: ${label(child.doctype, fieldname)}`,
-          };
-          asked.push(item);
-          try {
-            await frappe.model.set_value(
-              child.doctype,
-              child.name,
-              fieldname,
-              value,
-            );
-          } catch {
-            item.failed = true;
-          }
-          await frappe.after_ajax();
+          asked.push(
+            await set_row_field(child, table.fieldname, fieldname, value),
+          );
         }
       }
       frm.refresh_field(table.fieldname);
     }
 
-    report(frm, asked);
+    report(frm, asked, {});
+  }
+
+  // Make the draft's changes on the form of the record it changes: set fields, change and add
+  // table rows, then remove rows, so the rows above keep their numbers while they are changed.
+  async function change(frm, draft) {
+    const asked = [];
+    const removed = [];
+    const not_removed = [];
+
+    for (const [fieldname, value] of draft.fields) {
+      asked.push(await set_field(frm, fieldname, value));
+    }
+
+    for (const table of draft.tables) {
+      const table_label = label(frm.doctype, table.fieldname);
+      const rows = () => frm.doc[table.fieldname] || [];
+      const to_remove = [];
+      for (const row of table.rows) {
+        const child = row.name
+          ? rows().find((d) => d.name === row.name)
+          : frm.add_child(table.fieldname);
+        if (!child) {
+          // The form's scripts removed the row after the record was opened.
+          asked.push({
+            label: `${table_label}: ${__("a row that is no longer there")}`,
+            failed: true,
+          });
+        } else if (row.remove) {
+          to_remove.push(child);
+        } else {
+          for (const [fieldname, value] of row.fields) {
+            asked.push(
+              await set_row_field(child, table.fieldname, fieldname, value),
+            );
+          }
+        }
+      }
+      // Named by their numbers before any is removed, since removing renumbers the rest.
+      const named = to_remove.map((child) => [
+        child,
+        `${table_label} ${child.idx}`,
+      ]);
+      for (const [child, row_label] of named) {
+        ((await remove_row(frm, table.fieldname, child))
+          ? removed
+          : not_removed
+        ).push(row_label);
+      }
+      frm.refresh_field(table.fieldname);
+    }
+
+    report(frm, asked, {
+      changing: true,
+      removed,
+      not_removed,
+      changed_since: draft.changed_since,
+    });
+  }
+
+  async function set_field(frm, fieldname, value) {
+    const item = { doc: frm.doc, fieldname, value };
+    try {
+      await frm.set_value(fieldname, value);
+    } catch {
+      item.failed = true;
+    }
+    // Fetches and scripts this value started finish before the next one is set.
+    await frappe.after_ajax();
+    return item;
+  }
+
+  async function set_row_field(child, table, fieldname, value) {
+    const item = { doc: child, table, fieldname, value };
+    try {
+      await frappe.model.set_value(child.doctype, child.name, fieldname, value);
+    } catch {
+      item.failed = true;
+    }
+    await frappe.after_ajax();
+    return item;
+  }
+
+  // Remove a table row as the grid's delete button does (frappe/public/js/frappe/form/grid_row.js),
+  // so the form's scripts for it run. Whether it was removed: a before_remove script can refuse.
+  async function remove_row(frm, fieldname, child) {
+    try {
+      await frm.script_manager.trigger(
+        `before_${fieldname}_remove`,
+        child.doctype,
+        child.name,
+      );
+    } catch {
+      return false;
+    }
+    frappe.model.clear_doc(child.doctype, child.name);
+    frm.script_manager.trigger(
+      `${fieldname}_remove`,
+      child.doctype,
+      child.name,
+    );
+    frm.dirty();
+    await frappe.after_ajax();
+    return true;
   }
 
   // The rows the new document starts with in each table (the empty row of a required one), with
@@ -225,9 +349,12 @@
     );
   }
 
-  // Tell the user the form was filled in, and which values its scripts changed or refused.
-  function report(frm, asked) {
+  // Tell the user the form was filled in, and which values its scripts changed or refused. When
+  // changing a record, `details` also has the rows removed or not, and whether the record was saved
+  // again since the changes were prepared.
+  function report(frm, asked, details) {
     for (const item of asked) {
+      item.label = item.label || item_label(frm, item);
       item.state = item.failed
         ? "failed"
         : same(item.doc[item.fieldname], item.value)
@@ -238,16 +365,27 @@
       .filter((item) => item.state === "failed")
       .map((item) => item.label);
     const changed = asked.filter((item) => item.state === "changed");
+    const { changing, removed = [], not_removed = [], changed_since } = details;
     const escape = (value) =>
       frappe.utils.escape_html(
         value === null || value === undefined ? "" : String(value),
       );
 
     let message = escape(
-      __(
-        "Filled in by your AI assistant. Nothing is saved yet: review the form, then save it.",
-      ),
+      changing
+        ? __(
+            "Changed by your AI assistant. Nothing is saved yet: review the changes, then save them.",
+          )
+        : __(
+            "Filled in by your AI assistant. Nothing is saved yet: review the form, then save it.",
+          ),
     );
+    if (changed_since) {
+      message += `<br>${escape(__("This record was saved again after your assistant prepared these changes: check them against what it holds now."))}`;
+    }
+    if (removed.length) {
+      message += `<br>${escape(__("Removed:"))} ${removed.map(escape).join(", ")}`;
+    }
     if (changed.length) {
       message += `<br>${escape(__("The form changed these values:"))}<ul>`;
       for (const item of changed) {
@@ -258,19 +396,32 @@
     if (failed.length) {
       message += `<br>${escape(__("These could not be filled in:"))} ${failed.map(escape).join(", ")}`;
     }
-    message += `<br>${key(asked)}`;
-    frm.set_intro(message, changed.length || failed.length ? "yellow" : "blue");
+    if (not_removed.length) {
+      message += `<br>${escape(__("These rows could not be removed:"))} ${not_removed.map(escape).join(", ")}`;
+    }
+    message += `<br>${key(asked, changing)}`;
+    const warn =
+      changed.length || failed.length || not_removed.length || changed_since;
+    frm.set_intro(message, warn ? "yellow" : "blue");
     mark(frm, asked);
   }
 
+  // A value's field in words, e.g. "Items 2: Quantity", by its row's number now.
+  function item_label(frm, item) {
+    if (!item.table) {
+      return label(frm.doctype, item.fieldname);
+    }
+    return `${label(frm.doctype, item.table)} ${item.doc.idx}: ${label(item.doc.doctype, item.fieldname)}`;
+  }
+
   // The banner's key to the marks on the form, for the kinds of mark it has.
-  function key(asked) {
+  function key(asked, changing) {
     const states = new Set(asked.map((item) => item.state));
     return Object.entries(MARKS)
       .filter(([state]) => states.has(state))
       .map(
-        ([, { css, key: meaning }]) =>
-          `<span class="mcp-prefill-key ${css}"></span> ${frappe.utils.escape_html(meaning)}`,
+        ([, { css, key: meaning, change_key }]) =>
+          `<span class="mcp-prefill-key ${css}"></span> ${frappe.utils.escape_html((changing && change_key) || meaning)}`,
       )
       .join(" &nbsp; ");
   }
@@ -302,6 +453,9 @@
 
   // The field's control on the form, or for a row value its cell in the table, when shown.
   function field_element(frm, item) {
+    if (!item.doc) {
+      return null;
+    }
     if (!item.table) {
       return frm.fields_dict[item.fieldname]?.$wrapper || null;
     }

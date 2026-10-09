@@ -27,7 +27,7 @@ from rtcamp_mcp.mcp.prefill import (
     resolve_link,
     saved_key,
 )
-from rtcamp_mcp.mcp.tools import describe_doctype
+from rtcamp_mcp.mcp.tools import describe_doctype, get_document
 from rtcamp_mcp.tests.test_mcp import call_tool, rpc
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
 
@@ -57,6 +57,22 @@ class TestPrefill(IntegrationTestCase):
         cls.todo = frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} reference"}).insert(
             ignore_permissions=True
         )
+        # Records the tests prepare changes to, and one they save.
+        cls.to_change, cls.to_save = (
+            frappe.get_doc(
+                {"doctype": "ToDo", "description": f"{TODO_PREFIX} {what}", "priority": "Medium", "date": "2026-10-01"}
+            )
+            .insert(ignore_permissions=True)
+            .name
+            for what in ("to change", "to save")
+        )
+        cls.contact = frappe.get_doc(
+            {
+                "doctype": "Contact",
+                "first_name": f"{TODO_PREFIX} contact",
+                "email_ids": [{"email_id": "one@example.com", "is_primary": 1}, {"email_id": "two@example.com"}],
+            }
+        ).insert(ignore_permissions=True)
         frappe.db.commit()  # nosemgrep
 
     @classmethod
@@ -64,6 +80,8 @@ class TestPrefill(IntegrationTestCase):
         frappe.set_user("Administrator")
         for name in frappe.get_all("ToDo", {"description": ["like", f"{TODO_PREFIX}%"]}, pluck="name"):
             frappe.delete_doc("ToDo", name, force=True, ignore_permissions=True)
+        for name in frappe.get_all("Contact", {"first_name": ["like", f"{TODO_PREFIX}%"]}, pluck="name"):
+            frappe.delete_doc("Contact", name, force=True, ignore_permissions=True)
         for email in USERS:
             if frappe.db.exists("User", email):
                 frappe.delete_doc("User", email, force=True, ignore_permissions=True)
@@ -84,10 +102,10 @@ class TestPrefill(IntegrationTestCase):
             self.tokens.append(token_of(result))
         return result
 
-    def problems(self, doctype: str, values: dict, user: str = "Administrator") -> str:
+    def problems(self, doctype: str, values: dict, user: str = "Administrator", **options) -> str:
         frappe.set_user(user)
         with self.assertRaises(frappe.ValidationError) as context:
-            prepare_draft(doctype, values)
+            prepare_draft(doctype, values, **options)
         return str(context.exception)
 
     # The link and the draft
@@ -290,7 +308,6 @@ class TestPrefill(IntegrationTestCase):
 
     def test_forms_that_cannot_be_prefilled_are_refused(self):
         refused = {
-            "System Settings": "settings page",  # Single DocType: no new form
             "Server Script": "can't be prefilled",  # runs code once saved
             "Has Role": "child table",  # filled in through its parent
             "OAuth Client": "not available over MCP",  # holds credentials
@@ -482,6 +499,142 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("row 1: Link Name (link_name): set link_doctype too", message)
         self.assertIn("must be a list of rows", message)
 
+    # Changing a record
+
+    def test_changes_open_the_record_with_only_what_changes(self):
+        result = self.prefill(
+            "ToDo",
+            {"description": f"{TODO_PREFIX} to change", "priority": "High", "date": None},
+            name=self.to_change,
+        )
+        self.assertTrue(result["complete"])
+        self.assertEqual((result["doctype"], result["name"]), ("ToDo", self.to_change))
+        self.assertEqual(result["values"], {"date": None, "priority": "High"})  # null empties the date
+        self.assertEqual(result["unchanged"], ["Description (description)"])
+        self.assertIn(f"opens ToDo {self.to_change} with these changes made", result["note"])
+
+        draft = get_prefill_draft(token_of(result))
+        self.assertEqual((draft["name"], draft["changed_since"]), (self.to_change, False))
+        self.assertEqual(dict(draft["fields"]), {"date": None, "priority": "High"})
+        self.assertEqual(frappe.db.get_value("ToDo", self.to_change, "priority"), "Medium")  # nothing saved
+
+    def test_values_the_record_already_has_give_no_link(self):
+        result = self.prefill("ToDo", {"priority": "Medium", "date": "2026-10-01"}, name=self.to_change)
+        self.assertFalse(result["complete"])
+        self.assertNotIn("url", result)
+        self.assertEqual(result["unchanged"], ["Priority (priority)", "Due Date (date)"])  # in form order
+
+    def test_a_required_field_cant_be_emptied(self):
+        message = self.problems("ToDo", {"description": ""}, name=self.to_change)
+        self.assertIn("Description (description): it is required, so it can't be emptied", message)
+
+    def test_changes_need_write_permission_on_a_record_the_user_can_see(self):
+        # A record the user can't read gets the same answer as one that doesn't exist.
+        frappe.set_user(PREFILLER)
+        for name in (self.to_change, "no-such-todo"):
+            with self.assertRaises(frappe.DoesNotExistError) as context:
+                prepare_draft("ToDo", {"priority": "Low"}, name=name)
+            self.assertEqual(str(context.exception), f"There is no ToDo {name!r} that you may change")
+
+        with patch(
+            "frappe.has_permission", side_effect=lambda doctype, ptype="read", *args, **kwargs: ptype != "write"
+        ):
+            result = self.prefill("ToDo", {"priority": "Low"}, name=self.to_change)
+        self.assertEqual(result, {"allowed": False, "message": f"You are not allowed to change ToDo {self.to_change}."})
+
+        # And the role, before anything else.
+        self.assertFalse(self.prefill("ToDo", {"priority": "Low"}, user=READER, name=self.to_change)["allowed"])
+
+    def test_rows_are_changed_added_and_removed_by_their_name(self):
+        first, second = (row.name for row in self.contact.email_ids)
+        result = self.prefill(
+            "Contact",
+            {
+                "email_ids": [
+                    {"name": first, "email_id": "uno@example.com"},
+                    {"name": second, "remove": True},
+                    {"email_id": "three@example.com"},
+                ]
+            },
+            name=self.contact.name,
+        )
+        self.assertEqual(result["rows"], {"email_ids": {"added": 1, "changed": 1, "removed": 1}})
+        (table,) = get_prefill_draft(token_of(result))["tables"]
+        self.assertEqual(
+            table,
+            {
+                "fieldname": "email_ids",
+                "rows": [
+                    {"name": first, "remove": False, "fields": [["email_id", "uno@example.com"]]},
+                    {"name": second, "remove": True, "fields": []},
+                    {"name": None, "remove": False, "fields": [["email_id", "three@example.com"]]},
+                ],
+            },
+        )
+
+    def test_row_changes_must_name_rows_of_the_record(self):
+        first = self.contact.email_ids[0].name
+        message = self.problems(
+            "Contact",
+            {
+                "email_ids": [
+                    {"name": "not-a-row", "email_id": "x@example.com"},
+                    {"name": first, "remove": True, "email_id": "y@example.com"},
+                    {"name": first, "email_id": "z@example.com"},
+                    {"remove": True},
+                ]
+            },
+            name=self.contact.name,
+        )
+        self.assertIn("Email IDs, entry 1: there is no row 'not-a-row'", message)
+        self.assertIn("Email IDs row 1: a row to remove takes only its name and remove", message)
+        self.assertIn("Email IDs, entry 3: this row is listed twice", message)
+        self.assertIn("Email IDs, new row 4: remove needs the name of the row to remove", message)
+
+    def test_a_submitted_record_takes_only_changes_allowed_after_submitting(self):
+        todo = frappe.get_doc("ToDo", self.to_change)
+        todo.docstatus = 1
+        priority = frappe.get_meta("ToDo").get_field("priority")
+        with patch("frappe.get_doc", return_value=todo), patch.object(priority, "allow_on_submit", 1):
+            message = self.problems("ToDo", {"priority": "Low", "date": "2026-11-01"}, name=self.to_change)
+        self.assertIn("Date (date): it can't be changed once the record is submitted", message)
+        self.assertNotIn("Priority", message)
+
+        todo.docstatus = 2
+        with patch("frappe.get_doc", return_value=todo):
+            message = self.problems("ToDo", {"priority": "Low"}, name=self.to_change)
+        self.assertIn("is cancelled, so it can't be changed", message)
+
+    def test_a_field_set_only_once_cant_change(self):
+        priority = frappe.get_meta("ToDo").get_field("priority")
+        with patch.object(priority, "set_only_once", 1):
+            message = self.problems("ToDo", {"priority": "Low"}, name=self.to_change)
+        self.assertIn("Priority (priority): it can't be changed once the record is saved", message)
+
+    def test_a_settings_page_is_changed_without_a_name(self):
+        result = self.prefill("MCP Settings", {"call_log": "mcp_prefill_test"})
+        self.assertEqual((result["name"], result["values"]), ("MCP Settings", {"call_log": "mcp_prefill_test"}))
+        self.assertFalse(get_prefill_draft(token_of(result))["changed_since"])
+
+    def test_saved_changes_are_reported_as_their_record(self):
+        result = self.prefill("ToDo", {"priority": "High"}, name=self.to_save)
+        token = token_of(result)
+        self.assertFalse(record_prefill_saved(token, self.to_save))  # not saved since the link was made
+        self.assertFalse(prefill_link_status(result["url"])["saved"])
+
+        todo = frappe.get_doc("ToDo", self.to_save)
+        todo.priority = "High"
+        todo.save()
+        self.assertFalse(record_prefill_saved(token, self.to_change))  # another record
+        self.assertTrue(record_prefill_saved(token, self.to_save))
+        status = prefill_link_status(result["url"])
+        self.assertEqual((status["saved"], status["name"], status["state"]), (True, self.to_save, "Saved"))
+
+    def test_get_document_says_whether_the_record_can_change(self):
+        self.assertTrue(get_document("ToDo", self.to_change)["can_change"])
+        with patch("rtcamp_mcp.mcp.tools.can_write", return_value=False):
+            self.assertFalse(get_document("ToDo", self.to_change)["can_change"])
+
     # Through the MCP server
 
     def test_the_tool_works_through_the_mcp_server(self):
@@ -511,6 +664,15 @@ class TestPrefill(IntegrationTestCase):
         self.assertFalse(status.get("isError"), status["content"][0]["text"])
         self.assertFalse(status["structuredContent"]["saved"])
 
+    def test_changes_go_through_the_mcp_server(self):
+        result = call_tool(
+            "prefill_form", doctype="ToDo", name=self.to_change, values={"priority": "Low", "date": None}
+        )
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        changes = result["structuredContent"]
+        self.tokens.append(token_of(changes))
+        self.assertEqual((changes["name"], changes["values"]), (self.to_change, {"date": None, "priority": "Low"}))
+
     def test_clients_are_told_how_to_use_prefill_form(self):
         instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
         self.assertIn("prefill_form", instructions)
@@ -520,6 +682,8 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("never make up a value", instructions)
         self.assertIn("call prefill_status with the link", instructions)
         self.assertIn("and no tool that changes data does it, you cannot do it or prepare it", instructions)
+        self.assertIn("If its can_change is false, tell the user only that they are not", instructions)
+        self.assertIn("Never say the record was changed or saved", instructions)
 
 
 def token_of(result: dict) -> str:

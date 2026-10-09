@@ -237,7 +237,8 @@ def get_document(doctype: str, name: str | None = None) -> dict:
     The result's data holds the record's fields. Its form_url is the record's link in the ERP: give
     it when you point the user to the record, for example to change, submit or cancel it
     themselves. It is kept apart from the fields, so a field that happens to be called form_url
-    stays in data and never stands in for the link.
+    stays in data and never stands in for the link. can_change says whether the user may prepare
+    changes to it with prefill_form.
 
     Args:
         doctype: DocType name, e.g. "Project".
@@ -249,10 +250,14 @@ def get_document(doctype: str, name: str | None = None) -> dict:
     data = doc.as_dict()
     for fieldname in BLOCKED_FIELDS.get(doctype, ()):
         data.pop(fieldname, None)
+    may_write = frappe.has_permission(doc.doctype, "write", doc=doc)
+    # Changes are only ever prepared with prefill_form, which needs the MCP Write User role too.
+    can_change = bool(may_write and doc.docstatus != 2 and doc.doctype not in PREFILL_BLOCKED_DOCTYPES and can_write())
     return {
         "doctype": doc.doctype,
         "name": doc.name,
         "form_url": get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name),
+        "can_change": can_change,
         "data": data,
     }
 

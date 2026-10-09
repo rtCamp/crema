@@ -1,6 +1,6 @@
 # rtCamp MCP
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. Its own tools are all read-only: to create a record, it gives the user a link that opens the form already filled in, for them to review and save (see [Prefilled forms](#prefilled-forms)). Other apps can add tools of their own, including tools that change data, which only users with the MCP Write User role get (see [Tools from other apps](#tools-from-other-apps)).
+A [Model Context Protocol](https://modelcontextprotocol.io) server for the rtCamp ERP. It lets MCP clients such as Claude, VS Code and Cursor read ERP data (records, reports, timesheets, capacity) as the user who connects, with that user's permissions. Its own tools are all read-only: to create or change a record, it gives the user a link that opens the form already filled in, for them to review and save (see [Prefilled forms](#prefilled-forms)). Other apps can add tools of their own, including tools that change data, which only users with the MCP Write User role get (see [Tools from other apps](#tools-from-other-apps)).
 
 Built on [frappe-mcp](https://github.com/frappe/mcp). Scaffolded from [rtCamp/frappe-skeleton](https://github.com/rtCamp/frappe-skeleton).
 
@@ -191,7 +191,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 | `list_documents` | Records the user may see, with `fields`, `filters`, `order_by`, `limit` (≤500 by default), `offset` |
 | `count_documents` | Number of records the user may see for the given filters |
 | `search_documents` | Records of one DocType whose name, title or search fields contain some text |
-| `get_document` | One record with its child tables (`data`), after a document-level permission check, and its link in the ERP (`form_url`), kept apart from the record's fields so a field of the same name can't replace it |
+| `get_document` | One record with its child tables (`data`), after a document-level permission check, its link in the ERP (`form_url`), kept apart from the record's fields so a field of the same name can't replace it, and whether the user may prepare changes to it with `prefill_form` (`can_change`) |
 
 **Reports**
 
@@ -222,7 +222,7 @@ Through the launcher, the same problems come back as MCP errors that say what to
 
 | Tool | What it returns |
 | --- | --- |
-| `prefill_form` | A link that opens a new form already filled in with the given values, after checking them as the form would. Nothing is saved: the user reviews the form and saves it. See [Prefilled forms](#prefilled-forms) |
+| `prefill_form` | A link that opens a new form already filled in with the given values, or with `name`, an existing record's form with the given changes made, after checking them as the form would. Nothing is saved: the user reviews the form and saves it. See [Prefilled forms](#prefilled-forms) |
 | `prefill_status` | Whether the user has saved the form a `prefill_form` link opened, and as which record: its name, link and state (Saved, or Draft, Submitted or Cancelled) |
 
 **rtCamp shortcuts**
@@ -238,7 +238,7 @@ The rtcamp app changes some HRMS functions, such as how leave days are counted, 
 
 **Prompt templates** (listed by MCP clients as ready-made prompts; in Claude Code, as slash commands): `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
 
-**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. When other apps add tools that change data, the instructions sent to users who get them end by naming those tools: before calling one, the AI says what it will change and waits for the user to agree. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with the `form_url` that `get_document` returns next to the record's data, and when the user may not see something, say only that. For creating, unless a tool that changes data does exactly what was asked: ask the user, in one message, for the required fields they haven't given (`ask_user_for`) and offer the choices, never make up a value, then use `prefill_form`, never say a record was created or saved, check with `prefill_status` once the user says they saved it, and when the user is not allowed, say only that. For changes to an existing record (edit, submit, cancel, delete) that no tool does: send the user to the record's form. Rules that must always hold are also in the tool descriptions, which every client shows the model.
+**Server instructions**, sent when a client connects, tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). Clients such as Claude add them to the model's context. When other apps add tools that change data, the instructions sent to users who get them end by naming those tools: before calling one, the AI says what it will change and waits for the user to agree. For reading: call `get_user_defaults` for "me" and "today", find DocTypes, fields and IDs instead of guessing them, prefer saved reports, quote the numbers tools return and their notes, link to records with the `form_url` that `get_document` returns next to the record's data, and when the user may not see something, say only that. For creating, unless a tool that changes data does exactly what was asked: ask the user, in one message, for the required fields they haven't given (`ask_user_for`) and offer the choices, never make up a value, then use `prefill_form`, never say a record was created or saved, check with `prefill_status` once the user says they saved it, and when the user is not allowed, say only that. For changing an existing record: read it with `get_document`, stop if its `can_change` is false, ask about anything unclear, then use `prefill_form` with the record's name and only the values to change. For submitting, cancelling or deleting that no tool does: send the user to the record's form. Rules that must always hold are also in the tool descriptions, which every client shows the model.
 
 ### Reports
 
@@ -267,7 +267,7 @@ Connections, trees and search results only include records the user can read. Th
 
 ### Prefilled forms
 
-`prefill_form` lets the AI prepare a new record without creating it. The user asks for something, such as a day of leave, and the AI calls the tool with the DocType and the values. The user gets a link that opens the new form with the values filled in. Nothing is saved until they click Save, with their own permissions and the form's own validation.
+`prefill_form` lets the AI prepare a new record without creating it, or changes to an existing record without making them. The user asks for something, such as a day of leave, and the AI calls the tool with the DocType and the values (and, to change a record, its name). The user gets a link that opens the new form with the values filled in, or the record's form with the changes made. Nothing is saved until they click Save, with their own permissions and the form's own validation.
 
 It works for any DocType, from its metadata and the user's permissions, with no code for particular DocTypes.
 
@@ -282,12 +282,20 @@ It works for any DocType, from its metadata and the user's permissions, with no 
 - **Only users with both the MCP User and MCP Write User roles may prefill forms** (Administrator needs neither). Without them, the tool says only "You are not allowed to create or change records through the AI assistant.", whatever the DocType. Both roles are checked again when the link is opened.
 - **A user who may not create the DocType** gets only "You are not allowed to create X."
 - **The AI asks before it prefills.** `describe_doctype` lists, as `ask_user_for`, the required fields of a new record that only the user can fill in: those without a default for them (so not a default company, date or status, or an employee set as their user default), that the form doesn't fetch or fill in itself (read-only or hidden), and that they may edit, with the choices (a Select's options, or the DocType a Link points to). A required table lists the fields its rows need. The server instructions tell the AI to ask for the ones the user hasn't given, in one message, and not to make up values. `prefill_form` enforces it: while such a field (or one in a row given) is empty, it returns them as `ask_user_for` and no link, unless the AI passes `fill_rest_on_form` because the user said they'll fill them in on the form. Fields required only under a condition aren't asked for: the server can't evaluate the form's conditions, and the form asks for them on save. A required field it can't fill, such as an attachment, is listed as `on_form_only`.
-- **Some forms are never prefilled:** Single DocTypes (settings pages), child tables on their own, the credential DocTypes in [Always hidden](#always-hidden), and DocTypes that run code or call other systems once saved: Server Script, Client Script, System Console, Scheduled Job Type and Webhook (`PREFILL_BLOCKED_DOCTYPES`).
+- **Changing a record works the same way.** The AI reads it with `get_document`, whose `can_change` says whether the user may change it (write permission on the record, both roles, and not cancelled), and passes its `name` and only the values to change:
+  - `null` (or `""`) empties a field, unless it is required.
+  - A child table takes a list of row changes: `{"name": <row ID>, ...fields}` changes that row, `{"name": <row ID>, "remove": true}` removes it, and a row without a `name` is added. Rows not listed stay as they are. Row IDs are the `name` of each row `get_document` returns.
+  - Besides the checks above, a change is refused when the form wouldn't take it: a field that can't change once saved (set only once) or, on a submitted record, a field that can't change after submitting (rows can then be added or removed only in a table that allows it). A cancelled record takes no changes.
+  - A record the user can't read gets the same answer as one that doesn't exist; one they can read but not change gets only "You are not allowed to change X Y."
+  - Values the record already has are left out and returned as `unchanged`. If nothing is left to change, there is no link.
+  - A Single DocType (a settings page) is changed the same way, without a `name`.
+  - The page opens the record as it is saved now, makes the changes the same way as on a new form, and removes rows as the grid's delete button does, so the form's scripts for them run. Its banner says "Changed by your AI assistant", lists the rows it removed, and warns when the record was saved again after the changes were prepared.
+- **Some forms are never prefilled:** child tables on their own, the credential DocTypes in [Always hidden](#always-hidden), and DocTypes that run code or call other systems once saved: Server Script, Client Script, System Console, Scheduled Job Type and Webhook (`PREFILL_BLOCKED_DOCTYPES`).
 - **The draft is kept in the cache, not the database**, so the tool call stays read-only. It expires after 24 hours (`PREFILL_DRAFT_HOURS`), and only the user it was made for can open it.
-- **The link opens the desk page `/app/mcp-prefill/<token>`**, which only users with the MCP Write User role can load. The page checks that the user still has both roles and may still create the DocType, then opens a new form, as the desk's own new-form route does (a required table starts with an empty row, which takes the first row given), and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Each field the assistant gave a value for is highlighted, as are the table cells of the rows it filled: blue when filled in as asked, yellow when the form's scripts changed the value, red when it couldn't be filled in. The banner has a key to the colours. The highlights go once the form shows another record, including this one after it is saved. Going back from the form doesn't reopen it.
+- **The link opens the desk page `/app/mcp-prefill/<token>`**, which only users with the MCP Write User role can load. The page checks that the user still has both roles and may still create the DocType (or change the record), then opens a new form, as the desk's own new-form route does (a required table starts with an empty row, which takes the first row given), and sets the values one by one, in form order. It waits for each value's fetches and scripts to finish before the next, as if the user typed them: a Link fills in the fields fetched from it, and a child row's item fills in its rate. A banner then says the form was filled in, and lists any value the form's own scripts changed or refused. Each field the assistant gave a value for is highlighted, as are the table cells of the rows it filled: blue when filled in as asked, yellow when the form's scripts changed the value, red when it couldn't be filled in. The banner has a key to the colours. The highlights go once the form shows another record, including this one after it is saved. Going back from the form doesn't reopen it.
 - **The tool's result tells the AI** the values it used, the linked records it found by title, and the required fields left for the user to fill in on the form (`required_still_empty`).
-- **Saving is reported back.** When the user saves the form, the page notes which record the link became (`record_prefill_saved`), so `prefill_status` can tell the AI, and it can follow up ("saved as HR-LAP-0012; submit it when you're ready") instead of guessing. The server notes it only for a record of the draft's DocType that the user created after the draft was made and can read, and ignores anything else without an error. It's kept for 24 hours. A form saved after its page was reloaded isn't tracked.
-- **Not covered:** changing, submitting, cancelling or deleting an existing record (the AI tells the user to do it on the record's form), steps that need a button (such as "Get Items From"), attachments, and screens that aren't desk forms (such as Next PMS's own timesheet screen).
+- **Saving is reported back.** When the user saves the form, the page notes which record the link became (`record_prefill_saved`), so `prefill_status` can tell the AI, and it can follow up ("saved as HR-LAP-0012; submit it when you're ready") instead of guessing. The server notes it only for a record of the draft's DocType that the user created after the draft was made, or for changes, the draft's record last saved by the user after it, and only if they can read it. It ignores anything else without an error. It's kept for 24 hours. A form saved after its page was reloaded isn't tracked.
+- **Not covered:** submitting, cancelling or deleting a record (the AI tells the user to do it on the record's form), steps that need a button (such as "Get Items From"), attachments, and screens that aren't desk forms (such as Next PMS's own timesheet screen).
 
 The page is a standard Page, created by `migrate`. A site that sets Helpdesk's `block_endpoints` must also add `rtcamp_mcp.mcp.prefill.get_prefill_draft` and `rtcamp_mcp.mcp.prefill.record_prefill_saved` to `allowed_custom_endpoints`.
 
@@ -397,7 +405,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 | File | Covers |
 | --- | --- |
 | `test_mcp.py` | Tools, permissions, the read-only guarantee, the call log, that every endpoint is gated by role, and the read and write tools other apps add through the hooks (with `sample_app_tools.py` standing in for another app) |
-| `test_prefill.py` | Prefilled forms: checking values, permissions and user permissions, child tables, and drafts kept for their user |
+| `test_prefill.py` | Prefilled forms, new and for changes: checking values, permissions and user permissions, child tables and row changes, and drafts kept for their user |
 | `test_reports.py` | Report filters, defaults and result shaping |
 | `test_settings.py` | Reading the limits from MCP Settings, and storing their defaults |
 | `test_background_reports.py` | Starting and reporting background runs of prepared reports, and keeping stored runs to their owner |
@@ -454,7 +462,7 @@ rtcamp_mcp
 │   ├── doctype
 │   │   └── mcp_settings      # the MCP Settings DocType, its validation and tests
 │   └── page
-│       └── mcp_prefill       # the page that opens a prefilled draft as a new form
+│       └── mcp_prefill       # the page that opens a prefilled draft as a new form, or a record's form with its changes
 ├── tests                     # see Tests above
 └── utils
     └── contants.py           # role and header names, default limits, always-hidden data
