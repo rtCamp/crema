@@ -201,7 +201,7 @@ class TestPrefill(IntegrationTestCase):
             "(assigned_by_full_name): the form fills it in from assigned_by.full_name",
             "(sender): it is hidden on the form",
             "(assignment_rule): it is read-only",
-            "Allocated To (allocated_to): there is no User 'nobody@example.com'",
+            "Allocated To (allocated_to): there is no User 'nobody@example.com' that you may link here",
         ):
             self.assertIn(expected, message)
 
@@ -282,9 +282,14 @@ class TestPrefill(IntegrationTestCase):
             self.assertEqual(
                 self.prefill("ToDo", {"description": "x", "role": allowed[0]})["values"]["role"], allowed[0]
             )
+            # A record the user permissions exclude gets the same answer as one that doesn't exist.
             self.assertIn(
-                f"your user permissions don't allow Role {allowed[1]} here",
+                f"there is no Role '{allowed[1]}' that you may link here",
                 self.problems("ToDo", {"description": "x", "role": allowed[1]}),
+            )
+            self.assertIn(
+                "there is no Role 'No Such Role' that you may link here",
+                self.problems("ToDo", {"description": "x", "role": "No Such Role"}),
             )
             # allocated_to ignores user permissions, as it does on save.
             self.assertEqual(
@@ -296,6 +301,24 @@ class TestPrefill(IntegrationTestCase):
             with patch("rtcamp_mcp.mcp.prefill.get_user_permissions", return_value=other):
                 df = frappe.get_meta("ToDo").get_field("role")
                 self.assertEqual(resolve_link("Role", allowed[1], df, "ToDo", [], "role"), allowed[1])
+
+    def test_links_need_select_permission_before_anything_is_looked_up(self):
+        df = frappe.get_meta("ToDo").get_field("role")
+        existing = frappe.get_all("Role", pluck="name", limit=1)[0]
+        with (
+            patch("rtcamp_mcp.mcp.prefill.frappe.has_permission", return_value=False),
+            patch("rtcamp_mcp.mcp.prefill.frappe.db.exists", wraps=frappe.db.exists) as exists,
+        ):
+            # The same answer whether the record exists or not, and no lookup to tell them apart.
+            for value in (existing, "No Such Role"):
+                with self.assertRaises(ValueProblem) as context:
+                    resolve_link("Role", value, df, "ToDo", [], "role")
+                self.assertEqual(str(context.exception), "you are not allowed to link Role records")
+            exists.assert_not_called()
+
+            # As on the form, anyone may link a DocType.
+            reference_type = frappe.get_meta("ToDo").get_field("reference_type")
+            self.assertEqual(resolve_link("DocType", "ToDo", reference_type, "ToDo", [], "reference_type"), "ToDo")
 
     def test_a_dynamic_link_takes_its_doctype_from_its_field(self):
         self.assertIn(

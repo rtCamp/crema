@@ -274,7 +274,8 @@ It works for any DocType, from its metadata and the user's permissions, with no 
   - a field that doesn't exist, is fetched from another field, read-only, hidden, or at a permission level the user can't edit;
   - a field type that can hold code or files (Code, HTML Editor, JSON, Password, Attach, Signature and so on). The user fills those in;
   - a value that isn't a valid number, date (`YYYY-MM-DD`), time, option or checkbox, or is too long;
-  - a linked record that doesn't exist, or that the user's user permissions don't allow, by the rule Frappe applies on save. A link can name the record by its ID, or by its exact title (an employee's full name) among the records the user may select. A title shared by several records is refused, with their IDs.
+  - a link to a DocType the user has no Select permission on, refused before anything is looked up, as the form's link check does (links to DocType itself are allowed, as on the form);
+  - a linked record that doesn't exist, or that the user's user permissions don't allow, by the rule Frappe applies on save. Both get the same answer, so the tool never reveals whether a record exists. A link can name the record by its ID, or by its exact title (an employee's full name). A title shared by several records is refused, with their IDs.
 
   Child-table rows are checked the same way, under the parent's permissions.
 - **Only users with both the MCP User and MCP Prefill User roles may prefill forms** (Administrator needs neither). Without them, the tool says only "You are not allowed to create or change records through the AI assistant.", whatever the DocType. Both roles are checked again when the link is opened.

@@ -278,33 +278,38 @@ def parse(parser, value, expected: str):
 def resolve_link(doctype: str, value: str, df, document_doctype: str, matches: list[str], label: str) -> str:
     """Return the ID of the `doctype` record that `value` names, for link field `df`.
 
-    A record is found by its ID, as the form accepts a typed ID, or by its exact title among the
-    records the user may select, as the link field's dropdown finds them. The user's user
-    permissions then apply the way Frappe applies them when the form is saved: unless the field
-    ignores them, a restricted user may only link a `document_doctype` record to allowed ones.
+    A record is found by its ID, as the form accepts a typed ID, or by its exact title, as the link
+    field's dropdown finds it. Only records the user could pick on the form count, so the answer
+    never reveals whether other records exist:
+    - The user needs Select permission on `doctype`, as the form's link check (a permission-checked
+      search) requires, before anything is looked up. Like the form, it lets anyone link a DocType.
+    - Unless the field ignores them, the user's user permissions apply the way Frappe applies them
+      on save: a restricted user may only link a `document_doctype` record to allowed ones. A
+      record they exclude gets the same answer as one that doesn't exist.
     """
     value = value.strip()
     if doctype in BLOCKED_DOCTYPES:
         raise ValueProblem(_("records of {0} can't be linked over MCP").format(doctype))
+    if doctype != "DocType" and not frappe.has_permission(doctype, "select"):
+        raise ValueProblem(_("you are not allowed to link {0} records").format(doctype))
 
-    if frappe.db.exists(doctype, value):
-        name = value
-    else:
-        found = find_by_title(doctype, value) if frappe.has_permission(doctype, "select") else []
-        if len(found) > 1:
-            raise ValueProblem(
-                _("{0} records with that name: {1}. Pass the ID of the right one").format(
-                    doctype, ", ".join(found[:MAX_LINK_MATCHES]) + (", …" if len(found) > MAX_LINK_MATCHES else "")
-                )
+    def may_link(name: str) -> bool:
+        return df.ignore_user_permissions or allowed_by_user_permissions(doctype, name, document_doctype)
+
+    if frappe.db.exists(doctype, value) and may_link(value):
+        return value
+
+    found = [name for name in find_by_title(doctype, value) if may_link(name)]
+    if len(found) > 1:
+        raise ValueProblem(
+            _("{0} records with that name: {1}. Pass the ID of the right one").format(
+                doctype, ", ".join(found[:MAX_LINK_MATCHES]) + (", …" if len(found) > MAX_LINK_MATCHES else "")
             )
-        if not found:
-            raise ValueProblem(_("there is no {0} {1}").format(doctype, repr(value)))
-        name = found[0]
-        matches.append(f"{label}: {value!r} is {doctype} {name}")
-
-    if not df.ignore_user_permissions and not allowed_by_user_permissions(doctype, name, document_doctype):
-        raise ValueProblem(_("your user permissions don't allow {0} {1} here").format(doctype, name))
-    return name
+        )
+    if not found:
+        raise ValueProblem(_("there is no {0} {1} that you may link here").format(doctype, repr(value)))
+    matches.append(f"{label}: {value!r} is {doctype} {found[0]}")
+    return found[0]
 
 
 def allowed_by_user_permissions(doctype: str, name: str, document_doctype: str) -> bool:
