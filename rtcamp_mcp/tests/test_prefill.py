@@ -18,10 +18,12 @@ from rtcamp_mcp.mcp.prefill import (
     cache_key,
     check_field,
     clean_value,
+    fields_to_ask_for,
     get_prefill_draft,
     prepare_draft,
     resolve_link,
 )
+from rtcamp_mcp.mcp.tools import describe_doctype
 from rtcamp_mcp.tests.test_mcp import call_tool, rpc
 from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
 
@@ -71,10 +73,10 @@ class TestPrefill(IntegrationTestCase):
         frappe.set_user("Administrator")
         super().tearDown()
 
-    def prefill(self, doctype: str, values: dict, user: str = "Administrator") -> dict:
+    def prefill(self, doctype: str, values: dict, user: str = "Administrator", **options) -> dict:
         frappe.set_user(user)
-        result = prepare_draft(doctype, values)
-        if result.get("allowed"):
+        result = prepare_draft(doctype, values, **options)
+        if result.get("url"):
             self.tokens.append(token_of(result))
         return result
 
@@ -126,10 +128,61 @@ class TestPrefill(IntegrationTestCase):
             with self.assertRaises(frappe.PermissionError):
                 get_prefill_draft(token)
 
-    def test_required_fields_left_empty_are_listed(self):
+    # Asking the user first
+
+    def test_no_link_while_required_fields_only_the_user_can_fill_in_are_empty(self):
         result = self.prefill("ToDo", {"priority": "Low"})
-        self.assertIn("Description (description)", result["required_still_empty"])
-        self.assertEqual(self.prefill("ToDo", {"description": "x"})["required_still_empty"], [])
+        self.assertEqual((result["allowed"], result["complete"]), (True, False))
+        self.assertNotIn("url", result)
+        self.assertEqual(
+            result["ask_user_for"], [{"fieldname": "description", "label": "Description", "fieldtype": "Text Editor"}]
+        )
+        self.assertIn("Ask the user", result["note"])
+        self.assertEqual(result["values"], {"priority": "Low"})
+
+        complete = self.prefill("ToDo", {"priority": "Low", "description": "x"})
+        self.assertEqual((complete["complete"], complete["required_still_empty"]), (True, []))
+
+    def test_the_user_may_leave_required_fields_for_the_form(self):
+        result = self.prefill("ToDo", {"priority": "Low"}, fill_rest_on_form=True)
+        self.assertTrue(result["complete"])
+        self.assertIn(f"/app/{PREFILL_PAGE}/", result["url"])
+        self.assertEqual(result["required_still_empty"], ["Description (description)"])
+
+    def test_fields_with_defaults_or_filled_by_the_form_are_not_asked_for(self):
+        asked = {field["fieldname"] for field in fields_to_ask_for(frappe.get_meta("ToDo"))}
+        # status and priority have defaults; the rest are optional, fetched or read-only.
+        self.assertEqual(asked, {"description"})
+        with patch("rtcamp_mcp.mcp.prefill.get_new_doc", return_value={"description": "From a default"}):
+            self.assertEqual(fields_to_ask_for(frappe.get_meta("ToDo")), [])
+
+    def test_rows_are_asked_for_the_fields_they_need(self):
+        result = self.prefill(
+            "Contact", {"first_name": "Prefill", "email_ids": [{"is_primary": 1}, {"email_id": "two@example.com"}]}
+        )
+        self.assertFalse(result["complete"])
+        self.assertEqual(
+            result["ask_user_for"],
+            [{"fieldname": "email_id", "label": "Email ID", "fieldtype": "Data", "table": "email_ids", "row": 1}],
+        )
+
+    def test_a_required_table_lists_what_its_rows_need(self):
+        meta = frappe.get_meta("Contact")
+        email_ids = frappe._dict(meta.get_field("email_ids").as_dict())
+        with patch.object(meta, "fields", [frappe._dict({**email_ids, "reqd": 1})]):
+            (table,) = fields_to_ask_for(meta)
+        self.assertEqual((table["fieldname"], table["options"]), ("email_ids", "Contact Email"))
+        self.assertEqual([field["fieldname"] for field in table["row_fields"]], ["email_id"])
+
+    def test_describe_doctype_lists_what_to_ask_for_when_the_user_may_prefill(self):
+        described = describe_doctype("ToDo")
+        self.assertTrue(described["can_create"])
+        self.assertEqual([field["fieldname"] for field in described["ask_user_for"]], ["description"])
+
+        frappe.set_user(READER)  # MCP User alone: may read, not prefill
+        described = describe_doctype("ToDo")
+        self.assertFalse(described["can_create"])
+        self.assertNotIn("ask_user_for", described)
 
     # Who may prefill what
 
@@ -383,6 +436,8 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("prefill_form", instructions)
         self.assertIn("Never say the record was created or saved", instructions)
         self.assertIn("tell them only that they are not allowed", instructions)
+        self.assertIn("ask for every one they haven't given", instructions)
+        self.assertIn("never make up a value", instructions)
         self.assertIn("change, submit, cancel or delete an existing record, you cannot do it", instructions)
 
 

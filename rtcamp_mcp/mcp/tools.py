@@ -13,7 +13,8 @@ from frappe.query_builder.functions import Count
 from frappe.utils import get_url_to_form
 
 from rtcamp_mcp.mcp import mcp
-from rtcamp_mcp.mcp.access import read_only_tool
+from rtcamp_mcp.mcp.access import can_prefill, read_only_tool
+from rtcamp_mcp.mcp.prefill import fields_to_ask_for
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
     get_meta_for_mcp,
@@ -38,6 +39,7 @@ from rtcamp_mcp.mcp.reports import (
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
     BLOCKED_FIELDS,
+    PREFILL_BLOCKED_DOCTYPES,
 )
 
 
@@ -98,6 +100,10 @@ def describe_doctype(doctype: str) -> dict:
     and before prefill_form to learn which fields to fill in. Fields marked `fetched_from`,
     `read_only` or `hidden` are filled in by the form itself.
 
+    can_create says whether the user may prepare a new record with prefill_form. If so,
+    ask_user_for lists the fields of a new record that only the user can fill in: ask them for the
+    ones they haven't given before calling prefill_form (see its description for the entries).
+
     Args:
         doctype: DocType name, e.g. "Employee" or "Project".
     """
@@ -120,18 +126,30 @@ def describe_doctype(doctype: str) -> dict:
         elif df.fieldname in readable:
             fields.append(_describe_field(df))
 
-    return {
+    may_create = frappe.has_permission(doctype, "create")
+    # New records are only ever prepared with prefill_form, which needs the prefill roles too.
+    can_create = bool(
+        may_create
+        and not meta.issingle
+        and not meta.istable
+        and meta.name not in PREFILL_BLOCKED_DOCTYPES
+        and can_prefill()
+    )
+    description = {
         "doctype": meta.name,
         "module": meta.module,
         "description": meta.description,
         "is_single": bool(meta.issingle),
         "is_submittable": bool(meta.is_submittable),
-        "can_create": bool(frappe.has_permission(doctype, "create")),
+        "can_create": can_create,
         "title_field": meta.title_field,
         "search_fields": [f for f in meta.get_search_fields() if f in readable],
         "standard_fields": [f for f in meta.default_fields if f in readable],
         "fields": fields,
     }
+    if can_create:
+        description["ask_user_for"] = fields_to_ask_for(meta)
+    return description
 
 
 @read_only_tool(mcp, title="List documents")

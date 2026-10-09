@@ -64,12 +64,14 @@ def not_allowed_to_prefill() -> str:
     return _("You are not allowed to create or change records through the AI assistant.")
 
 
-def prepare_draft(doctype: str, values: dict) -> dict:
+def prepare_draft(doctype: str, values: dict, fill_rest_on_form: bool = False) -> dict:
     """Check `values` for a new `doctype` document, keep them as a draft, and return its link.
 
     Returns `allowed: False` and a message when the user may not prefill forms or create the
     DocType. Raises a ValidationError listing every value that can't be used, so the AI can fix
-    them in one go.
+    them in one go. While required fields that only the user can fill in are empty, returns them
+    as `ask_user_for` and no link, so the AI asks the user first, unless `fill_rest_on_form` says
+    the user will fill them in on the form.
     """
     if not can_prefill():
         return {"allowed": False, "message": not_allowed_to_prefill()}
@@ -95,19 +97,37 @@ def prepare_draft(doctype: str, values: dict) -> dict:
     if not fields and not any(table["rows"] for table in tables):
         frappe.throw(_("values has nothing to fill in"))
 
+    still_empty = fields_to_ask_for(meta, fields, tables)
+    missing = [field for field in still_empty if must_ask(field)]
+    if missing and not fill_rest_on_form:
+        return {
+            "allowed": True,
+            "complete": False,
+            "doctype": meta.name,
+            "ask_user_for": missing,
+            "values": dict(fields),
+            "matched": matches,
+            "note": _(
+                "No link yet: required fields are empty. Ask the user for all of them in one message, "
+                "offering the options listed, then call prefill_form again with every value. Set "
+                "fill_rest_on_form only if the user says they will fill them in on the form themselves."
+            ),
+        }
+
     token = save_draft(meta.name, fields, tables)
     return {
         "allowed": True,
+        "complete": True,
         "url": get_url(f"/app/{PREFILL_PAGE}/{token}"),
         "doctype": meta.name,
         "values": dict(fields),
         "rows": {table["fieldname"]: len(table["rows"]) for table in tables},
         "matched": matches,
-        "required_still_empty": empty_required_fields(meta, fields, tables),
+        "required_still_empty": [describe_empty(field) for field in still_empty],
         "link_expires": str(add_to_date(now_datetime(), hours=PREFILL_DRAFT_HOURS)),
         "note": _(
             "Nothing has been saved. The user opens the link, reviews the form and saves it. Fields in "
-            "required_still_empty are either filled in by the form or must be filled in by the user."
+            "required_still_empty are the user's to fill in on the form: tell them which."
         ),
     }
 
@@ -347,25 +367,96 @@ def find_by_title(doctype: str, value: str) -> list[str]:
         return []
 
 
-def empty_required_fields(meta: Meta, fields: list, tables: list) -> list[str]:
-    """Labels of required fields that neither the values nor the DocType's defaults fill in.
+def fields_to_ask_for(meta: Meta, fields: list | tuple = (), tables: list | tuple = ()) -> list[dict]:
+    """The fields of a new `meta` record that only the user can fill in and hasn't, in form order.
 
-    Fetched, read-only and hidden fields are left out: the form or its scripts fill those in.
+    A field is listed when it is required and nothing else fills it in: no default for this user,
+    not fetched from a linked record, not read-only or hidden (the form or its scripts fill those
+    in), and at a permission level the user may edit. Fields required only under a condition are
+    left to the form, which asks for them on save: the server can't evaluate the form's conditions,
+    and scripts fill many of them in. `fields` and `tables` are the values already given, as
+    check_values returns them. Each row given for a table is checked the same way for the fields
+    its rows need.
+
+    Each entry has the fieldname, label and fieldtype, and the choices when there are some
+    (`options`: a Select's options, or the DocType a Link or table points to). A field prefill_form
+    can't fill, such as an attachment, is marked `on_form_only`. A required table with no rows
+    lists the fields each row needs as `row_fields`; a field missing from a given row names its
+    `table` and `row`.
     """
+    given = {fieldname for fieldname, _value in fields}
+    rows_given = {table["fieldname"]: table["rows"] for table in tables if table["rows"]}
+    writable = set(meta.get_permlevel_access("write"))
+    defaults = new_record_defaults(meta.name)
+
+    asked = []
+    for df in meta.fields:
+        if df.fieldtype in table_fields and df.fieldname in rows_given:
+            child_meta = frappe.get_meta(df.options)
+            for idx, row in enumerate(rows_given[df.fieldname], 1):
+                asked += [
+                    {**field, "table": df.fieldname, "row": idx}
+                    for field in fields_rows_need(child_meta, meta.name, {fieldname for fieldname, _value in row})
+                ]
+        elif field := field_to_ask(df, given, defaults, writable):
+            if df.fieldtype in table_fields:
+                field["row_fields"] = fields_rows_need(frappe.get_meta(df.options), meta.name)
+            asked.append(field)
+    return asked
+
+
+def fields_rows_need(child_meta: Meta, parent: str, given: set | frozenset = frozenset()) -> list[dict]:
+    """The fields a row of child table `child_meta` needs from the user, as fields_to_ask_for."""
+    writable = set(child_meta.get_permlevel_access("write", parenttype=parent))
+    defaults = {df.fieldname: df.default for df in child_meta.fields if df.default}
+    return [field for df in child_meta.fields if (field := field_to_ask(df, given, defaults, writable))]
+
+
+def field_to_ask(df, given: set, defaults: dict, writable: set) -> dict | None:
+    """The entry for `df` in fields_to_ask_for, or None when the user needn't be asked for it."""
+    # A field the form shows only under a condition is required only while it shows.
+    if not df.reqd or df.depends_on:
+        return None
+    if (
+        df.fieldname in given
+        or defaults.get(df.fieldname)
+        or (df.fieldtype in no_value_fields and df.fieldtype not in table_fields)
+        or df.fetch_from
+        or df.read_only
+        or df.hidden
+        or df.is_virtual
+        or df.fieldtype == "Read Only"
+        or df.permlevel not in writable
+    ):
+        return None
+
+    field = {"fieldname": df.fieldname, "label": _(df.label) if df.label else df.fieldname, "fieldtype": df.fieldtype}
+    if df.fieldtype == "Select":
+        field["options"] = [option for option in (df.options or "").split("\n") if option.strip()]
+    elif df.options and (df.fieldtype in ("Link", "Dynamic Link") or df.fieldtype in table_fields):
+        field["options"] = df.options
+    if df.fieldtype not in PREFILL_FIELDTYPES:
+        field["on_form_only"] = True
+    return field
+
+
+def must_ask(field: dict) -> bool:
+    """Whether prefill_form waits for `field`: everything but what only the form can fill in."""
+    return not field.get("on_form_only")
+
+
+def describe_empty(field: dict) -> str:
+    """`field` from fields_to_ask_for in words, e.g. "Expenses row 1: Amount (amount)"."""
+    where = f"{field['table']} row {field['row']}: " if field.get("table") else ""
+    return f"{where}{field['label']} ({field['fieldname']})"
+
+
+def new_record_defaults(doctype: str) -> dict:
+    """The values a new `doctype` record starts with for the user: field and user defaults."""
     try:
-        defaults = get_new_doc(meta.name, as_dict=True)
+        return get_new_doc(doctype, as_dict=True)
     except Exception:
-        defaults = {}
-    filled = {fieldname for fieldname, _value in fields} | {table["fieldname"] for table in tables if table["rows"]}
-    return [
-        f"{_(df.label) if df.label else df.fieldname} ({df.fieldname})"
-        for df in meta.fields
-        if df.reqd
-        and (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)
-        and df.fieldname not in filled
-        and not defaults.get(df.fieldname)
-        and not (df.fetch_from or df.read_only or df.hidden)
-    ]
+        return {}
 
 
 def save_draft(doctype: str, fields: list, tables: list) -> str:

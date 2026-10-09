@@ -32,12 +32,19 @@ record's data, never a field of the record.
 it.
 
 When the user asks to create, add, apply for, raise or set up a record:
-1. Call describe_doctype for the DocType's fields, and look up the IDs of linked records \
-(search_documents, list_documents) when you need them.
-2. Call prefill_form with the values the user gave. It returns a link that opens the form \
-already filled in.
-3. Give the user the link and say what it fills in. Never say the record was created or saved: \
-the user reviews the form and saves it.
+1. Call describe_doctype. If its can_create is false, tell the user only that they are not allowed \
+to create it, and stop.
+2. Its ask_user_for lists the fields only the user can fill in. Before anything else, ask for \
+every one they haven't given, and for anything unclear in what they gave, in a single message. \
+Offer the choices: a Select's options, or a few matching records for a link (search_documents). \
+Don't ask about other fields, and never make up a value. Wait for the answer.
+3. Look up the IDs of linked records (search_documents, list_documents) when you need them, then \
+call prefill_form with all the values. If it returns ask_user_for instead of a link, ask for \
+those the same way and call it again. Set fill_rest_on_form only if the user says they will fill \
+those fields in on the form themselves.
+4. Give the user the link and say what it fills in, and which fields in required_still_empty they \
+still need to fill in. Never say the record was created or saved: the user reviews the form and \
+saves it.
 
 If prefill_form says the user is not allowed, tell them only that they are not allowed, as its \
 message says. Do not suggest workarounds or who else could do it. If it lists problems with values, \
