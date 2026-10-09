@@ -12,6 +12,27 @@
   const opened = new Set();
   const FORM_WAIT_SECONDS = 15;
 
+  // How each value the assistant gave is marked on the form, and named in the banner's key.
+  const MARKS = {
+    filled: {
+      css: "mcp-prefill-filled",
+      key: __("filled in by your assistant"),
+    },
+    changed: { css: "mcp-prefill-changed", key: __("changed by the form") },
+    failed: { css: "mcp-prefill-failed", key: __("could not be filled in") },
+  };
+  const MARK_STYLE_ID = "mcp-prefill-marks";
+  // The form whose fields are marked, for which record, and the marked elements.
+  let marked = null;
+
+  // The desk reuses one form for every record of a DocType: once it shows another record, or this
+  // one after it is saved under its new name, the marks no longer apply.
+  $(document).on("form-refresh", (event, frm) => {
+    if (marked && marked.frm === frm && frm.docname !== marked.docname) {
+      unmark();
+    }
+  });
+
   frappe.pages["mcp-prefill"].on_page_load = (wrapper) => {
     frappe.ui.make_app_page({
       parent: wrapper,
@@ -127,6 +148,7 @@
         for (const [fieldname, value] of row) {
           const item = {
             doc: child,
+            table: table.fieldname,
             fieldname,
             value,
             label: `${table_label} ${child.idx}: ${label(child.doctype, fieldname)}`,
@@ -186,12 +208,17 @@
 
   // Tell the user the form was filled in, and which values its scripts changed or refused.
   function report(frm, asked) {
+    for (const item of asked) {
+      item.state = item.failed
+        ? "failed"
+        : same(item.doc[item.fieldname], item.value)
+          ? "filled"
+          : "changed";
+    }
     const failed = asked
-      .filter((item) => item.failed)
+      .filter((item) => item.state === "failed")
       .map((item) => item.label);
-    const changed = asked.filter(
-      (item) => !item.failed && !same(item.doc[item.fieldname], item.value),
-    );
+    const changed = asked.filter((item) => item.state === "changed");
     const escape = (value) =>
       frappe.utils.escape_html(
         value === null || value === undefined ? "" : String(value),
@@ -212,7 +239,96 @@
     if (failed.length) {
       message += `<br>${escape(__("These could not be filled in:"))} ${failed.map(escape).join(", ")}`;
     }
+    message += `<br>${key(asked)}`;
     frm.set_intro(message, changed.length || failed.length ? "yellow" : "blue");
+    mark(frm, asked);
+  }
+
+  // The banner's key to the marks on the form, for the kinds of mark it has.
+  function key(asked) {
+    const states = new Set(asked.map((item) => item.state));
+    return Object.entries(MARKS)
+      .filter(([state]) => states.has(state))
+      .map(
+        ([, { css, key: meaning }]) =>
+          `<span class="mcp-prefill-key ${css}"></span> ${frappe.utils.escape_html(meaning)}`,
+      )
+      .join(" &nbsp; ");
+  }
+
+  // Mark each field the assistant gave a value for, so the user can see what to review.
+  function mark(frm, asked) {
+    add_mark_style();
+    unmark();
+    const elements = [];
+    for (const item of asked) {
+      const element = field_element(frm, item);
+      if (element) {
+        element.addClass(MARKS[item.state].css);
+        elements.push(element);
+      }
+    }
+    marked = { frm, docname: frm.docname, elements };
+  }
+
+  function unmark() {
+    const classes = Object.values(MARKS)
+      .map((mark) => mark.css)
+      .join(" ");
+    for (const element of marked?.elements || []) {
+      element.removeClass(classes);
+    }
+    marked = null;
+  }
+
+  // The field's control on the form, or for a row value its cell in the table, when shown.
+  function field_element(frm, item) {
+    if (!item.table) {
+      return frm.fields_dict[item.fieldname]?.$wrapper || null;
+    }
+    const grid_row =
+      frm.fields_dict[item.table]?.grid?.grid_rows_by_docname?.[item.doc.name];
+    return grid_row?.columns?.[item.fieldname] || null;
+  }
+
+  function add_mark_style() {
+    if (document.getElementById(MARK_STYLE_ID)) {
+      return;
+    }
+    const colors = {
+      filled: ["--bg-blue", "--blue-500"],
+      changed: ["--bg-yellow", "--yellow-500"],
+      failed: ["--bg-red", "--red-500"],
+    };
+    const style = document.createElement("style");
+    style.id = MARK_STYLE_ID;
+    style.textContent = Object.entries(colors)
+      .map(([state, [background, accent]]) => {
+        const css = MARKS[state].css;
+        return `
+          .frappe-control.${css} .form-control,
+          .frappe-control.${css} .ql-editor,
+          .grid-static-col.${css} {
+            background-color: var(${background});
+            box-shadow: inset 3px 0 0 var(${accent});
+          }
+          .frappe-control.${css} input[type="checkbox"] {
+            outline: 2px solid var(${accent});
+            outline-offset: 1px;
+          }
+          .mcp-prefill-key.${css} {
+            background-color: var(${accent});
+          }`;
+      })
+      .join("\n").concat(`
+          .mcp-prefill-key {
+            display: inline-block;
+            width: 0.75em;
+            height: 0.75em;
+            border-radius: 2px;
+            vertical-align: middle;
+          }`);
+    document.head.appendChild(style);
   }
 
   function same(now, asked) {
