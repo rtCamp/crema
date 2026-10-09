@@ -19,15 +19,16 @@ from werkzeug.wrappers import Request, Response
 
 import rtcamp_mcp
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp import handle_mcp, load_tools, mcp
+from rtcamp_mcp.mcp import get_server, handle_mcp, load_tools, mcp
 from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
-from rtcamp_mcp.utils.contants import MCP_PREFILL_ROLE, MCP_USER_ROLE
+from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, MCP_PREFILL_ROLE, MCP_USER_ROLE
 
 load_tools()
 
 READER = "mcp-reader@example.com"
 OUTSIDER = "mcp-outsider@example.com"
 TODO_PREFIX = "rtcamp_mcp test"
+SAMPLE_APP_TOOLS = "rtcamp_mcp.tests.sample_app_tools"
 
 TOOLS = {
     "get_current_user",
@@ -65,10 +66,10 @@ def rpc(server: MCP, method: str, params: dict | None = None) -> dict:
 def app_endpoints() -> dict:
     """Every whitelisted function this app defines, by the /api/method/ path it is served at.
 
-    Found the way Frappe resolves a path, by module attribute, so endpoints registered through a
-    wrapper (such as the MCP endpoint, which frappe_mcp wraps) are found too. Frappe's own
-    endpoints that a module imports, such as get_user_permissions, are left out: Frappe serves
-    them at their own path anyway, with its own checks.
+    Found the way Frappe resolves a path, by module attribute, so endpoints are found whatever
+    decorators wrap them. Frappe's own endpoints that a module imports, such as
+    get_user_permissions, are left out: Frappe serves them at their own path anyway, with its own
+    checks.
     """
     endpoints = {}
     for module_info in pkgutil.walk_packages(rtcamp_mcp.__path__, "rtcamp_mcp."):
@@ -83,6 +84,24 @@ def app_endpoints() -> dict:
 
 def call_tool(tool: str, server: MCP = mcp, **arguments) -> dict:
     return rpc(server, "tools/call", {"name": tool, "arguments": arguments})["result"]
+
+
+def tool_names(server: MCP) -> set[str]:
+    return {tool["name"] for tool in rpc(server, "tools/list")["result"]["tools"]}
+
+
+@contextmanager
+def hooked_tools(*names: str):
+    """Have get_server build its server afresh, as if the site's apps listed these functions of
+    sample_app_tools in their rtcamp_mcp_tools hook."""
+    paths = [f"{SAMPLE_APP_TOOLS}.{name}" for name in names]
+    get_hooks = frappe.get_hooks
+
+    def hooks(hook=None, *args, **kwargs):
+        return paths if hook == APP_TOOLS_HOOK else get_hooks(hook, *args, **kwargs)
+
+    with patch("frappe.get_hooks", side_effect=hooks), patch.dict("rtcamp_mcp.mcp._app_servers", clear=True):
+        yield
 
 
 class TestMCP(IntegrationTestCase):
@@ -435,10 +454,62 @@ class TestMCP(IntegrationTestCase):
 
     def test_endpoint_loads_every_apps_hooks(self):
         # rtcamp patches hrms's leave functions when its hooks module is imported.
-        with patch("rtcamp_mcp.mcp.frappe.get_module") as get_module:
-            mcp._mcp_entry_fn()  # the endpoint's body, without the HTTP request handling around it
+        with (
+            patch("rtcamp_mcp.mcp.frappe.get_module") as get_module,
+            patch("rtcamp_mcp.mcp.get_server") as server,  # so no HTTP request is needed
+        ):
+            handle_mcp()
         imported = {call.args[0] for call in get_module.call_args_list}
         self.assertEqual(imported, {f"{app}.hooks" for app in frappe.get_installed_apps()})
+        server.return_value.handle.assert_called_once()
+
+    # Tools from other apps
+
+    def test_other_apps_add_tools_through_their_hooks(self):
+        with hooked_tools("open_todos", "add_todo"):
+            server = get_server()
+            self.assertIs(get_server(), server)  # built once
+        tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
+        self.assertEqual(set(tools), TOOLS | {"open_todos", "add_todo"})
+        self.assertEqual(rpc(server, "prompts/list"), rpc(mcp, "prompts/list"))
+        open_todos = tools["open_todos"]
+        self.assertEqual(open_todos["description"], "ToDos the user may see that are still open.")
+        self.assertEqual(open_todos["inputSchema"]["properties"]["limit"]["description"], "Most ToDos to return.")
+        self.assertEqual(open_todos["annotations"]["title"], "Open Todos")
+        self.assertTrue(open_todos["annotations"]["readOnlyHint"])
+
+        # They run like this app's own tools: with the user's permissions, read-only, for MCP Users.
+        frappe.set_user(READER)
+        todos = call_tool("open_todos", server=server, limit=50)["structuredContent"]["todos"]
+        self.assertIn(self.reader_todo, todos)
+        self.assertNotIn(self.admin_todo, todos)
+        added = call_tool("add_todo", server=server, description=f"{TODO_PREFIX} from another app")
+        self.assertIn("read-only", added["content"][0]["text"])
+        self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} from another app"}))
+        bypass = call_tool("open_todos", server=server, ignore_permissions=1)
+        self.assertIn("Invalid arguments", bypass["content"][0]["text"])
+        frappe.set_user(OUTSIDER)
+        self.assertIn(MCP_USER_ROLE, call_tool("open_todos", server=server)["content"][0]["text"])
+
+        # A site has only the tools its own apps list.
+        with hooked_tools("add_todo"):
+            self.assertEqual(tool_names(get_server()), TOOLS | {"add_todo"})
+        with hooked_tools():
+            self.assertIs(get_server(), mcp)
+        self.assertEqual(tool_names(mcp), TOOLS)
+
+    def test_a_hooked_tool_that_cannot_be_added_is_left_out_and_logged(self):
+        bad = ("get_document", "undocumented", "NOT_A_TOOL", "missing")
+        with hooked_tools("open_todos", *bad, "open_todos"), patch("frappe.log_error") as log_error:
+            server = get_server()
+        self.assertEqual(tool_names(server), TOOLS | {"open_todos"})
+        self.assertEqual(
+            [call.args[0] for call in log_error.call_args_list],
+            [f"MCP tool {SAMPLE_APP_TOOLS}.{name} was not added" for name in bad],
+        )
+        # This app's own get_document is still the one that runs.
+        result = call_tool("get_document", server=server, doctype="ToDo", name=self.admin_todo)
+        self.assertEqual(result["structuredContent"]["data"]["name"], self.admin_todo)
 
     def test_leave_balance_needs_a_linked_employee(self):
         frappe.set_user(READER)

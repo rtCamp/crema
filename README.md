@@ -291,9 +291,46 @@ It works for any DocType, from its metadata and the user's permissions, with no 
 
 The page is a standard Page, created by `migrate`. A site that sets Helpdesk's `block_endpoints` must also add `rtcamp_mcp.mcp.prefill.get_prefill_draft` and `rtcamp_mcp.mcp.prefill.record_prefill_saved` to `allowed_custom_endpoints`.
 
+### Tools from other apps
+
+Another app can add its own tools without changing this one. It lists functions, by dotted path, in its `hooks.py`:
+
+```python
+rtcamp_mcp_tools = ["my_app.mcp.open_tasks"]
+```
+
+```python
+# my_app/mcp.py
+import frappe
+
+
+def open_tasks(project: str, limit: int = 20) -> dict:
+    """Open tasks of a project that the user may see, newest first.
+
+    Args:
+        project: The project's ID.
+        limit: Most tasks to return.
+    """
+    tasks = frappe.get_list(
+        "Task",
+        filters={"project": project, "status": "Open"},
+        fields=["name", "subject", "exp_end_date"],
+        order_by="creation desc",
+        limit=limit,
+    )
+    return {"tasks": tasks}
+```
+
+- **Each function becomes a tool named after it.** Its docstring is the description the AI reads (an `Args:` section describes the arguments), and its type hints give the arguments' types. Calls are checked against them, and any other argument is refused. The title clients show comes from the name (`open_tasks` is "Open Tasks").
+- **It runs like this app's own tools:** only for users with the MCP User role, in a read-only transaction (any write fails, even with `ignore_permissions`), under the query time limit, and logged in the call log. Its result is converted to JSON. Return a dict, which clients also receive as structured data.
+- **The function must apply the user's permissions itself**, as Frappe's API does: use `frappe.get_list`, `frappe.has_permission` and `doc.check_permission`, not `frappe.get_all`, `frappe.db` reads or `ignore_permissions`. The MCP User role only lets the user reach the server, not see more.
+- **It can't replace a tool that's already there**, this app's or another app's, and it must be a function with a docstring. A path that breaks either rule, or can't be imported, is left out and recorded in the Error Log ("MCP tool <path> was not added"). The other tools keep working.
+- **Hooks belong to a site**, so a site lists only the tools of the apps installed on it, even when one bench serves several sites.
+- The app doesn't need to import or require rtcamp_mcp: on a site without it, the hook is ignored. Don't register tools on `rtcamp_mcp.mcp.mcp` directly, which skips all of the above. After deploying a new or changed tool, run `migrate`, which clears the cached hooks, and restart, as for any code change.
+
 ## How read-only is enforced
 
-- Only read tools exist, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's. `prefill_form` writes nothing to the database either: it keeps its draft in the cache, and the user saves the form themselves.
+- Only read tools exist, and every one is annotated `readOnlyHint: true` except `run_report`. That one can start a background run of a prepared report (see [Reports](#reports)), although its own database access is read-only like every other tool's. `prefill_form` writes nothing to the database either: it keeps its draft in the cache, and the user saves the form themselves. Tools that other apps add are registered the same way, read-only (see [Tools from other apps](#tools-from-other-apps)).
 - Each tool call runs in a database `START TRANSACTION READ ONLY` transaction, the same way Frappe serves requests in maintenance mode. The database rejects any write, even from hooks or controllers the tool triggers, and a commit inside the tool only starts another read-only transaction.
 - Any single query that runs longer than 120 seconds (`max_statement_seconds`) is stopped, so a heavy report cannot hold the database indefinitely. The web server's own request timeout (120 seconds on a default bench) can end the request sooner.
 - Tool arguments are checked against each tool's schema, and extra arguments are rejected, so a client cannot pass something like `ignore_permissions`. Fields, filters, group-by and order-by must be plain fieldnames the user can read, and filter operators come from a fixed list. SQL expressions and functions are refused.
@@ -340,7 +377,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 
 | File | Covers |
 | --- | --- |
-| `test_mcp.py` | Tools, permissions, the read-only guarantee, the call log, and that every endpoint is gated by role |
+| `test_mcp.py` | Tools, permissions, the read-only guarantee, the call log, that every endpoint is gated by role, and tools other apps add through the hook (with `sample_app_tools.py` standing in for another app) |
 | `test_prefill.py` | Prefilled forms: checking values, permissions and user permissions, child tables, and drafts kept for their user |
 | `test_reports.py` | Report filters, defaults and result shaping |
 | `test_settings.py` | Reading the limits from MCP Settings, and storing their defaults |
@@ -355,7 +392,7 @@ If another app's test setup fails on the bench, add `--lightmode`.
 
 ### The frappe-mcp dependency
 
-frappe-mcp is installed from a fork that relaxes its exact Werkzeug and pydantic pins, which conflict with Frappe's, and adds server instructions. `pyproject.toml` pins it to one commit, so a later push to the fork cannot change what `bench setup requirements` installs. To update it, review the new commit and change the hash.
+frappe-mcp is installed from a fork that relaxes its exact Werkzeug and pydantic pins, which conflict with Frappe's, and adds server instructions. `pyproject.toml` pins it to one commit, so a later push to the fork cannot change what `bench setup requirements` installs. To update it, review the new commit and change the hash. `build_server` copies the server for other apps' tools by reading frappe-mcp's tool and prompt registries, which it has no public way to copy, so run the tests after updating: `test_mcp.py` checks that the copy has every tool and prompt.
 
 ### Linting
 
@@ -376,7 +413,7 @@ rtcamp_mcp
 │       ├── set_mcp_settings_defaults.py  # stores the MCP Settings defaults on existing sites
 │       └── set_client_registration_limit_default.py  # stores the registration limit's default on them
 ├── mcp
-│   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools
+│   ├── __init__.py           # MCP instance and endpoint; loads apps' hooks and the tools, and adds other apps' tools
 │   ├── access.py             # role checks (and whitelist_for_roles), read-only transaction, time limit, call log
 │   ├── analytics_tools.py    # aggregation and user defaults
 │   ├── context_tools.py      # linked documents, history, global search, trees

@@ -29,6 +29,10 @@ MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
 API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
 
+# The hook in which other apps list functions to serve as MCP tools, by dotted path, e.g.
+# rtcamp_mcp_tools = ["my_app.mcp.open_tasks"] in their hooks.py; see get_server in mcp/__init__.py.
+APP_TOOLS_HOOK = "rtcamp_mcp_tools"
+
 # MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"
 
