@@ -5,9 +5,9 @@ Endpoint: /api/method/rtcamp_mcp.mcp.handle_mcp
 
 Clients authenticate like any Frappe API client (OAuth bearer token, API key/secret, or a
 session). Only users with the MCP User role may connect, and each tool returns only what that
-user is permitted to read. This app's own tools are all read-only. Having the AI create or change
-data, by prefilling forms or through the tools other apps add that change data, also needs the
-MCP Write User role.
+user is permitted to read. Having the AI create or change data, by prefilling forms or with the
+tools that change data (this app's own, in write_tools.py, and other apps'), also needs the MCP
+Write User role, and then the user's own permissions apply.
 
 Other apps add tools by listing functions in their hooks.py (see get_server).
 """

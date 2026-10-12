@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for the rtCamp ERP. MCP clients such as Claude, VS Code and Cursor use it to work with ERP data as the signed-in user, with that user's permissions.
 
-- This app's tools only read.
+- Most tools only read. A few change data directly: comments, assignments, tags and notifications (see [Changing data](#changing-data)).
 - To create or change a record, the AI prepares the form and the user saves it (see [Prefilled forms](#prefilled-forms)).
 - Other apps can add their own tools (see [Tools from other apps](#tools-from-other-apps)).
 
@@ -33,7 +33,7 @@ bench --site <site> install-app rtcamp_mcp
 | Role | What it allows |
 | --- | --- |
 | **MCP User** | Connecting and using the tools. Every request without it gets HTTP 403, even for System Managers (Administrator needs no role). |
-| **MCP Write User** | Together with MCP User: [prefilled forms](#prefilled-forms) and the tools other apps add that change data. |
+| **MCP Write User** | Together with MCP User: [prefilled forms](#prefilled-forms) and the [tools that change data](#changing-data). |
 
 Both roles are created on install and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
 
@@ -134,6 +134,19 @@ Every tool returns only what the user may see.
 
 **Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and never say a prefilled record was saved.
 
+### Changing data
+
+Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks apply exactly as on the desk. The AI asks the user before calling one.
+
+| Tool | Does | Frappe checks |
+| --- | --- | --- |
+| `add_comment` | Comments on a record, as the user | The user can read the record |
+| `assign_to` | Assigns a record to people, who are notified | The user can read the record. Someone who can't read it is given read access, as on the desk (needs share permission) |
+| `remove_assignment` | Removes someone's assignment | The user can read the record |
+| `complete_assignment` | Closes the user's own assignment | The user is the assignee and can read the record |
+| `add_tag`, `remove_tag` | Adds or removes a tag | The user can change the record |
+| `mark_notifications_read` | Marks one or all of the user's notifications read | Only the user's own |
+
 ### Reports
 
 - `run_report` applies the desk's checks: the report's roles, the user's user permissions, and Link filter values the user may read.
@@ -200,6 +213,7 @@ def complete_task(task: str) -> dict:
 ## Security
 
 - Read tools run in a read-only database transaction, so any write fails.
+- Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
 - OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
@@ -240,6 +254,7 @@ rtcamp_mcp
 │   ├── tools.py       # record and report tools
 │   ├── prefill.py     # prefilled forms
 │   ├── reports.py     # report runs
+│   ├── write_tools.py # comments, assignments, tags, notifications
 │   └── ...            # other tools, prompts and helpers
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings DocType and the prefill page
