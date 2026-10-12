@@ -8,8 +8,8 @@ transaction of its own, rolled back if the tool fails. Both stop any single quer
 than the max_statement_seconds setting. Each call is logged to the call_log file (user, tool,
 arguments, outcome, duration), never to the database.
 
-rtcamp_mcp's own tools are all read-only. Write tools come only from other apps, through the
-rtcamp_mcp_write_tools hook (see get_server in mcp/__init__.py).
+Write tools are listed in apps' rtcamp_mcp_write_tools hook, this app's own (mcp/write_tools.py)
+included, and served only to users who may write (see get_server in mcp/__init__.py).
 """
 
 import functools
@@ -21,6 +21,7 @@ from contextlib import contextmanager
 
 import frappe
 from frappe import _
+from frappe.utils import strip_html
 from frappe_mcp import MCP, ToolAnnotations
 from frappe_mcp.server.tools import ToolOptions, get_tool
 from jsonschema import ValidationError as SchemaValidationError
@@ -67,7 +68,7 @@ def has_roles(*roles: str, user: str | None = None) -> bool:
 
 def can_write(user: str | None = None) -> bool:
     """Whether `user` may have the AI create or change data: prefill forms, and call the tools
-    other apps add that change data. They need both the MCP User role, which lets them use the
+    that change data. They need both the MCP User role, which lets them use the
     MCP server at all, and the MCP Write User role. Administrator needs neither.
 
     Users with just the MCP User role can only read, and the MCP Write User role alone grants
@@ -258,8 +259,11 @@ def _tool(
                 size = len(response)
                 return json.loads(response)
             except Exception as e:
-                outcome = f"{type(e).__name__}: {e}"
-                raise
+                error = _with_message(e)
+                outcome = f"{type(error).__name__}: {error}"
+                if error is e:
+                    raise
+                raise error from e
             finally:
                 _log_call(tool["name"], arguments, outcome, started, size, writes)
 
@@ -268,6 +272,17 @@ def _tool(
         return fn
 
     return decorator
+
+
+def _with_message(error: Exception) -> Exception:
+    """`error`, or, for a permission error raised without a message, one carrying the message
+    Frappe left for the desk to show, e.g. "You need the 'write' permission on ToDo ...". Frappe's
+    document permission checks raise that way, which would leave the AI no reason to give."""
+    if isinstance(error, frappe.PermissionError) and not str(error) and frappe.flags.error_message:
+        message = strip_html(frappe.flags.error_message)
+        frappe.flags.error_message = None
+        return frappe.PermissionError(message)
+    return error
 
 
 def _limit_statement_time(seconds: float | None) -> float | None:
