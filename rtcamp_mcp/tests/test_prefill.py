@@ -678,12 +678,19 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("prefill_form", instructions)
         self.assertIn("Never say the record was created or saved", instructions)
         self.assertIn("tell them only that they are not allowed", instructions)
-        self.assertIn("ask for every one they haven't given", instructions)
+        self.assertIn("for the ones they haven't given", instructions)
+        self.assertIn("the required child_fields of any table rows you will add", instructions)
+        self.assertIn("If nothing is missing, go on without asking", instructions)
         self.assertIn("never make up a value", instructions)
         self.assertIn("call prefill_status with the link", instructions)
         self.assertIn("and no tool that changes data does it, you cannot do it or prepare it", instructions)
         self.assertIn("If its can_change is false, tell the user only that they are not", instructions)
         self.assertIn("Never say the record was changed or saved", instructions)
+        # A request that takes several records goes through them one at a time.
+        self.assertIn("Go through them one at a time, each before the records that link to it", instructions)
+        self.assertIn("Don't lay out a plan or ask about later records up front", instructions)
+        self.assertIn("ask them to tell you when they have saved it", instructions)
+        self.assertIn("Then go on to the next record, if there is one", instructions)
 
 
 def token_of(result: dict) -> str:

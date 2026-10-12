@@ -29,17 +29,21 @@ def prefill_form(doctype: str, values: dict, fill_rest_on_form: bool = False, na
     record only takes the changes its form allows after submitting.
 
     Ask before you call it. describe_doctype's ask_user_for lists the fields only the user can fill
-    in; ask for the ones they haven't given in a single message, offering the options listed, and
-    don't make up values. If the result has ask_user_for instead of a link, required fields are
-    still empty: ask the user for them and call again.
+    in; ask for the ones they haven't given, and the required fields of any rows you add, in one
+    short message, offering the options listed, and don't make up values. If the result has
+    ask_user_for instead of a link, required fields are still empty: ask the user for them and call
+    again.
+
+    When the request takes several records, prepare one at a time, each before the records that
+    link to it: ask only what this one needs, and go on to the next once the user has saved it.
 
     The values are checked against the DocType and the user's permissions first. If the result
     says the user is not allowed, tell them only that. If it lists problems, fix the values (or ask
     the user) and call it again. Fields the form fills in itself, such as names fetched from a
     linked record, are refused: leave them out.
 
-    Once the user says they have saved the form, call prefill_status with the link to see which
-    record it became.
+    Give the user the link and ask them to tell you when they have saved it. Then call
+    prefill_status with the link to see which record it became.
 
     Args:
         doctype: DocType of the record, e.g. "Leave Application".
@@ -56,7 +60,8 @@ def prefill_status(link: str) -> dict:
 
     Call it when the user says they saved the form, or comes back to the request, rather than
     assuming either way. If it was saved, give the record's name and form_url. A submittable record
-    in state Draft still has to be submitted: the user does that on its form.
+    in state Draft still has to be submitted: the user does that on its form. If the request takes
+    another record next, go straight on to it, with this record's name where it links to this one.
 
     Args:
         link: The link prefill_form returned (or just the token at its end).

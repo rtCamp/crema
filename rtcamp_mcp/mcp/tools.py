@@ -103,6 +103,8 @@ def describe_doctype(doctype: str) -> dict:
     can_create says whether the user may prepare a new record with prefill_form. If so,
     ask_user_for lists the fields of a new record that only the user can fill in: ask them for the
     ones they haven't given before calling prefill_form (see its description for the entries).
+    When the request takes several records, describe and ask about each when you get to it, not
+    all up front.
 
     Args:
         doctype: DocType name, e.g. "Employee" or "Project".
