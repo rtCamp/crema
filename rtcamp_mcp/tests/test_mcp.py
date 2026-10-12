@@ -59,9 +59,6 @@ TOOLS = {
     "global_search",
     "get_tree",
     "leave_balance",
-    "timesheet_summary",
-    "capacity",
-    "project_health",
 }
 
 
@@ -576,32 +573,6 @@ class TestMCP(IntegrationTestCase):
     def test_leave_balance_needs_a_linked_employee(self):
         frappe.set_user(READER)
         self.assertIn("No active employee", self.tool_error("leave_balance"))
-
-    def test_capacity_uses_next_pms_access_check(self):
-        # READER has none of the roles Next PMS's Resource Management views require.
-        frappe.set_user(READER)
-        error = self.tool_error("capacity", from_date="2025-08-01", to_date="2025-08-31")
-        self.assertIn("only allowed for", error)
-
-    def test_timesheet_summary_validates_its_arguments(self):
-        args = {"from_date": "2025-08-01", "to_date": "2025-08-31"}
-        self.assertIn("group_by", self.tool_error("timesheet_summary", **args, group_by="colour"))
-        self.assertIn("after", self.tool_error("timesheet_summary", from_date="2025-09-01", to_date="2025-08-01"))
-        self.assertIn("at most", self.tool_error("timesheet_summary", from_date="2024-01-01", to_date="2025-08-01"))
-
-    def test_project_health_includes_next_pms_tracking(self):
-        project = frappe.db.get_value("Project", {}, "name")
-        if not project or "next_pms" not in frappe.get_installed_apps():
-            self.skipTest("needs a Project and Next PMS")
-        data = self.tool_data("project_health", project=project)
-        self.assertIn("hours_utilised", data["tracking"])
-
-    def test_project_health_checks_permission(self):
-        project = frappe.db.get_value("Project", {}, "name")
-        if not project:
-            self.skipTest("no Project on this site")
-        frappe.set_user(READER)
-        self.assertIn("permission", self.tool_error("project_health", project=project))
 
     # Prompts, guard rails and logging
 
