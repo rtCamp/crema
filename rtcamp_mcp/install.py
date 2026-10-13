@@ -8,19 +8,38 @@ Ref:
 
 import frappe
 
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE
+from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE, SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
 
 
 def after_install():
-    create_mcp_role()
+    create_mcp_roles()
+    create_mcp_settings()
 
 
-def create_mcp_role():
-    """Create the role that grants access to the MCP server, if it does not exist yet.
+def create_mcp_roles():
+    """Create the roles that grant access to the MCP server, and to creating or changing data
+    through it, if they do not exist yet.
 
-    It does not grant desk access, so assigning it never turns a website user into a system user.
+    Neither grants desk access, so assigning them never turns a website user into a system user.
     """
-    if frappe.db.exists("Role", MCP_USER_ROLE):
+    for role in (MCP_USER_ROLE, MCP_WRITE_ROLE):
+        if not frappe.db.exists("Role", role):
+            frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 0}).insert(ignore_permissions=True)
+
+
+def create_mcp_settings():
+    """Save MCP Settings with its defaults, filling in any field that has no value yet.
+
+    Frappe shows a Single DocType's defaults only until it is first saved, so they are stored.
+    Values already set are kept. Runs on install, and on existing sites through the patches in
+    patches.txt, one for the original settings and one for each setting added since (Frappe marks
+    every patch as done when an app is installed).
+    """
+    stored = frappe.db.get_singles_dict(SETTINGS_DOCTYPE)
+    missing = {name: default for name, default in SETTINGS_DEFAULTS.items() if not stored.get(name)}
+    if not missing:
         return
 
-    frappe.get_doc({"doctype": "Role", "role_name": MCP_USER_ROLE, "desk_access": 0}).insert(ignore_permissions=True)
+    settings = frappe.get_single(SETTINGS_DOCTYPE)
+    settings.update(missing)
+    settings.save(ignore_permissions=True)

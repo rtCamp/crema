@@ -1,0 +1,138 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "creation": "2026-09-30 13:05:05.336397",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "queries_tab",
+  "max_statement_seconds",
+  "listing_tab",
+  "default_page_length",
+  "listing_column_break",
+  "max_page_length",
+  "reports_tab",
+  "max_report_rows",
+  "registration_tab",
+  "max_client_registrations_per_hour",
+  "call_log_tab",
+  "call_log"
+ ],
+ "fields": [
+  {
+   "fieldname": "queries_tab",
+   "fieldtype": "Tab Break",
+   "label": "Queries"
+  },
+  {
+   "default": "120",
+   "description": "Stops any single database query in a tool call that runs longer than this. The web server can end the whole request sooner, at its own request timeout (120 seconds on a default bench).",
+   "fieldname": "max_statement_seconds",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Query Time Limit (Seconds)",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "listing_tab",
+   "fieldtype": "Tab Break",
+   "label": "Listing Tools"
+  },
+  {
+   "default": "50",
+   "description": "Rows that list_documents and search_documents return when the client gives no limit.",
+   "fieldname": "default_page_length",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Default Rows",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "listing_column_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "500",
+   "description": "Most rows or groups any listing tool returns, whatever limit the client asks for.",
+   "fieldname": "max_page_length",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Rows",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reports_tab",
+   "fieldtype": "Tab Break",
+   "label": "Reports"
+  },
+  {
+   "default": "1000",
+   "description": "Most report rows that run_report returns per call. It also returns this many when the client gives no limit.",
+   "fieldname": "max_report_rows",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Report Rows",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "registration_tab",
+   "fieldtype": "Tab Break",
+   "label": "OAuth Client Registration"
+  },
+  {
+   "default": "20",
+   "description": "Most OAuth clients one IP address may register in an hour, further attempts get HTTP 429.",
+   "fieldname": "max_client_registrations_per_hour",
+   "fieldtype": "Int",
+   "label": "Client Registrations per IP per Hour",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "call_log_tab",
+   "fieldtype": "Tab Break",
+   "label": "Call Log"
+  },
+  {
+   "default": "rtcamp_mcp",
+   "description": "Each tool call is logged to sites/&lt;site&gt;/logs/&lt;name&gt;.log. Letters, digits, hyphens and underscores only.",
+   "fieldname": "call_log",
+   "fieldtype": "Data",
+   "label": "Call Log Name",
+   "reqd": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-10-08 09:56:26.161690",
+ "modified_by": "Administrator",
+ "module": "rtCamp MCP",
+ "name": "MCP Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

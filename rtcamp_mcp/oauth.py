@@ -11,6 +11,12 @@ hooks.py) for one case only: every callback is https or loopback, and at least o
 http://localhost. Frappe's own checks still run on the metadata, with localhost in its 127.0.0.1
 form, and Frappe creates the client. This works the same whether or not the site is in developer
 mode. Every other registration goes to Frappe's register_client unchanged.
+
+Because both registration URLs lead here, this is also where registration is rate-limited: it
+needs no login, and Frappe's own endpoint has no limit. The limit is set in MCP Settings and read
+on every registration. Frappe's rate limiter counts per IP address. Frappe 16 also counts per
+requested URL, so a client using both URLs gets a count for each; newer Frappe keeps one count for
+this function, whichever URL or API version reached it.
 """
 
 import ipaddress
@@ -23,9 +29,12 @@ from frappe.integrations.utils import (
     create_new_oauth_client,
     validate_dynamic_client_metadata,
 )
+from frappe.rate_limiter import rate_limit
 from pydantic import ValidationError
 from werkzeug import Response
 from werkzeug.exceptions import NotFound
+
+from rtcamp_mcp.mcp.settings import get_setting
 
 LOCALHOST = "localhost"
 LOOPBACK_IP = "127.0.0.1"
@@ -34,6 +43,7 @@ LOOPBACK_IP = "127.0.0.1"
 # Guests must reach it: clients register before anyone signs in, as with Frappe's register_client,
 # which it replaces and is whitelisted the same way.
 @frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep
+@rate_limit(limit=lambda: get_setting("max_client_registrations_per_hour"), seconds=60 * 60)
 def register_client():
     """Frappe's dynamic client registration, also accepting http://localhost callbacks."""
     data = frappe.request.get_json(silent=True)

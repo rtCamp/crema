@@ -10,9 +10,11 @@ import frappe
 from frappe import _
 from frappe.model import table_fields
 from frappe.query_builder.functions import Count
+from frappe.utils import get_url_to_form
 
 from rtcamp_mcp.mcp import mcp
-from rtcamp_mcp.mcp.access import read_only_tool
+from rtcamp_mcp.mcp.access import can_write, read_only_tool
+from rtcamp_mcp.mcp.prefill import fields_to_ask_for
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
     get_meta_for_mcp,
@@ -29,11 +31,15 @@ from rtcamp_mcp.mcp.reports import (
     get_report_filters,
     get_report_runs,
     get_runnable_reports,
+    read_stored_run,
+    resolve_report_call,
     shape_report_result,
+    start_stored_run,
 )
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
     BLOCKED_FIELDS,
+    PREFILL_BLOCKED_DOCTYPES,
 )
 
 
@@ -90,7 +96,15 @@ def list_doctypes(
 def describe_doctype(doctype: str) -> dict:
     """Describe a DocType's fields, limited to the fields the current user can read.
 
-    Call this before list_documents to learn valid fieldnames for fields, filters and order_by.
+    Call this before list_documents to learn valid fieldnames for fields, filters and order_by,
+    and before prefill_form to learn which fields to fill in. Fields marked `fetched_from`,
+    `read_only` or `hidden` are filled in by the form itself.
+
+    can_create says whether the user may prepare a new record with prefill_form. If so,
+    ask_user_for lists the fields of a new record that only the user can fill in: ask them for the
+    ones they haven't given before calling prefill_form (see its description for the entries).
+    When the request takes several records, describe and ask about each when you get to it, not
+    all up front.
 
     Args:
         doctype: DocType name, e.g. "Employee" or "Project".
@@ -114,17 +128,30 @@ def describe_doctype(doctype: str) -> dict:
         elif df.fieldname in readable:
             fields.append(_describe_field(df))
 
-    return {
+    may_create = frappe.has_permission(doctype, "create")
+    # New records are only ever prepared with prefill_form, which needs the MCP Write User role too.
+    can_create = bool(
+        may_create
+        and not meta.issingle
+        and not meta.istable
+        and meta.name not in PREFILL_BLOCKED_DOCTYPES
+        and can_write()
+    )
+    description = {
         "doctype": meta.name,
         "module": meta.module,
         "description": meta.description,
         "is_single": bool(meta.issingle),
         "is_submittable": bool(meta.is_submittable),
+        "can_create": can_create,
         "title_field": meta.title_field,
         "search_fields": [f for f in meta.get_search_fields() if f in readable],
         "standard_fields": [f for f in meta.default_fields if f in readable],
         "fields": fields,
     }
+    if can_create:
+        description["ask_user_for"] = fields_to_ask_for(meta)
+    return description
 
 
 @read_only_tool(mcp, title="List documents")
@@ -209,6 +236,12 @@ def search_documents(doctype: str, text: str, limit: int | None = None) -> dict:
 def get_document(doctype: str, name: str | None = None) -> dict:
     """Get one record with its child tables, limited to the fields the current user can read.
 
+    The result's data holds the record's fields. Its form_url is the record's link in the ERP: give
+    it when you point the user to the record, for example to change, submit or cancel it
+    themselves. It is kept apart from the fields, so a field that happens to be called form_url
+    stays in data and never stands in for the link. can_change says whether the user may prepare
+    changes to it with prefill_form.
+
     Args:
         doctype: DocType name, e.g. "Project".
         name: The record's name (ID). Leave empty for a Single DocType such as "System Settings".
@@ -219,7 +252,16 @@ def get_document(doctype: str, name: str | None = None) -> dict:
     data = doc.as_dict()
     for fieldname in BLOCKED_FIELDS.get(doctype, ()):
         data.pop(fieldname, None)
-    return data
+    may_write = frappe.has_permission(doc.doctype, "write", doc=doc)
+    # Changes are only ever prepared with prefill_form, which needs the MCP Write User role too.
+    can_change = bool(may_write and doc.docstatus != 2 and doc.doctype not in PREFILL_BLOCKED_DOCTYPES and can_write())
+    return {
+        "doctype": doc.doctype,
+        "name": doc.name,
+        "form_url": get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name),
+        "can_change": can_change,
+        "data": data,
+    }
 
 
 @read_only_tool(mcp, title="List reports")
@@ -292,7 +334,7 @@ def describe_report(report: str) -> dict:
     return description
 
 
-@read_only_tool(mcp, title="Run report")
+@read_only_tool(mcp, title="Run report", read_only_hint=False)
 def run_report(
     report: str,
     filters: dict | None = None,
@@ -300,6 +342,7 @@ def run_report(
     limit: int | None = None,
     offset: int = 0,
     run_now: bool = False,
+    refresh: bool = False,
     stored_run: str | None = None,
 ) -> dict:
     """Run a saved report as the current user and return its rows, totals, summary and chart.
@@ -308,32 +351,40 @@ def run_report(
     ERP would use; required ones without a default must be passed. Dates are "YYYY-MM-DD", check
     filters are 0 or 1, and multi-select filters take a list. The result echoes the filters used.
 
+    Some reports take long, so the ERP prepares them in the background. For those, the result
+    comes from the user's latest stored run with the same filters (see stored_run and prepared_at
+    in the result). When there is none, a background run is started automatically and no rows
+    are returned: status "queued" (just started), "preparing" (already on its way), "failed" or
+    "busy" comes with a message. Tell the user to wait a few minutes, then call run_report again
+    with the same filters.
+
     Args:
         report: Report name as returned by list_reports.
         filters: Filter values keyed by filter fieldname, e.g. {"from_date": "2026-09-01"}.
         columns: Only return these column fieldnames, to keep wide reports small.
-        limit: Maximum number of rows to return. Defaults to the site's default_report_rows (100)
-            and is capped at its max_report_rows (1000).
+        limit: Maximum number of rows to return. Defaults to, and is capped at, the site's
+            max_report_rows (1000).
         offset: Number of rows to skip, for paging through a large result.
-        run_now: For reports prepared in the background, run the report now instead of reading
-            a stored run. This can be slow for large reports.
+        run_now: For a report prepared in the background, run it now, during this call, instead.
+            Only for ones that finish quickly: the call is stopped after about two minutes.
+        refresh: For a report prepared in the background, start a new background run even if a
+            stored one exists, e.g. when it is out of date or the last run failed.
         stored_run: Read this stored run of a background report (an id from list_report_runs),
-            with the filters it was run with. Do not pass filters with it.
+            with the filters it was run with. Only the user's own runs can be read. Do not pass
+            filters with it.
     """
     limit, offset = parse_page(limit, offset, reports=True)
-    applied_filters, data = execute_report(report, filters, run_now=run_now, stored_run=stored_run)
 
-    if data.get("prepared_report") and not data.get("doc"):
-        return {
-            "report": report,
-            "filters": applied_filters,
-            "status": "not_prepared",
-            "message": _(
-                "This report is prepared in the background and has no stored run for these filters. "
-                "Use list_report_runs to find one, or call run_report again with run_now=true to run "
-                "it now; that may be slow."
-            ),
-        }
+    if stored_run:
+        applied_filters, data = read_stored_run(report, filters, stored_run)
+    else:
+        call = resolve_report_call(report, filters)
+        if call.runs_in_background and refresh and not run_now:
+            return {"report": report, "filters": call.applied, **start_stored_run(call, refresh=True)}
+        data = execute_report(call, run_now=run_now)
+        if data.get("prepared_report") and not data.get("doc"):
+            return {"report": report, "filters": call.applied, **start_stored_run(call)}
+        applied_filters = call.applied
 
     result = {"report": report, "filters": applied_filters, **shape_report_result(data, columns, limit, offset)}
     if data.get("prepared_report"):
@@ -344,10 +395,11 @@ def run_report(
 
 @read_only_tool(mcp, title="List stored report runs")
 def list_report_runs(report: str, limit: int = 20) -> dict:
-    """List the stored runs of a report prepared in the background, newest first.
+    """List the user's own stored runs of a report prepared in the background, newest first.
 
     Each run shows the filters it was run with. Pass a run's id as stored_run to run_report to
-    read exactly that result, e.g. one someone generated in the ERP.
+    read exactly that result, e.g. one the user generated in the ERP. Runs started by other people
+    are not listed: their output reflects those people's permissions.
 
     Args:
         report: Report name as returned by list_reports.
@@ -366,4 +418,11 @@ def _describe_field(df) -> dict:
         field["options"] = df.options
     if df.reqd:
         field["required"] = True
+    # Filled in by the form rather than the user; prefill_form refuses values for them.
+    if df.fetch_from and not df.fetch_if_empty:
+        field["fetched_from"] = df.fetch_from
+    if df.read_only:
+        field["read_only"] = True
+    if df.hidden:
+        field["hidden"] = True
     return field

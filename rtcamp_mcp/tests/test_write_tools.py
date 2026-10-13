@@ -1,0 +1,207 @@
+"""rtcamp_mcp's own write tools: only users with the MCP Write User role get or may call them, and
+Frappe's own permission checks then apply, as on the desk.
+
+Each call commits, so the fixtures are committed in setUpClass and deleted by a class cleanup.
+"""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp import get_server, load_tools
+from rtcamp_mcp.tests.test_mcp import call_tool, make_user, rpc
+from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
+
+load_tools()
+
+READER = "mcp-write-tools-reader@example.com"
+WRITER = "mcp-write-tools-writer@example.com"
+TODO_PREFIX = "rtcamp_mcp write tools test"
+TAG = "rtcamp_mcp test tag"
+WRITE_TOOLS = {
+    "add_comment",
+    "assign_to",
+    "remove_assignment",
+    "complete_assignment",
+    "add_tag",
+    "remove_tag",
+    "mark_notifications_read",
+}
+
+
+class TestWriteTools(IntegrationTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.delete_fixtures()
+        cls.addClassCleanup(cls.delete_fixtures)
+
+        create_mcp_roles()
+        make_user(READER, [MCP_USER_ROLE])
+        make_user(WRITER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
+        # WRITER may read their own ToDo, and not Administrator's. Whether they may also change or
+        # share it depends on the site's ToDo permissions, so tests that need that run as
+        # Administrator.
+        cls.own_todo = make_todo(WRITER)
+        cls.admin_todo = make_todo("Administrator")
+        frappe.db.commit()  # nosemgrep
+
+    @classmethod
+    def delete_fixtures(cls):
+        frappe.set_user("Administrator")
+        todos = frappe.get_all("ToDo", {"description": ["like", f"{TODO_PREFIX}%"]}, pluck="name")
+        if todos:
+            assignments = frappe.get_all(
+                "ToDo", {"reference_type": "ToDo", "reference_name": ["in", todos]}, pluck="name"
+            )
+            for doctype, filters in (
+                ("Comment", {"reference_doctype": "ToDo", "reference_name": ["in", todos]}),
+                ("DocShare", {"share_doctype": "ToDo", "share_name": ["in", todos]}),
+                ("Tag Link", {"document_type": "ToDo", "document_name": ["in", todos]}),
+                ("Version", {"ref_doctype": "ToDo", "docname": ["in", todos + assignments]}),
+                ("ToDo", {"name": ["in", todos + assignments]}),
+            ):
+                frappe.db.delete(doctype, filters)
+        frappe.db.delete("Tag", {"name": TAG})
+        frappe.db.delete("Notification Log", {"for_user": ["in", [READER, WRITER]]})
+        for email in (READER, WRITER):
+            if frappe.db.exists("User", email):
+                frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        super().tearDown()
+
+    def call(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
+        frappe.set_user(as_user)
+        return call_tool(tool, server=get_server(), **arguments)
+
+    def data(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
+        result = self.call(tool, as_user, **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def assert_refused(self, result: dict, message: str) -> None:
+        self.assertTrue(result.get("isError"), result)
+        self.assertIn(message, result["content"][0]["text"])
+
+    # The MCP Write User role first
+
+    def test_only_users_who_may_write_get_the_tools(self):
+        def tool_names(user):
+            frappe.set_user(user)
+            return {tool["name"] for tool in rpc(get_server(), "tools/list")["result"]["tools"]}
+
+        self.assertFalse(WRITE_TOOLS & tool_names(READER))
+        self.assertLessEqual(WRITE_TOOLS, tool_names(WRITER))
+
+    def test_the_role_is_checked_before_frappe_is_asked(self):
+        frappe.set_user(WRITER)
+        server = get_server()
+        # READER reaches a server that has the tools, and is still refused before Frappe's code runs.
+        frappe.set_user(READER)
+        with patch("rtcamp_mcp.mcp.write_tools.add_desk_comment") as add_desk_comment:
+            result = call_tool("add_comment", server=server, doctype="ToDo", name=self.own_todo, comment="Hi")
+        self.assert_refused(result, "You are not allowed to create or change records through the AI assistant.")
+        add_desk_comment.assert_not_called()
+
+    # Then Frappe's permission checks
+
+    def test_records_the_user_may_not_read_or_change_are_refused_and_nothing_is_written(self):
+        record = {"doctype": "ToDo", "name": self.admin_todo}
+        for tool, arguments in (
+            ("add_comment", {"comment": "Hi"}),
+            ("assign_to", {"users": [WRITER]}),
+            ("remove_assignment", {"user": "Administrator"}),
+            ("complete_assignment", {}),
+            ("add_tag", {"tag": TAG}),
+            ("remove_tag", {"tag": TAG}),
+        ):
+            with self.subTest(tool):
+                self.assert_refused(self.call(tool, **record, **arguments), "permission")
+
+        self.assertFalse(frappe.db.exists("Comment", {"reference_name": self.admin_todo, "comment_type": "Comment"}))
+        self.assertFalse(frappe.db.exists("ToDo", {"reference_type": "ToDo", "reference_name": self.admin_todo}))
+        # Frappe sets the tag before its write check: the failed call's transaction undoes it.
+        self.assertFalse(frappe.db.get_value("ToDo", self.admin_todo, "_user_tags"))
+
+    def test_the_write_role_grants_nothing_frappe_does_not(self):
+        # Tagging needs write permission on the record, which the site's ToDo permissions decide.
+        may_write = frappe.has_permission("ToDo", "write", doc=self.own_todo, user=WRITER)
+        result = self.call("add_tag", doctype="ToDo", name=self.own_todo, tag=TAG)
+        self.assertEqual(not result.get("isError"), may_write, result["content"][0]["text"])
+        self.assertEqual(bool(frappe.db.get_value("ToDo", self.own_todo, "_user_tags")), may_write)
+        if may_write:
+            self.data("remove_tag", doctype="ToDo", name=self.own_todo, tag=TAG)
+
+    def test_only_the_assignee_completes_an_assignment(self):
+        self.call("assign_to", as_user="Administrator", doctype="ToDo", name=self.own_todo, users=["Administrator"])
+        result = self.call("complete_assignment", doctype="ToDo", name=self.own_todo)
+        self.assertFalse(result.get("isError"), result)
+        self.assertEqual(
+            frappe.db.get_value("ToDo", {"reference_name": self.own_todo, "allocated_to": "Administrator"}, "status"),
+            "Open",
+        )
+
+    # What each tool does
+
+    def test_add_comment_comments_as_the_user_with_the_text_as_written(self):
+        result = self.call("add_comment", doctype="ToDo", name=self.own_todo, comment="Approved <b>today</b>\nThanks")
+        comment = frappe.get_doc("Comment", result["structuredContent"]["comment"])
+        self.assertEqual((comment.comment_email, comment.reference_name), (WRITER, self.own_todo))
+        self.assertEqual(comment.content, "Approved &lt;b&gt;today&lt;/b&gt;<br>Thanks")
+
+    def test_assignments_are_added_removed_and_completed(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        added = self.data("assign_to", as_user="Administrator", **record, users=[WRITER, READER], description="Check")
+        self.assertEqual(added["assigned_to"], sorted([WRITER, READER]))
+        # READER couldn't read the ToDo, so Frappe shares it with them, as on the desk, and says so.
+        self.assertTrue(frappe.db.exists("DocShare", {"share_name": self.own_todo, "user": READER}))
+        self.assertTrue(any(READER in note for note in added["notes"]))
+
+        # Reading the record is enough to remove an assignment and complete one's own, as on the desk.
+        removed = self.data("remove_assignment", **record, user=READER)
+        self.assertEqual(removed["assigned_to"], [WRITER])
+
+        completed = self.data("complete_assignment", **record)
+        self.assertEqual(completed["assigned_to"], [])
+        self.assertEqual(
+            frappe.db.get_value("ToDo", {"reference_name": self.own_todo, "allocated_to": WRITER}, "status"),
+            "Closed",
+        )
+
+    def test_tags_are_added_and_removed(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        self.assertEqual(self.data("add_tag", as_user="Administrator", **record, tag=TAG)["tags"], [TAG])
+        self.assertEqual(self.data("remove_tag", as_user="Administrator", **record, tag=TAG)["tags"], [])
+
+    def test_only_the_users_own_notifications_are_marked_read(self):
+        def notify(user):
+            log = frappe.get_doc(
+                {"doctype": "Notification Log", "for_user": user, "subject": f"{TODO_PREFIX} note", "type": "Alert"}
+            ).insert(ignore_permissions=True)
+            frappe.db.commit()  # nosemgrep
+            return log.name
+
+        own, readers = notify(WRITER), notify(READER)
+        self.assert_refused(
+            self.call("mark_notifications_read", notification=readers), "You have no unread notification"
+        )
+        # Other tests' assignments notify WRITER too.
+        unread = frappe.db.count("Notification Log", {"for_user": WRITER, "read": 0})
+        self.assertEqual(self.data("mark_notifications_read")["marked_read"], unread)
+        self.assertEqual(frappe.db.get_value("Notification Log", own, "read"), 1)
+        self.assertEqual(frappe.db.get_value("Notification Log", readers, "read"), 0)
+
+
+def make_todo(allocated_to: str) -> str:
+    return (
+        frappe.get_doc(
+            {"doctype": "ToDo", "description": f"{TODO_PREFIX} for {allocated_to}", "allocated_to": allocated_to}
+        )
+        .insert(ignore_permissions=True)
+        .name
+    )

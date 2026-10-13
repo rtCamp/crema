@@ -7,8 +7,11 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=15.0.0" # Installed and managed by bench.
-    # Fork of frappe/mcp that relaxes its exact Werkzeug/pydantic pins, which conflict with frappe's.
-    "frappe-mcp @ git+https://github.com/niraj2477/mcp.git@fix/version",
+    # Fork of frappe/mcp that relaxes its exact Werkzeug/pydantic pins, which conflict with frappe's,
+    # and adds server instructions (plus resources and tool _meta, unused so far).
+    # Pinned to a commit (the head of its develop branch), so a later push to the fork cannot
+    # change what gets installed. Move the pin deliberately, after reviewing the new commit.
+    "frappe-mcp @ git+https://github.com/niraj2477/mcp.git@d5f513df82f42971d9d64eac25c7cb0ac4bfb011",
 ]
 
 [build-system]

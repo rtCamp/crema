@@ -3,24 +3,39 @@ Discovery and execution of saved Frappe reports for the MCP report tools.
 
 Reports run through `frappe.desk.query_report.run`, the same code path as the desk, so the
 report's roles, the user's "report" permission on its DocType, and user-permission filtering of
-rows all apply. Prepared (background) reports are read from a stored run, or run directly when
-the caller asks; the MCP server never queues a new background run.
+rows all apply.
+
+Prepared (background) reports return the user's stored run with the same filters. When there is
+none, `start_stored_run` queues a background job that starts one, as the desk's Generate New
+Report button does, and the client is told to wait. The MCP request itself still writes nothing:
+the job, running as the same user, creates the Prepared Report, which Frappe then runs on the
+long queue. A caller can also run such a report directly, during the request.
 
 Filters are prepared the way the desk prepares them (defaults filled in, empty values dropped),
 so results, and lookups of stored runs, match what users see in the ERP.
 """
 
+import hashlib
 import re
+from typing import NamedTuple
 
 import frappe
 from frappe import _
+from frappe.core.doctype.prepared_report.prepared_report import (
+    make_prepared_report,
+    process_filters_for_prepared_report,
+)
 from frappe.desk.desk_views import DeskViews
-from frappe.desk.query_report import get_column_as_dict, get_report_doc, get_script
+from frappe.desk.query_report import get_column_as_dict, get_report_doc, get_script, validate_filters_permissions
 from frappe.desk.query_report import run as run_query_report
+from frappe.utils.background_jobs import is_job_enqueued
 
 from rtcamp_mcp.mcp.defaults import UNRESOLVED, resolve_js_default
 from rtcamp_mcp.mcp.query import FIELDNAME, SCALAR_TYPES
-from rtcamp_mcp.utils.contants import BLOCKED_DOCTYPES
+from rtcamp_mcp.utils.contants import BLOCKED_DOCTYPES, MAX_QUEUED_REPORT_RUNS
+
+IN_PROGRESS = ("Queued", "Started")
+PREPARE_JOB = "rtcamp_mcp.mcp.reports.prepare_stored_run"
 
 # Report code sometimes builds SQL from filter values by hand. Refusing quotes, backslashes,
 # statement separators and comments keeps such code from being turned against the database.
@@ -71,50 +86,174 @@ def get_permitted_report(report_name: str):
     return report
 
 
-def execute_report(
-    report: str, filters: dict | None = None, *, run_now: bool = False, stored_run: str | None = None
-) -> tuple[dict, dict]:
-    """Run `report` the way the desk does; return (the filters it ran with, the raw output).
+class ReportCall(NamedTuple):
+    """A call to a report, with its filters resolved the way the desk resolves them."""
 
-    `run_now` runs a background report directly instead of reading a stored run, and
-    `stored_run` reads one specific stored run (its own filters are used).
-    """
+    report: str
+    runs_in_background: bool
+    applied: dict  # the filters it runs with, echoed back to the client
+    run_filters: dict | None  # the filters sent to query_report.run
+    use_saved_filters: bool  # a custom report's saved filters apply instead
+    link_filters: list[dict]  # lets Frappe check the user may read what Link filters point to
+
+    @property
+    def stored_run_filters(self) -> dict | None:
+        """The filters Frappe matches this report's stored runs on (exactly, as JSON)."""
+        return self.applied if self.use_saved_filters else self.run_filters
+
+
+def resolve_report_call(report: str, filters: dict | None = None) -> ReportCall:
+    """Check the user may run `report`, and resolve `filters` as the desk would."""
     report_doc = get_permitted_report(report)
     given = parse_report_filters(filters)
     definitions, may_be_incomplete = get_report_filters(report)
-    # Lets Frappe check that the user may read every document a Link filter points to.
     link_filters = [d for d in definitions if d.get("fieldtype") == "Link"]
-
-    if stored_run:
-        if given:
-            frappe.throw(_("Pass either filters or stored_run, not both"))
-        if not report_doc.prepared_report:
-            frappe.throw(_("{0} runs live, so it has no stored runs").format(report))
-        applied = get_stored_run_filters(report, stored_run)
-        data = run_query_report(
-            report,
-            filters={**applied, "prepared_report_name": stored_run},
-            are_default_filters=False,
-            js_filters=link_filters,
-        )
-        return applied, data
+    in_background = bool(report_doc.prepared_report)
 
     # A custom report run without filters uses the filters saved with it, as in the desk.
-    use_saved_filters = not given and bool(report_doc.get("custom_filters"))
-    if use_saved_filters:
-        prepared, applied = None, report_doc.custom_filters
-    else:
-        prepared = prepare_report_filters(definitions, given, definitions_complete=not may_be_incomplete)
-        applied = dict(prepared)
+    if not given and report_doc.get("custom_filters"):
+        saved = frappe.parse_json(report_doc.custom_filters)
+        return ReportCall(report, in_background, saved, None, True, link_filters)
 
-    data = run_query_report(
-        report,
-        filters=prepared or None,
-        are_default_filters=use_saved_filters,
-        js_filters=link_filters,
+    prepared = prepare_report_filters(definitions, given, definitions_complete=not may_be_incomplete)
+    return ReportCall(report, in_background, dict(prepared), prepared or None, False, link_filters)
+
+
+def execute_report(call: ReportCall, *, run_now: bool = False) -> dict:
+    """Run the report as the desk does; a background report returns the user's stored run, if any.
+
+    `run_now` runs a background report directly instead.
+    """
+    return run_query_report(
+        call.report,
+        filters=call.run_filters,
+        are_default_filters=call.use_saved_filters,
+        js_filters=call.link_filters,
         ignore_prepared_report=run_now,
     )
+
+
+def read_stored_run(report: str, filters: dict | None, run: str) -> tuple[dict, dict]:
+    """Read stored run `run` of background report `report`; return (its filters, the output)."""
+    report_doc = get_permitted_report(report)
+    if parse_report_filters(filters):
+        frappe.throw(_("Pass either filters or stored_run, not both"))
+    if not report_doc.prepared_report:
+        frappe.throw(_("{0} runs live, so it has no stored runs").format(report))
+
+    definitions, _incomplete = get_report_filters(report)
+    applied = get_stored_run_filters(report, run)
+    data = run_query_report(
+        report,
+        filters={**applied, "prepared_report_name": run},
+        are_default_filters=False,
+        js_filters=[d for d in definitions if d.get("fieldtype") == "Link"],
+    )
     return applied, data
+
+
+def start_stored_run(call: ReportCall, *, refresh: bool = False) -> dict:
+    """Make sure a stored run of a background report is on its way, and tell the client.
+
+    Reports a run already queued or running, or the last run's error (unless `refresh`).
+    Otherwise queues `prepare_stored_run`, at most once at a time per user, report and filters.
+
+    First it refuses Link filter values the user may not read, as query_report.run does before it
+    runs a report: a run started here doesn't go through it, and the job that starts it doesn't
+    check them either.
+    """
+    filters = call.stored_run_filters
+    validate_filters_permissions(call.report, filters, frappe.session.user, call.link_filters)
+    job_id = _prepare_job_id(call.report, filters)
+    latest = _latest_run(call.report, filters)
+
+    # On its way: running or queued as a stored run, or still waiting for our job to create one.
+    if (latest and latest.status in IN_PROGRESS) or is_job_enqueued(job_id):
+        preparing = {
+            "status": "preparing",
+            "message": _(
+                "This report is prepared in the background, and a run with these filters is already on "
+                "its way. Tell the user it can take a few minutes, then call run_report again with the "
+                "same filters to get the result."
+            ),
+        }
+        if latest and latest.status in IN_PROGRESS:
+            preparing |= {"stored_run": latest.name, "queued_at": latest.creation}
+        return preparing
+
+    if latest and latest.status == "Error" and not refresh:
+        return {
+            "status": "failed",
+            "stored_run": latest.name,
+            "error": (latest.error_message or "")[:300],
+            "message": _(
+                "The last background run of this report with these filters failed. Tell the user the "
+                "error. Call run_report again with refresh=true to try again."
+            ),
+        }
+
+    queued = frappe.db.count("Prepared Report", {"owner": frappe.session.user, "status": ("in", IN_PROGRESS)})
+    if queued >= MAX_QUEUED_REPORT_RUNS:
+        return {
+            "status": "busy",
+            "message": _(
+                "This report is prepared in the background, but {0} of the user's reports are already "
+                "being prepared, the most allowed at once. Tell the user to wait for them to finish "
+                "(list_report_runs shows them), then ask again."
+            ).format(queued),
+        }
+
+    frappe.enqueue(
+        PREPARE_JOB,
+        queue="short",
+        job_id=job_id,
+        deduplicate=True,
+        report_name=call.report,
+        filters=filters,
+    )
+    return {
+        "status": "queued",
+        "message": _(
+            "This report is prepared in the background. A run with these filters has been started and "
+            "can take a few minutes. Tell the user to wait, then call run_report again with the same "
+            "filters to get the result. Do not use run_now=true for it unless the user asks: it may "
+            "time out."
+        ),
+    }
+
+
+def prepare_stored_run(report_name: str, filters: dict | None = None) -> None:
+    """Background job, run as the user who asked: start a stored run of a background report.
+
+    Does what the desk's Generate New Report button does, unless a run with these filters is
+    already queued or running.
+    """
+    latest = _latest_run(report_name, filters)
+    if latest and latest.status in IN_PROGRESS:
+        return
+    make_prepared_report(report_name, filters)
+
+
+def _latest_run(report_name: str, filters: dict | None):
+    """The user's newest stored run of `report_name` with exactly these filters, if any."""
+    runs = frappe.get_list(
+        "Prepared Report",
+        filters={
+            "report_name": report_name,
+            "filters": process_filters_for_prepared_report(filters),
+            "owner": frappe.session.user,
+        },
+        fields=["name", "status", "creation", "error_message"],
+        order_by="creation desc",
+        limit=1,
+    )
+    return runs[0] if runs else None
+
+
+def _prepare_job_id(report_name: str, filters: dict | None) -> str:
+    """The same id for the same user, report and filters, so the job is queued only once."""
+    key = "\n".join([frappe.session.user, report_name, process_filters_for_prepared_report(filters)])
+    return f"rtcamp_mcp_prepare_report_{hashlib.sha256(key.encode()).hexdigest()[:32]}"
 
 
 def get_report_filters(report_name: str) -> tuple[list[dict], bool]:
@@ -196,11 +335,17 @@ def prepare_report_filters(definitions: list[dict], filters: dict, definitions_c
 
 
 def get_report_runs(report_name: str, limit: int) -> list[dict]:
-    """Stored runs of a background report that the user may read, newest first."""
+    """The user's own stored runs of a background report, newest first.
+
+    Frappe lets anyone with the Prepared Report User role read every run of a report they can
+    open, but a run's output was produced with the permissions of whoever started it (an HR user's
+    run lists every employee). So only the user's own runs are offered, as the desk does when it
+    picks a stored run for the user automatically.
+    """
     runs = frappe.get_list(
         "Prepared Report",
-        filters={"report_name": report_name},
-        fields=["name", "status", "filters", "owner", "creation", "report_end_time", "error_message"],
+        filters={"report_name": report_name, "owner": frappe.session.user},
+        fields=["name", "status", "filters", "creation", "report_end_time", "error_message"],
         order_by="creation desc",
         limit=limit,
     )
@@ -208,8 +353,7 @@ def get_report_runs(report_name: str, limit: int) -> list[dict]:
         {
             "run": run.name,
             "status": run.status,
-            "filters": frappe.parse_json(run.filters) if run.filters else {},
-            "requested_by": run.owner,
+            "filters": parse_stored_filters(run.filters),
             "requested_at": run.creation,
             "finished_at": run.report_end_time,
             **({"error": run.error_message[:300]} if run.error_message else {}),
@@ -219,13 +363,29 @@ def get_report_runs(report_name: str, limit: int) -> list[dict]:
 
 
 def get_stored_run_filters(report_name: str, run: str) -> dict:
-    """Return the filters of a completed stored run of `report_name`."""
-    stored = frappe.db.get_value("Prepared Report", run, ["report_name", "status", "filters"], as_dict=True)
-    if not stored or stored.report_name != report_name:
-        frappe.throw(_("Stored run {0} is not a run of report {1}").format(run, report_name), frappe.DoesNotExistError)
+    """Return the filters of a completed stored run of `report_name` that the user started.
+
+    Someone else's run is refused the same way as a missing one (see get_report_runs).
+    """
+    stored = frappe.db.get_value("Prepared Report", run, ["report_name", "owner", "status", "filters"], as_dict=True)
+    if not stored or stored.report_name != report_name or stored.owner != frappe.session.user:
+        frappe.throw(
+            _("Stored run {0} is not one of your runs of report {1}").format(run, report_name),
+            frappe.DoesNotExistError,
+        )
     if stored.status != "Completed":
         frappe.throw(_("Stored run {0} is {1}, not Completed").format(run, stored.status))
-    return frappe.parse_json(stored.filters) if stored.filters else {}
+    return parse_stored_filters(stored.filters)
+
+
+def parse_stored_filters(value: str | None) -> dict:
+    """The filters a stored run was started with, as a dict.
+
+    Frappe stores the filters of a run started without any as the JSON `null`, which reads as no
+    filters, like an empty value.
+    """
+    filters = frappe.parse_json(value) if value else None
+    return filters if isinstance(filters, dict) else {}
 
 
 def split_report_rows(data: dict) -> tuple[list[dict], list[dict], dict | None]:

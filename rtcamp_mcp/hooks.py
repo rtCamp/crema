@@ -8,10 +8,7 @@ app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 # Apps
 # ------------------
 
-# Bare app names, which Frappe finds on the bench. With a branch (e.g. "next_pms@version-16") it
-# looks the repository up on GitHub under the frappe and erpnext organisations only, so installing
-# fails for next_pms, whose repository is rtCamp/next-pms.
-required_apps = ["erpnext", "hrms", "next_pms"]
+required_apps = ["erpnext", "hrms"]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
@@ -248,3 +245,18 @@ export_python_type_annotations = True
 # default_log_clearing_doctypes = {
 # 	"Logging DocType Name": 30  # days to retain logs
 # }
+
+# MCP tools
+# ---------
+
+# This app's tools that change data, served like the ones other apps list here: only to users with
+# the MCP Write User role, each call checked again, then by Frappe's own permission checks.
+rtcamp_mcp_write_tools = [
+    "rtcamp_mcp.mcp.write_tools.add_comment",
+    "rtcamp_mcp.mcp.write_tools.assign_to",
+    "rtcamp_mcp.mcp.write_tools.remove_assignment",
+    "rtcamp_mcp.mcp.write_tools.complete_assignment",
+    "rtcamp_mcp.mcp.write_tools.add_tag",
+    "rtcamp_mcp.mcp.write_tools.remove_tag",
+    "rtcamp_mcp.mcp.write_tools.mark_notifications_read",
+]
