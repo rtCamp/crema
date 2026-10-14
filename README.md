@@ -242,20 +242,28 @@ bench --site <site> run-tests --app rtcamp_mcp
 ```
 rtcamp_mcp
 ├── hooks.py           # install and migrate hooks, the /mcp route, auth and OAuth overrides
-├── auth.py            # API key headers
-├── oauth.py           # OAuth client registration
 ├── mcp
 │   ├── __init__.py    # the endpoint
+│   ├── endpoint.py    # the /mcp route
+│   ├── auth.py        # API key headers
+│   ├── oauth.py       # OAuth client registration
 │   ├── server.py      # the MCP protocol: JSON-RPC, tools, prompts
 │   ├── tool.py        # the MCPTool base class and @register
 │   ├── registry.py    # which tools a site serves, from this app and other apps' hooks
 │   ├── instructions.py # what clients are told about the tools
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions, call log
-│   ├── tools.py       # record and report tools
+│   ├── query.py       # validation of untrusted fields, filters and ordering
 │   ├── reports.py     # report runs
-│   ├── write_tools.py # comments, assignments, tags, notifications
-│   └── ...            # other tools and helpers
+│   ├── ...            # other helpers
+│   └── tools          # the tools, one module per topic
+│       ├── user.py          # the current user and their defaults
+│       ├── documents.py     # DocTypes and records
+│       ├── context.py       # linked records, history, search, trees
+│       ├── analytics.py     # aggregation
+│       ├── reports.py       # saved reports
+│       ├── rtcamp.py        # leave balances
+│       └── collaboration.py # comments, assignments, tags, notifications
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings DocType
 └── tests

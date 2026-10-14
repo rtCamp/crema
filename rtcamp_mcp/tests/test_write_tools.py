@@ -101,7 +101,7 @@ class TestWriteTools(IntegrationTestCase):
         server = get_server()
         # READER reaches a server that has the tools, and is still refused before Frappe's code runs.
         frappe.set_user(READER)
-        with patch("rtcamp_mcp.mcp.write_tools.add_desk_comment") as add_desk_comment:
+        with patch("rtcamp_mcp.mcp.tools.collaboration.add_desk_comment") as add_desk_comment:
             result = call_tool("add_comment", server=server, doctype="ToDo", name=self.own_todo, comment="Hi")
         self.assert_refused(result, "You are not allowed to create or change records through the AI assistant.")
         add_desk_comment.assert_not_called()

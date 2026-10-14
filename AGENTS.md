@@ -169,7 +169,8 @@ Plain `pytest` does not work: the tests need a Frappe site.
 ## Rules for tools
 
 **Every tool is an `MCPTool` class marked with `@register`** (`mcp/tool.py`), in a module listed in
-`OWN_TOOL_MODULES` (`mcp/registry.py`). Never add a tool to a server any other way: the registry
+`OWN_TOOL_MODULES` (`mcp/registry.py`). The modules are in `mcp/tools/`, one per topic: put a tool
+with the others on its topic whatever its kind, and add a module only for a new topic. Never add a tool to a server any other way: the registry
 wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access on every call,
 validates the arguments against the schema, runs the call in a read-only or a write transaction
 with the statement time limit, converts the result to plain JSON, and writes the call log.
@@ -244,9 +245,9 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/registry.py` | Which tools a site serves (own modules, other apps' hooks), the per-site cache |
 | `rtcamp_mcp/mcp/instructions.py` | The server instructions |
 | `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions, call log |
+| `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
-| `rtcamp_mcp/mcp/tools.py`, `context_tools.py`, `analytics_tools.py`, `reports.py` | Read tools |
-| `rtcamp_mcp/mcp/write_tools.py` | Comments, assignments, tags, notifications |
-| `rtcamp_mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
+| `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
+| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `rtcamp`, and `collaboration` (comments, assignments, tags, notifications) |
 | `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings DocType |
 | `rtcamp_mcp/tests/` | Tests |

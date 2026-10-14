@@ -1,9 +1,8 @@
-"""Analytics tools: ad-hoc aggregation and the user's defaults."""
+"""Analytics tools: ad-hoc aggregation."""
 
 import frappe
 from frappe import _
 
-from rtcamp_mcp.mcp.defaults import get_user_defaults as build_user_defaults
 from rtcamp_mcp.mcp.query import (
     FIELDNAME,
     check_readable_field,
@@ -19,20 +18,6 @@ NUMERIC_FIELDTYPES = frozenset({"Int", "Float", "Currency", "Percent", "Duration
 DATE_FIELDTYPES = frozenset({"Date", "Datetime"})
 INTERVALS = {"year": ("YEAR",), "quarter": ("YEAR", "QUARTER"), "month": ("YEAR", "MONTH")}
 MAX_GROUP_BY = 3
-
-
-@register
-class GetUserDefaults(MCPTool):
-    """Return the current user's defaults: today, company, currency, fiscal year, employee.
-
-    Use these to fill report filters such as company or dates the way the ERP would.
-    """
-
-    name = "get_user_defaults"
-    title = "Get my defaults"
-
-    def execute(self) -> dict:
-        return build_user_defaults()
 
 
 @register

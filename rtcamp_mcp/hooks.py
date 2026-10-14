@@ -180,8 +180,8 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # ------------------------------
 #
 override_whitelisted_methods = {
-    # Also accept Claude Code's http://localhost sign-in callback; see rtcamp_mcp/oauth.py.
-    "frappe.integrations.oauth2.register_client": "rtcamp_mcp.oauth.register_client",
+    # Also accept Claude Code's http://localhost sign-in callback; see rtcamp_mcp/mcp/oauth.py.
+    "frappe.integrations.oauth2.register_client": "rtcamp_mcp.mcp.oauth.register_client",
 }
 #
 # each overriding function accepts a `data` argument;
@@ -202,7 +202,7 @@ override_whitelisted_methods = {
 
 # Request Events
 # ----------------
-before_request = ["rtcamp_mcp.endpoint.route_mcp_requests"]
+before_request = ["rtcamp_mcp.mcp.endpoint.route_mcp_requests"]
 # after_request = ["rtcamp_mcp.utils.after_request"]
 
 # Job Events
@@ -237,7 +237,7 @@ before_request = ["rtcamp_mcp.endpoint.route_mcp_requests"]
 # Authentication and authorization
 # --------------------------------
 
-auth_hooks = ["rtcamp_mcp.auth.authenticate_mcp_request"]
+auth_hooks = ["rtcamp_mcp.mcp.auth.authenticate_mcp_request"]
 
 # Automatically update python controller files with type annotations for this app.
 export_python_type_annotations = True

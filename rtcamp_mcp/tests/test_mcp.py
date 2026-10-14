@@ -283,8 +283,8 @@ class TestMCP(IntegrationTestCase):
     def test_every_endpoint_of_the_app_is_gated_by_role(self):
         # The two endpoints that can't require a role, because they answer before anyone signs in.
         open_endpoints = {
-            # OAuth clients register before sign-in; it is rate-limited (rtcamp_mcp/oauth.py).
-            "rtcamp_mcp.oauth.register_client",
+            # OAuth clients register before sign-in; it is rate-limited (rtcamp_mcp/mcp/oauth.py).
+            "rtcamp_mcp.mcp.oauth.register_client",
             # Lets guests through only to answer 401, which starts OAuth sign-in; check_mcp_access
             # then requires the MCP User role for everything else.
             "rtcamp_mcp.mcp.handle_mcp",
@@ -334,7 +334,7 @@ class TestMCP(IntegrationTestCase):
         todo = frappe.get_doc("ToDo", self.reader_todo)
         fields = {**todo.as_dict(), "form_url": "https://example.com/not-the-erp"}
         with (
-            patch("rtcamp_mcp.mcp.tools.get_readable_doc", return_value=todo),
+            patch("rtcamp_mcp.mcp.tools.documents.get_readable_doc", return_value=todo),
             patch.object(todo, "as_dict", return_value=fields),
         ):
             result = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)

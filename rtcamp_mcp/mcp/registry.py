@@ -38,11 +38,13 @@ from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK
 
 SERVER_NAME = "rtcamp-mcp"
 OWN_TOOL_MODULES = (
-    "rtcamp_mcp.mcp.analytics_tools",
-    "rtcamp_mcp.mcp.context_tools",
-    "rtcamp_mcp.mcp.rtcamp_tools",
-    "rtcamp_mcp.mcp.tools",
-    "rtcamp_mcp.mcp.write_tools",
+    "rtcamp_mcp.mcp.tools.user",
+    "rtcamp_mcp.mcp.tools.documents",
+    "rtcamp_mcp.mcp.tools.context",
+    "rtcamp_mcp.mcp.tools.analytics",
+    "rtcamp_mcp.mcp.tools.reports",
+    "rtcamp_mcp.mcp.tools.rtcamp",
+    "rtcamp_mcp.mcp.tools.collaboration",
 )
 # The kind of a plain function listed in rtcamp_mcp_write_tools: it may change or delete anything.
 WRITE_FUNCTION_KIND = "destructive"

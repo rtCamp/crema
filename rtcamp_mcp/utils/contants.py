@@ -23,7 +23,7 @@ MCP_USER_ROLE = "MCP User"
 # the tools that change data.
 MCP_WRITE_ROLE = "MCP Write User"
 
-# The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/endpoint.py hands to MCP_METHOD. The
+# The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.
 MCP_ROUTE = "/mcp"
 MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
@@ -54,7 +54,7 @@ MAX_REPORT_ROWS = 1000
 # OAuth client registrations allowed per IP address per hour. Registration needs no login, so this
 # bounds how many OAuth Client records anyone can create. A client registers once when it is first
 # connected, but people in one office may share an IP address, hence more than a handful. Frappe 16
-# counts each registration URL separately (see rtcamp_mcp/oauth.py).
+# counts each registration URL separately (see rtcamp_mcp/mcp/oauth.py).
 MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,

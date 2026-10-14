@@ -1,10 +1,11 @@
 """
-rtcamp_mcp's own tools that change data: comments, assignments, tags and notifications.
+Collaboration tools, which change data: comments, assignments, tags and notifications.
 
 Like every tool that isn't a read tool, they are served only to users with the MCP User and MCP
 Write User roles, each call checks those roles again before the tool runs, and each runs in a
-transaction of its own (see access.py). Each then calls the function the desk calls for the same action, so Frappe applies the
-same permission checks as on the desk, and the tools never skip them.
+transaction of its own (see rtcamp_mcp/mcp/access.py). Each then calls the function the desk
+calls for the same action, so Frappe applies the same permission checks as on the desk, and the
+tools never skip them.
 """
 
 import frappe
