@@ -1,0 +1,241 @@
+Development guidelines for rtcamp_mcp, for people and for coding agents (Claude Code, Codex,
+Cursor). The first part is rtCamp's Core Development Standards; the second covers what is specific
+to this app. [README.md](README.md) covers what the app does and how to set it up.
+
+# Core Development Standards
+
+## General
+
+- Set up every local environment through `fm` (Frappe Manager), unless instructed otherwise.
+- Follow the frappe-skeleton structure at all times.
+  - New apps are generated from the skeleton, existing apps converge toward it. A predictable layout lets anyone open any app and immediately know where hooks, APIs, tests, and config live.
+- Every newly initialized app must include a `.pre-commit-config.yaml` file.
+  - When creating a new app from the skeleton template, this file will already be included. Any app-specific pre-commit configurations should be added to the respective app.
+- Every commit follows [Conventional Commits](https://www.conventionalcommits.org/) and passes the pre-commit step.
+- Never disable Semgrep silently. Always state the reason:
+
+  ```python
+  # nosemgrep: reason — status is a fixed enum validated above, not user input
+  ```
+
+- Type-hint every method or API.
+- Route every user-facing string through the translation function.
+- Keep secrets out of the codebase.
+  - Credentials, keys, and tokens should be stored either in the site configuration or in an app-specific settings page.
+  - If the credentials need to be configurable at any time by a defined user or role, they should be stored in the app's settings page. Otherwise, they should be stored in `site_config.json`.
+- Every external dependency defined in `pyproject.toml` must be pinned to a specific version and should not be loosely specified.
+
+  ```toml
+  dependencies = ["requests==2.32.4"]  # ✅
+  dependencies = ["requests"]          # ❌
+  ```
+
+- Design methods to be concise and focused on a single responsibility, utilizing intent-based naming.
+
+## API
+
+- Bind every whitelisted method to explicit HTTP methods.
+  - `@frappe.whitelist(methods=["POST"])` for writes, `["GET"]` for reads. The default whitelist accepts any verb — being explicit stops a create endpoint from firing on a GET and documents intent at a glance.
+- Wrap every read/fetch API with `@frappe.read_only()`.
+
+  ```python
+  @frappe.whitelist(methods=["GET"])
+  @frappe.read_only()
+  def get_tickets(status: str | None = None) -> list[dict]:
+      ...
+  ```
+
+- Name APIs for what they do, with a verb prefix.
+  - `create_`, `get_`, `update_`, `delete_`, `assign_`. No loose names like `handle` or `data`. The name is the contract: `get_ticket_summary` is self-documenting.
+- Every API has a docstring stating what it does, its parameters, and its return value.
+- Return only what the caller needs.
+  - Select explicit fields; never return whole rows or internal columns by default. Over-fetching leaks internal fields, bloats payloads, and creates accidental coupling.
+
+  ```python
+  # ✅
+  fields=["name", "subject", "status"]
+  # ❌
+  fields=["*"]
+  ```
+
+- Check permissions before any data is fetched.
+  - Prefer permission-aware calls such as `frappe.get_list` and `frappe.has_permission` over permission-bypassing methods for any user-triggered operation.
+  - When using the Query Builder to fetch data from multiple sources:
+    - Clearly define which table is the primary source of truth.
+    - Permission checks must be performed against the primary source of truth.
+    - Return only the fields required by the end-user use case.
+    - Do not expose additional fields from joined tables or related sources unless they are explicitly required and authorized.
+- Validate and sanitize every input.
+  - Never trust client data. Check required fields, types, and allowed values up front, and fail with a clear message rather than deep in the logic.
+- Guest-accessible endpoints are a security surface. Any guest access must be intentional and called out in review.
+
+## Database Queries
+
+- Never write raw SQL. Use the query builder (`frappe.qb`).
+
+  ```python
+  # ❌
+  frappe.db.sql(f"select name from `tabHD Ticket` where status = '{status}'")
+
+  # ✅
+  Ticket = frappe.qb.DocType("HD Ticket")
+  (
+      frappe.qb.from_(Ticket)
+      .select(Ticket.name)
+      .where(Ticket.status == status)
+      .run(as_dict=True)
+  )
+  ```
+
+- Never run queries inside loops. Fetch as one set-based query, then process in memory. A query-per-row loop (the classic N+1) is the single most common cause of slow endpoints.
+
+  ```python
+  # ❌ one query per row
+  for name in names:
+      frappe.db.get_value("HD Ticket", name, "status")
+
+  # ✅ one query total
+  frappe.get_all("HD Ticket", filters={"name": ["in", names]}, fields=["name", "status"])
+  ```
+
+- Limit report queries by default and expose filters in the report's JS.
+  - A report should never fetch the whole table on load. Ship a sensible default limit and let users narrow via filters, so the first render is fast and the DB isn't scanned needlessly.
+- Index frequently-accessed columns (single or composite), guided by Frappe's Recorder.
+  - Profile with Recorder first rather than guessing. Composite indexes must match the query's column order to be used.
+- Don't use `self.db_update()` for direct updates. Use `db_set()` for a single field, or a proper `save()` when controller logic should run.
+  - `db_update()` rewrites the whole row and obscures intent; `db_set` is explicit, updates `modified`, and reads clearly.
+- In cron / scheduled jobs, use `frappe.get_all` with filters and skip permission checks.
+- Batch your writes.
+  - For bulk insert/update, prefer set-based operations over a save-per-row loop, and be deliberate about where you `frappe.db.commit()`.
+
+## DocTypes
+
+- Put validation in controller hooks, not in API or util functions.
+- Use random hash-based document names and provide a correct title field for the DocType. Avoid using expression-based naming series.
+- Export all customizations via fixtures only.
+
+## Permissions & Security
+
+- DocType permissions should not include Guest user permissions unless explicitly required.
+  - If Guest access is required:
+    - Grant only Create permission. Read, Write, and Delete permissions must not be granted.
+    - Enable **If Owner** so that Guest users can access only records they own.
+    - Do not grant any other permissions to Guest users unless there is an explicit and documented requirement.
+- Rate-limit sensitive endpoints.
+- Any use of `ignore_permissions` to bypass permission checks must be explicitly justified and accompanied by a clear code comment explaining why the permission check is intentionally being bypassed.
+- Every CRUD operation and API must be tested against the following three scenarios:
+  1. **Owner without the required role:** Verify that being the document owner alone does not grant access when the appropriate role/permission is not provided.
+  2. **Unauthenticated user:** Verify that unauthenticated users cannot access or modify protected data.
+  3. **User permissions:** Verify that when user-level permissions are configured, the user cannot access data beyond the scope defined by those permissions.
+
+# rtCamp MCP
+
+rtcamp_mcp exposes the rtCamp ERP to AI clients over MCP, as the signed-in user, with that user's
+permissions. It implements the MCP server itself (`rtcamp_mcp/mcp/server.py`); it does not use
+frappe-mcp or any MCP SDK, and must not start to.
+
+## Testing
+
+```bash
+bench --site <site> run-tests --app rtcamp_mcp
+bench --site <site> run-tests --module rtcamp_mcp.tests.test_mcp
+bench --site <site> run-tests --module rtcamp_mcp.tests.test_mcp --test test_tool_calls_are_logged
+```
+
+Plain `pytest` does not work: the tests need a Frappe site.
+
+- **A run prints two summaries**, one for unit tests and one for integration tests. Read both
+  before calling the suite green.
+- **Tool calls commit.** A read-only tool commits whatever is pending before it opens its READ
+  ONLY transaction, and a write tool commits its own transaction. So integration tests cannot rely
+  on Frappe's per-test rollback: create fixtures in `setUpClass`, commit them, and delete them in a
+  class cleanup, matching them by a unique prefix (see `TestMCP` in `tests/test_mcp.py`).
+- **Call tools the way a client does**: through the server, with the `rpc` and `call_tool` helpers
+  in `tests/test_mcp.py`, not by calling the Python function. Calling it directly skips the access
+  checks, argument validation, transaction and call log you are meant to be testing.
+- The protocol layer (JSON-RPC, versions, error codes, schemas) is tested in `tests/test_server.py`
+  on a server of its own. Other apps' tools are simulated by `tests/sample_app_tools.py`.
+- **Keep the `test_<doctype>.py` files in DocType folders**, even when they are empty stubs.
+
+## Linting and pull requests
+
+- Ruff targets Python 3.13 although the app runs on 3.14 (see the comment in `pyproject.toml`).
+  `rtcamp_mcp/public/client/` is the launcher that runs on users' machines and must stay
+  Python 3.9 compatible.
+- Commit subjects are capitalised and imperative, e.g. `feat: Prefill changes to existing records`.
+  PR titles are checked the same way by CI.
+- Open pull requests against `develop`.
+
+## Rules for tools
+
+**Register every tool through `read_only_tool` or `write_tool`** (`mcp/access.py`), never with
+`mcp.add_tool` directly. They are what re-check access on every call, validate the arguments
+against the schema, run the call in a read-only or a write transaction with the statement time
+limit, convert the result to plain JSON, and write the call log.
+
+- **This app's own tools only read.** Tools that change data are listed in the
+  `rtcamp_mcp_write_tools` hook (this app's own `mcp/write_tools.py` included) and are served only
+  to users who may write. Never loosen `read_only_tool` to let a tool write.
+- **The docstring is what the AI reads.** The text before `Args:` is the tool description, each
+  `Args:` entry describes that argument, and the type hints give the JSON Schema (`mcp/schema.py`).
+  Unknown arguments are rejected, so an argument like `ignore_permissions` can never be passed in.
+- **Roles:** `MCP User` to connect at all, plus `MCP Write User` for write tools and prefilled
+  forms. Administrator needs neither. Whitelisted endpoints are gated with `whitelist_for_roles`;
+  `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
+- **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
+  `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
+  already limited to what the user may read, as `list_doctypes` and `list_reports` do. Validate
+  fields, filters and ordering from tool arguments with the helpers in `mcp/query.py`.
+- **Refusals say only "not allowed".** When the user may not see or do something, the message says
+  so and nothing more: no workaround, and no roles or people who could do it. The server
+  instructions tell the AI the same.
+- **Generic, not per DocType.** Prefill and the discovery tools work for any DocType from its
+  metadata and permissions at runtime. Fix a gap found with one DocType in the generic code; don't
+  add DocType-specific branches.
+- **Server instructions** are the `INSTRUCTIONS` string in `mcp/__init__.py`. Tests assert their
+  key phrases, so update the tests when you change the wording.
+- When you add or remove a tool, update the tool table in the README.
+
+## Deliberate exceptions to the standards
+
+Leave these as they are; each is called out here so it isn't "fixed" by mistake.
+
+- **`handle_mcp`** breaks the verb-prefix naming rule. It is the MCP endpoint
+  (`/api/method/rtcamp_mcp.mcp.handle_mcp`, behind `/mcp`) that clients are configured with, so
+  renaming it would break them.
+- **Guest access:** `handle_mcp` lets guests through only to answer HTTP 401, which is what starts
+  OAuth sign-in in MCP clients; `check_mcp_access` then requires the MCP User role. OAuth client
+  registration (`oauth.register_client`) is open because clients register before anyone signs in;
+  it is rate-limited. Any other open endpoint must be added to
+  `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
+- **Raw SQL:** `mcp/access.py` reads `@@session.max_statement_time`, a MariaDB session variable
+  the query builder can't express. It reads no data.
+- **Commits in tool calls:** `read_only_transaction` and `write_transaction` commit on purpose, to
+  isolate each tool call in its own transaction (see their docstrings).
+
+## Settings and switches
+
+- Limits live in the **MCP Settings** Single DocType and are read with `get_setting()`
+  (`mcp/settings.py`), with defaults in `rtcamp_mcp/utils/contants.py`. The module name is
+  misspelled; don't rename it as a side change.
+- A new setting needs the field, a default in `SETTINGS_DEFAULTS`, and a patch for existing sites:
+  a Single DocType field does not take its declared default on sites that already have the row.
+- **Never switch behaviour on `developer_mode`.** Staging and production don't run in it. When
+  something must be switchable per site, add a named site config key (read with
+  `frappe.conf.get(...)`), or a field in MCP Settings, and document it.
+
+## Where things live
+
+| Path | What |
+| --- | --- |
+| `rtcamp_mcp/mcp/server.py` | The MCP protocol: JSON-RPC over HTTP POST, tools, prompts |
+| `rtcamp_mcp/mcp/schema.py` | Tool descriptions and input schemas from docstrings and type hints |
+| `rtcamp_mcp/mcp/__init__.py` | The server instance, its instructions, other apps' tools, the endpoint |
+| `rtcamp_mcp/mcp/access.py` | Roles, `read_only_tool` and `write_tool`, transactions, call log |
+| `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
+| `rtcamp_mcp/mcp/tools.py`, `context_tools.py`, `analytics_tools.py`, `reports.py` | Read tools |
+| `rtcamp_mcp/mcp/write_tools.py` | Comments, assignments, tags, notifications |
+| `rtcamp_mcp/mcp/prefill.py`, `prefill_tools.py` | Prefilled forms the user reviews and saves |
+| `rtcamp_mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings DocType and the prefill page |
+| `rtcamp_mcp/tests/` | Tests |
