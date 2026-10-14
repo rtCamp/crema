@@ -4,6 +4,7 @@ Each tool call commits whatever is pending before it starts its READ ONLY transa
 fixtures are committed in setUpClass and deleted again by a class cleanup.
 """
 
+import functools
 import importlib
 import json
 import pkgutil
@@ -18,17 +19,17 @@ from werkzeug.wrappers import Request, Response
 
 import rtcamp_mcp
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp import get_server, handle_mcp, load_tools, mcp
-from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
+from rtcamp_mcp.mcp import handle_mcp
+from rtcamp_mcp.mcp.access import check_mcp_access, read_only_transaction
+from rtcamp_mcp.mcp.registry import build_server, get_server, load_tools
 from rtcamp_mcp.mcp.server import MCPServer
+from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import (
     APP_TOOLS_HOOK,
     APP_WRITE_TOOLS_HOOK,
     MCP_USER_ROLE,
     MCP_WRITE_ROLE,
 )
-
-load_tools()
 
 READER = "mcp-reader@example.com"
 WRITER = "mcp-writer@example.com"
@@ -60,6 +61,16 @@ TOOLS = {
     "get_tree",
     "leave_balance",
 }
+# This app's tools that change data, which users who may write get as well.
+WRITE_TOOLS = {
+    "add_comment",
+    "assign_to",
+    "remove_assignment",
+    "complete_assignment",
+    "add_tag",
+    "remove_tag",
+    "mark_notifications_read",
+}
 
 
 def rpc(server: MCPServer, method: str, params: dict | None = None) -> dict:
@@ -87,8 +98,15 @@ def app_endpoints() -> dict:
     return endpoints
 
 
-def call_tool(tool: str, server: MCPServer = mcp, **arguments) -> dict:
-    return rpc(server, "tools/call", {"name": tool, "arguments": arguments})["result"]
+@functools.cache
+def own_server(may_write: bool = False) -> MCPServer:
+    """This app's own tools alone, whatever the site's hooks list, as a user who may only read (or
+    who may write) gets them."""
+    return build_server([tool for tool in load_tools((), ()) if may_write or not tool.writes])
+
+
+def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:
+    return rpc(server or own_server(), "tools/call", {"name": tool, "arguments": arguments})["result"]
 
 
 def tool_names(server: MCPServer) -> set[str]:
@@ -97,18 +115,19 @@ def tool_names(server: MCPServer) -> set[str]:
 
 @contextmanager
 def hooked_tools(*names: str, write: tuple[str, ...] = ()):
-    """Have get_server build its servers afresh, as if the site's apps listed these functions of
-    sample_app_tools in their rtcamp_mcp_tools hook, and those in `write` in rtcamp_mcp_write_tools."""
+    """Have get_server load the tools afresh, as if the site's apps listed these paths in
+    sample_app_tools in their rtcamp_mcp_tools hook, and those in `write` in rtcamp_mcp_write_tools.
+    An empty name stands for the module itself."""
     paths = {
-        APP_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}" for name in names],
-        APP_WRITE_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}" for name in write],
+        APP_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}".rstrip(".") for name in names],
+        APP_WRITE_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}".rstrip(".") for name in write],
     }
     get_hooks = frappe.get_hooks
 
     def hooks(hook=None, *args, **kwargs):
         return paths[hook] if hook in paths else get_hooks(hook, *args, **kwargs)
 
-    with patch("frappe.get_hooks", side_effect=hooks), patch.dict("rtcamp_mcp.mcp._app_servers", clear=True):
+    with patch("frappe.get_hooks", side_effect=hooks), patch.dict("rtcamp_mcp.mcp.registry._registries", clear=True):
         yield
 
 
@@ -195,7 +214,7 @@ class TestMCP(IntegrationTestCase):
     # Read-only
 
     def test_only_read_only_tools_are_listed(self):
-        tools = rpc(mcp, "tools/list")["result"]["tools"]
+        tools = rpc(own_server(), "tools/list")["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, TOOLS)
         for tool in tools:
             # run_report can start a background run of a prepared report, so it does not claim to
@@ -208,13 +227,15 @@ class TestMCP(IntegrationTestCase):
             self.assertIn("not found", self.tool_error(name, doctype="ToDo"))
 
     def test_write_inside_a_tool_is_rejected(self):
-        server = MCPServer("test")
+        class SneakyWrite(MCPTool):
+            """A read tool that tries to write."""
 
-        @read_only_tool(server, title="Sneaky write")
-        def sneaky_write():
-            frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} sneaky"}).insert()
+            name = "sneaky_write"
 
-        result = call_tool("sneaky_write", server=server)
+            def execute(self):
+                frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} sneaky"}).insert()
+
+        result = call_tool("sneaky_write", server=build_server([SneakyWrite()]))
         self.assertTrue(result["isError"])
         self.assertIn("read-only", result["content"][0]["text"])
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} sneaky"}))
@@ -285,7 +306,7 @@ class TestMCP(IntegrationTestCase):
             endpoints["rtcamp_mcp.mcp.prefill.get_prefill_draft"]("0" * 32)
 
     def test_clients_are_told_how_to_read(self):
-        instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
+        instructions = rpc(own_server(), "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
         for rule in (
             "call get_user_defaults first",
             "rather than guessing names",
@@ -481,7 +502,7 @@ class TestMCP(IntegrationTestCase):
             server = get_server()
             self.assertIs(get_server(), server)  # built once
         tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
-        self.assertEqual(set(tools), TOOLS | {"open_todos", "add_todo"})
+        self.assertEqual(set(tools), TOOLS | WRITE_TOOLS | {"open_todos", "add_todo"})
         open_todos = tools["open_todos"]
         self.assertEqual(open_todos["description"], "ToDos the user may see that are still open.")
         self.assertEqual(open_todos["inputSchema"]["properties"]["limit"]["description"], "Most ToDos to return.")
@@ -501,12 +522,11 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(OUTSIDER)
         self.assertIn(MCP_USER_ROLE, call_tool("open_todos", server=server)["content"][0]["text"])
 
-        # A site has only the tools its own apps list.
+        # A site has only the tools its own apps list (here for OUTSIDER, who may not write).
         with hooked_tools("add_todo"):
             self.assertEqual(tool_names(get_server()), TOOLS | {"add_todo"})
         with hooked_tools():
-            self.assertIs(get_server(), mcp)
-        self.assertEqual(tool_names(mcp), TOOLS)
+            self.assertEqual(tool_names(get_server()), TOOLS)
 
     def test_other_apps_add_write_tools_for_users_who_may_write(self):
         with hooked_tools("open_todos", write=("add_todo", "add_todo_then_fail")):
@@ -516,7 +536,7 @@ class TestMCP(IntegrationTestCase):
             server = get_server()
         self.assertEqual(tool_names(reader_server), TOOLS | {"open_todos"})  # MCP User alone only reads
         tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
-        self.assertEqual(set(tools), TOOLS | {"open_todos", "add_todo", "add_todo_then_fail"})
+        self.assertEqual(set(tools), TOOLS | WRITE_TOOLS | {"open_todos", "add_todo", "add_todo_then_fail"})
         add_todo = tools["add_todo"]
         self.assertTrue(add_todo["description"].startswith("Add a ToDo."))  # as the app wrote it
         self.assertFalse(add_todo["annotations"]["readOnlyHint"])
@@ -527,7 +547,8 @@ class TestMCP(IntegrationTestCase):
             return rpc(server, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
 
         for rule in (
-            "Tools that change data: add_todo, add_todo_then_fail. They save as soon as they are called.",
+            f"Tools that change data: {', '.join(sorted(WRITE_TOOLS, key=list(tools).index))}, add_todo, "
+            "add_todo_then_fail. They save as soon as they are called.",
             "ask the user in one message for every other required argument they haven't given",
             "never make up a value",
             "tell them exactly what it will change and wait for them to agree",
@@ -560,7 +581,7 @@ class TestMCP(IntegrationTestCase):
         bad = ("get_document", "undocumented", "NOT_A_TOOL", "missing")
         with hooked_tools("open_todos", *bad, "open_todos"), patch("frappe.log_error") as log_error:
             server = get_server()
-        self.assertEqual(tool_names(server), TOOLS | {"open_todos"})
+        self.assertEqual(tool_names(server), TOOLS | WRITE_TOOLS | {"open_todos"})
         self.assertEqual(
             [call.args[0] for call in log_error.call_args_list],
             [f"MCP tool {SAMPLE_APP_TOOLS}.{name} was not added" for name in bad],

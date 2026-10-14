@@ -1,0 +1,128 @@
+"""
+MCP tools as classes: subclass MCPTool, mark the class with @register, and list its module in the
+rtcamp_mcp_tools hook (see registry.py).
+
+    @register
+    class OpenTodos(MCPTool):
+        '''ToDos the user may see that are still open.'''
+
+        name = "my_app_open_todos"
+
+        def execute(self, limit: int = 5) -> dict:
+            '''
+            Args:
+                limit: Most ToDos to return.
+            '''
+            return {"todos": frappe.get_list("ToDo", filters={"status": "Open"}, pluck="name", limit=limit)}
+
+The class docstring is the description the AI reads. execute()'s type hints and the Args section of
+its docstring give the input schema (see schema.py); a tool that needs more than type hints can
+express, such as enums or nested objects, sets input_schema instead. `kind` says what the tool
+does to data, which decides its annotations and how it runs (see access.py):
+
+- read: only reads. Runs in a read-only transaction.
+- write: creates or changes records.
+- irreversible: does something that can't be taken back, such as submitting a record.
+- destructive: deletes or removes something.
+
+Every kind but read is offered only to users who may write, and runs in a transaction of its own.
+A tool never commits: access.py does, once the call succeeds.
+"""
+
+import inspect
+import re
+from copy import deepcopy
+from typing import Any, ClassVar
+
+import frappe
+
+from rtcamp_mcp.mcp.schema import describe_function, parse_docstring
+
+READ = "read"
+# Each kind's MCP annotations, which clients use to decide how careful to be with a tool.
+KINDS: dict[str, dict[str, bool]] = {
+    READ: {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    "write": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+    "irreversible": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+    "destructive": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+}
+TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+
+# Classes marked with @register, by the module that defines them.
+_registered: dict[str, dict[str, type["MCPTool"]]] = {}
+
+
+class MCPTool:
+    """Base class of every MCP tool. The subclass's own docstring describes the tool to the AI."""
+
+    # The tool's name, lower_snake_case. Tools from other apps start with the app's name.
+    name: ClassVar[str] = ""
+    # Shown by clients that display tools to people. Defaults to the name in words.
+    title: ClassVar[str] = ""
+    kind: ClassVar[str] = READ
+    # The JSON Schema of the arguments, when execute()'s type hints can't express it.
+    input_schema: ClassVar[dict[str, Any] | None] = None
+    # Annotations that differ from the kind's, e.g. {"readOnlyHint": False} for a read tool that
+    # starts background work.
+    annotations: ClassVar[dict[str, bool] | None] = None
+
+    def execute(self, **arguments: Any) -> Any:
+        """Do what the tool does, as the session user, and return a JSON-able result."""
+        raise NotImplementedError
+
+    @property
+    def writes(self) -> bool:
+        return self.kind != READ
+
+    def describe(self) -> tuple[str, dict[str, Any]]:
+        """The tool's description and input schema."""
+        description = parse_docstring(self.__class__.__doc__ or "")[0]
+        if self.input_schema is not None:
+            return description, deepcopy(self.input_schema)
+        return description, describe_function(self.execute)[1]
+
+    def get_annotations(self) -> dict[str, Any]:
+        return {"title": self.title or frappe.unscrub(self.name), **KINDS[self.kind], **(self.annotations or {})}
+
+
+def register(cls: type[MCPTool]) -> type[MCPTool]:
+    """Mark an MCPTool subclass as a tool of the module that defines it.
+
+    The registry takes the marked classes of each module listed in the rtcamp_mcp_tools hook, so
+    helper classes in the same module are never served. Registering a class again, as a module
+    reload does, replaces it.
+    """
+    if not (inspect.isclass(cls) and issubclass(cls, MCPTool)):
+        raise TypeError(f"@register is for MCPTool subclasses, not {cls!r}.")
+    _registered.setdefault(cls.__module__, {})[cls.__qualname__] = cls
+    return cls
+
+
+def registered_in(module: str) -> list[type[MCPTool]]:
+    """The classes marked with @register in `module`, in the order they are defined."""
+    return list(_registered.get(module, {}).values())
+
+
+def check_tool(tool: MCPTool) -> None:
+    """Raise TypeError if `tool` can't be served: the registry then leaves it out."""
+    if not TOOL_NAME.match(tool.name or ""):
+        raise TypeError(f"{tool.__class__.__qualname__}: name must be lower_snake_case, not {tool.name!r}.")
+    if tool.kind not in KINDS:
+        raise TypeError(f"{tool.name}: kind must be one of {', '.join(KINDS)}, not {tool.kind!r}.")
+    if type(tool).execute is MCPTool.execute:
+        raise TypeError(f"{tool.name}: a tool must implement execute().")
+    if not tool.describe()[0]:
+        raise TypeError(f"{tool.name}: a tool needs a docstring, which tells the AI what it does.")
+
+
+def function_tool(fn: Any, kind: str) -> MCPTool:
+    """An MCPTool that runs the plain function `fn`, for apps that list functions in their hooks.
+
+    The function's name is the tool's name, and its docstring and type hints describe the tool,
+    as for execute().
+    """
+    if not inspect.isfunction(fn):
+        raise TypeError(f"{fn!r} is not a function, an MCPTool subclass or a module of them.")
+    attributes = {"__doc__": fn.__doc__, "__module__": fn.__module__, "name": fn.__name__, "kind": kind}
+    cls = type(f"FunctionTool[{fn.__name__}]", (MCPTool,), {**attributes, "execute": staticmethod(fn)})
+    return cls()

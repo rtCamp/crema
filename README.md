@@ -129,7 +129,7 @@ Every tool returns only what the user may see.
 | `prefill_form`, `prefill_status` | A link to a prefilled form, and whether the user saved it |
 | `leave_balance` | Leave allocated, taken and remaining per leave type |
 
-**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and never say a prefilled record was saved.
+**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/instructions.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and never say a prefilled record was saved.
 
 ### Changing data
 
@@ -164,48 +164,62 @@ Only users with the MCP Write User role get these tools. Each call checks that r
 
 ### Tools from other apps
 
-An app lists functions in its `hooks.py`: tools that only read in `rtcamp_mcp_tools`, and tools that change data in `rtcamp_mcp_write_tools`.
+An app writes each tool as an `MCPTool` class, marks it with `@register`, and lists the module in its `hooks.py`.
 
 ```python
 # my_app/hooks.py
-rtcamp_mcp_tools = ["my_app.mcp.open_tasks"]
-rtcamp_mcp_write_tools = ["my_app.mcp.complete_task"]
+rtcamp_mcp_tools = ["my_app.mcp"]
 ```
 
 ```python
 # my_app/mcp.py
 import frappe
 
-
-def open_tasks(project: str, limit: int = 20) -> dict:
-    """Open tasks of a project, newest first.
-
-    Args:
-        project: The project's ID.
-        limit: Most tasks to return.
-    """
-    tasks = frappe.get_list("Task", filters={"project": project, "status": "Open"}, limit=limit)
-    return {"tasks": tasks}
+from rtcamp_mcp.mcp.tool import MCPTool, register
 
 
-def complete_task(task: str) -> dict:
-    """Mark a task as completed.
+@register
+class OpenTasks(MCPTool):
+    """Open tasks of a project, newest first."""
 
-    Args:
-        task: The task's ID.
-    """
-    doc = frappe.get_doc("Task", task)
-    doc.status = "Completed"
-    doc.save()  # checks the user's write permission
-    return {"task": doc.name, "status": doc.status}
+    name = "my_app_open_tasks"
+
+    def execute(self, project: str, limit: int = 20) -> dict:
+        """
+        Args:
+            project: The project's ID.
+            limit: Most tasks to return.
+        """
+        tasks = frappe.get_list("Task", filters={"project": project, "status": "Open"}, limit=limit)
+        return {"tasks": tasks}
+
+
+@register
+class CompleteTask(MCPTool):
+    """Mark a task as completed."""
+
+    name = "my_app_complete_task"
+    kind = "write"
+
+    def execute(self, task: str) -> dict:
+        """
+        Args:
+            task: The task's ID.
+        """
+        doc = frappe.get_doc("Task", task)
+        doc.status = "Completed"
+        doc.save()  # checks the user's write permission
+        return {"task": doc.name, "status": doc.status}
 ```
 
-- **Each function becomes a tool with its name.** The docstring is what the AI reads, and the type hints define the arguments.
+- **The class docstring is what the AI reads.** `execute()`'s type hints and its `Args:` give the arguments. Set `input_schema` (a JSON Schema) for what type hints can't express, such as a list of allowed values.
+- **`kind`** says what the tool does to data: `read` (the default), `write`, `irreversible` (can't be undone, such as submitting) or `destructive` (deletes or removes). It sets the annotations clients see.
 - **Read tools** need MCP User and run in a read-only transaction.
-- **Write tools** also need MCP Write User. Each call is committed if it succeeds and rolled back if it fails. To ask the user for more, return `{"ask_user_for": [...]}` without saving.
+- **Every other kind** also needs MCP Write User, and only those users are offered it. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits. To ask the user for more, return `{"ask_user_for": [...]}` without saving.
 - **Apply the user's permissions** with `frappe.get_list`, `doc.check_permission` and `doc.save()`. Don't use `frappe.get_all` or `ignore_permissions`.
-- A tool can't replace an existing one. A path that can't be used is skipped and logged in the Error Log.
-- Run `migrate` after adding or changing a tool.
+- Start tool names with the app's name. A tool can't replace an existing one: one that can't be used is skipped and logged in the Error Log.
+- A hook entry can also name one class (`"my_app.mcp.OpenTasks"`), or a plain function, for an app that doesn't import rtcamp_mcp. A function in `rtcamp_mcp_tools` is a read tool, and one in `rtcamp_mcp_write_tools` changes data (annotated as destructive). Its docstring and type hints describe it, as for `execute()`.
+- Run `migrate` after adding or changing a tool: it has every worker load the tools again.
 
 ## Security
 
@@ -245,8 +259,11 @@ rtcamp_mcp
 ├── auth.py            # API key headers
 ├── oauth.py           # OAuth client registration
 ├── mcp
-│   ├── __init__.py    # the server, its instructions, and other apps' tools
+│   ├── __init__.py    # the endpoint
 │   ├── server.py      # the MCP protocol: JSON-RPC, tools, prompts
+│   ├── tool.py        # the MCPTool base class and @register
+│   ├── registry.py    # which tools a site serves, from this app and other apps' hooks
+│   ├── instructions.py # what clients are told about the tools
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions, call log
 │   ├── tools.py       # record and report tools

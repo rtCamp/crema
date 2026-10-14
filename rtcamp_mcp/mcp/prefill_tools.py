@@ -7,13 +7,12 @@ The tool checks the values and keeps them as a draft in the cache. It writes not
 database: the user opens the link, reviews the form and saves it. See rtcamp_mcp/mcp/prefill.py.
 """
 
-from rtcamp_mcp.mcp import mcp
-from rtcamp_mcp.mcp.access import read_only_tool
 from rtcamp_mcp.mcp.prefill import prefill_link_status, prepare_draft
+from rtcamp_mcp.mcp.tool import MCPTool, register
 
 
-@read_only_tool(mcp, title="Prefill a form")
-def prefill_form(doctype: str, values: dict, fill_rest_on_form: bool = False, name: str = "") -> dict:
+@register
+class PrefillForm(MCPTool):
     """Prepare a new record, or changes to an existing one, as a link that opens its form already filled in, for the user to review and save.
 
     Use this when the user asks to create, add, apply for, raise or set up something (a leave
@@ -44,26 +43,38 @@ def prefill_form(doctype: str, values: dict, fill_rest_on_form: bool = False, na
 
     Give the user the link and ask them to tell you when they have saved it. Then call
     prefill_status with the link to see which record it became.
-
-    Args:
-        doctype: DocType of the record, e.g. "Leave Application".
-        values: Field values by fieldname, as listed by describe_doctype. Link fields take the linked record's ID or its exact title, such as an employee's full name. Dates are YYYY-MM-DD, times HH:MM:SS, checkboxes 0 or 1. A child table takes a list of rows, each an object of the child table's fieldnames.
-        fill_rest_on_form: Set to true only when the user has said they will fill in the remaining required fields on the form themselves; the link is then made with them empty. Only for a new record.
-        name: The ID of an existing record to change. Leave it out for a new record. A Single DocType (a settings page) is always changed, so it needs no name.
     """
-    return prepare_draft(doctype, values, fill_rest_on_form, name or None)
+
+    name = "prefill_form"
+    title = "Prefill a form"
+
+    def execute(self, doctype: str, values: dict, fill_rest_on_form: bool = False, name: str = "") -> dict:
+        """
+        Args:
+            doctype: DocType of the record, e.g. "Leave Application".
+            values: Field values by fieldname, as listed by describe_doctype. Link fields take the linked record's ID or its exact title, such as an employee's full name. Dates are YYYY-MM-DD, times HH:MM:SS, checkboxes 0 or 1. A child table takes a list of rows, each an object of the child table's fieldnames.
+            fill_rest_on_form: Set to true only when the user has said they will fill in the remaining required fields on the form themselves; the link is then made with them empty. Only for a new record.
+            name: The ID of an existing record to change. Leave it out for a new record. A Single DocType (a settings page) is always changed, so it needs no name.
+        """
+        return prepare_draft(doctype, values, fill_rest_on_form, name or None)
 
 
-@read_only_tool(mcp, title="Check a prefilled form")
-def prefill_status(link: str) -> dict:
+@register
+class PrefillStatus(MCPTool):
     """Whether the user has saved the form a prefill_form link opened, and as which record.
 
     Call it when the user says they saved the form, or comes back to the request, rather than
     assuming either way. If it was saved, give the record's name and form_url. A submittable record
     in state Draft still has to be submitted: the user does that on its form. If the request takes
     another record next, go straight on to it, with this record's name where it links to this one.
-
-    Args:
-        link: The link prefill_form returned (or just the token at its end).
     """
-    return prefill_link_status(link)
+
+    name = "prefill_status"
+    title = "Check a prefilled form"
+
+    def execute(self, link: str) -> dict:
+        """
+        Args:
+            link: The link prefill_form returned (or just the token at its end).
+        """
+        return prefill_link_status(link)

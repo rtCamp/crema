@@ -249,14 +249,5 @@ export_python_type_annotations = True
 # MCP tools
 # ---------
 
-# This app's tools that change data, served like the ones other apps list here: only to users with
-# the MCP Write User role, each call checked again, then by Frappe's own permission checks.
-rtcamp_mcp_write_tools = [
-    "rtcamp_mcp.mcp.write_tools.add_comment",
-    "rtcamp_mcp.mcp.write_tools.assign_to",
-    "rtcamp_mcp.mcp.write_tools.remove_assignment",
-    "rtcamp_mcp.mcp.write_tools.complete_assignment",
-    "rtcamp_mcp.mcp.write_tools.add_tag",
-    "rtcamp_mcp.mcp.write_tools.remove_tag",
-    "rtcamp_mcp.mcp.write_tools.mark_notifications_read",
-]
+# This app's own tools are MCPTool classes in the modules OWN_TOOL_MODULES lists (mcp/registry.py).
+# Other apps list theirs in rtcamp_mcp_tools and rtcamp_mcp_write_tools.

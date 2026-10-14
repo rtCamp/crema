@@ -11,7 +11,6 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp import mcp
 from rtcamp_mcp.mcp.access import can_write
 from rtcamp_mcp.mcp.prefill import (
     ValueProblem,
@@ -27,8 +26,8 @@ from rtcamp_mcp.mcp.prefill import (
     resolve_link,
     saved_key,
 )
-from rtcamp_mcp.mcp.tools import describe_doctype, get_document
-from rtcamp_mcp.tests.test_mcp import call_tool, rpc
+from rtcamp_mcp.mcp.tools import DescribeDoctype, GetDocument
+from rtcamp_mcp.tests.test_mcp import call_tool, own_server, rpc
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE, PREFILL_DRAFT_HOURS, PREFILL_PAGE
 
 PREFILLER = "mcp-prefiller@example.com"
@@ -197,12 +196,12 @@ class TestPrefill(IntegrationTestCase):
         self.assertEqual([field["fieldname"] for field in table["row_fields"]], ["email_id"])
 
     def test_describe_doctype_lists_what_to_ask_for_when_the_user_may_prefill(self):
-        described = describe_doctype("ToDo")
+        described = DescribeDoctype().execute("ToDo")
         self.assertTrue(described["can_create"])
         self.assertEqual([field["fieldname"] for field in described["ask_user_for"]], ["description"])
 
         frappe.set_user(READER)  # MCP User alone: may read, not prefill
-        described = describe_doctype("ToDo")
+        described = DescribeDoctype().execute("ToDo")
         self.assertFalse(described["can_create"])
         self.assertNotIn("ask_user_for", described)
 
@@ -631,14 +630,14 @@ class TestPrefill(IntegrationTestCase):
         self.assertEqual((status["saved"], status["name"], status["state"]), (True, self.to_save, "Saved"))
 
     def test_get_document_says_whether_the_record_can_change(self):
-        self.assertTrue(get_document("ToDo", self.to_change)["can_change"])
+        self.assertTrue(GetDocument().execute("ToDo", self.to_change)["can_change"])
         with patch("rtcamp_mcp.mcp.tools.can_write", return_value=False):
-            self.assertFalse(get_document("ToDo", self.to_change)["can_change"])
+            self.assertFalse(GetDocument().execute("ToDo", self.to_change)["can_change"])
 
     # Through the MCP server
 
     def test_the_tool_works_through_the_mcp_server(self):
-        tool = next(t for t in rpc(mcp, "tools/list")["result"]["tools"] if t["name"] == "prefill_form")
+        tool = next(t for t in rpc(own_server(), "tools/list")["result"]["tools"] if t["name"] == "prefill_form")
         self.assertTrue(tool["annotations"]["readOnlyHint"])
 
         # Administrator may create anything, whatever the site has done to the DocType's permissions.
@@ -657,7 +656,7 @@ class TestPrefill(IntegrationTestCase):
         self.assertIn("not allowed to create or change records", refused["structuredContent"]["message"])
 
     def test_the_status_tool_works_through_the_mcp_server(self):
-        tool = next(t for t in rpc(mcp, "tools/list")["result"]["tools"] if t["name"] == "prefill_status")
+        tool = next(t for t in rpc(own_server(), "tools/list")["result"]["tools"] if t["name"] == "prefill_status")
         self.assertTrue(tool["annotations"]["readOnlyHint"])
         result = self.prefill("ToDo", {"description": f"{TODO_PREFIX} status via MCP"})
         status = call_tool("prefill_status", link=result["url"])
@@ -674,7 +673,7 @@ class TestPrefill(IntegrationTestCase):
         self.assertEqual((changes["name"], changes["values"]), (self.to_change, {"date": None, "priority": "Low"}))
 
     def test_clients_are_told_how_to_use_prefill_form(self):
-        instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
+        instructions = rpc(own_server(), "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
         self.assertIn("prefill_form", instructions)
         self.assertIn("Never say the record was created or saved", instructions)
         self.assertIn("tell them only that they are not allowed", instructions)

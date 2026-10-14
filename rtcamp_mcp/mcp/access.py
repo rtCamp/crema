@@ -1,15 +1,12 @@
 """
 Who may use the MCP server, and how its tools are run.
 
-Every tool is registered through `read_only_tool` or `write_tool`, which re-check access on each
-call. A read-only tool runs inside `read_only_transaction`, so the database rejects any write the
-tool attempts. A write tool, which only users who may write get (see `can_write`), runs in a
-transaction of its own, rolled back if the tool fails. Both stop any single query that runs longer
-than the max_statement_seconds setting. Each call is logged to the call_log file (user, tool,
-arguments, outcome, duration), never to the database.
-
-Write tools are listed in apps' rtcamp_mcp_write_tools hook, this app's own (mcp/write_tools.py)
-included, and served only to users who may write (see get_server in mcp/__init__.py).
+Every tool is served through `as_server_tool`, which re-checks access on each call. A read tool
+runs inside `read_only_transaction`, so the database rejects any write the tool attempts. A tool
+of any other kind, which only users who may write get (see `can_write`), runs in a transaction of
+its own, rolled back if the tool fails. Both stop any single query that runs longer than the
+max_statement_seconds setting. Each call is logged to the call_log file (user, tool, arguments,
+outcome, duration), never to the database.
 """
 
 import functools
@@ -25,9 +22,9 @@ from frappe.utils import strip_html
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
-from rtcamp_mcp.mcp.schema import describe_function
-from rtcamp_mcp.mcp.server import MCPServer, Tool
+from rtcamp_mcp.mcp.server import Tool
 from rtcamp_mcp.mcp.settings import get_setting
+from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
 
 
@@ -173,101 +170,53 @@ def statement_time_limit() -> Iterator[None]:
         _limit_statement_time(previous_timeout)
 
 
-def read_only_tool(mcp: MCPServer, *, title: str, read_only_hint: bool = True) -> Callable:
-    """Register the decorated function on `mcp` as a read-only tool.
+def as_server_tool(tool: MCPTool) -> Tool:
+    """`tool` as the server offers it, with every call guarded.
 
-    Each call is re-authorised, validated against the tool's input schema, and run inside
-    `read_only_transaction` (on the read replica when one is configured). The result is
-    converted to plain JSON types, so dates and decimals reach the client as strings and numbers.
-
-    `read_only_hint=False` tells clients that the tool can start background work (run_report
-    queues runs of background reports). Its own database access is read-only all the same.
+    Each call is re-authorised (for a tool that changes data, `can_write` as well), validated
+    against the input schema, which allows no other arguments, and logged. A read tool runs inside
+    `read_only_transaction`, on the read replica when one is configured; any other kind runs in
+    `write_transaction`, so a call that fails leaves nothing behind. The result is converted to
+    plain JSON types, so dates and decimals reach the client as strings and numbers.
     """
-    annotations = {
-        "title": title,
-        "readOnlyHint": read_only_hint,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    }
+    description, input_schema = tool.describe()
+    input_schema["additionalProperties"] = False
 
-    def run(fn: Callable, arguments: dict):
+    def run(arguments: dict):
+        if tool.writes:
+            with write_transaction():
+                return tool.execute(**arguments)
+
         def read():
             with read_only_transaction():
-                return fn(**arguments)
+                return tool.execute(**arguments)
 
         return frappe.read_only()(read)()
 
-    return _tool(mcp, annotations, run)
-
-
-def write_tool(mcp: MCPServer, *, title: str) -> Callable:
-    """Register the decorated function on `mcp` as a tool that changes data.
-
-    Only users who may write (`can_write`) may call it: anyone else is told only that they are not
-    allowed. It is annotated as changing data, so clients ask the user before calling it, and the
-    server instructions name it as a tool the AI must confirm with the user first (see
-    build_server in mcp/__init__.py). Each call runs in `write_transaction`, so a call that fails
-    leaves nothing behind. Otherwise it is handled like a read-only tool: access, arguments, time
-    limit and call log.
-    """
-    annotations = {
-        "title": title,
-        "readOnlyHint": False,
-        "destructiveHint": True,
-        "idempotentHint": False,
-        "openWorldHint": False,
-    }
-
-    def run(fn: Callable, arguments: dict):
-        with write_transaction():
-            return fn(**arguments)
-
-    return _tool(mcp, annotations, run, writes=True)
-
-
-def _tool(mcp: MCPServer, annotations: dict, run: Callable, *, writes: bool = False) -> Callable:
-    """Register the decorated function on `mcp` as a tool whose calls `run` runs.
-
-    The tool is named after the function and described by its docstring, and its type hints give
-    its arguments (see schema.py). Each call is re-authorised (for a write tool, `can_write` as
-    well), validated against the tool's input schema, and logged. The result is converted to plain
-    JSON types, so dates and decimals reach the client as strings and numbers.
-    """
-
-    def decorator(fn: Callable) -> Callable:
-        name = fn.__name__
-        description, input_schema = describe_function(fn)
-        input_schema["additionalProperties"] = False
-
-        @functools.wraps(fn)
-        def guarded(**arguments):
-            started, outcome, size = time.monotonic(), "ok", 0
+    def guarded(**arguments):
+        started, outcome, size = time.monotonic(), "ok", 0
+        try:
+            check_mcp_access()
+            if tool.writes and not can_write():
+                frappe.throw(not_allowed_to_write(), frappe.PermissionError)
             try:
-                check_mcp_access()
-                if writes and not can_write():
-                    frappe.throw(not_allowed_to_write(), frappe.PermissionError)
-                try:
-                    validate(instance=arguments, schema=input_schema)
-                except SchemaValidationError as e:
-                    frappe.throw(_("Invalid arguments: {0}").format(e.message))
+                validate(instance=arguments, schema=input_schema)
+            except SchemaValidationError as e:
+                frappe.throw(_("Invalid arguments: {0}").format(e.message))
 
-                response = frappe.as_json(run(fn, arguments), indent=None)
-                size = len(response)
-                return json.loads(response)
-            except Exception as e:
-                error = _with_message(e)
-                outcome = f"{type(error).__name__}: {error}"
-                if error is e:
-                    raise
-                raise error from e
-            finally:
-                _log_call(name, arguments, outcome, started, size, writes)
+            response = frappe.as_json(run(arguments), indent=None)
+            size = len(response)
+            return json.loads(response)
+        except Exception as e:
+            error = _with_message(e)
+            outcome = f"{type(error).__name__}: {error}"
+            if error is e:
+                raise
+            raise error from e
+        finally:
+            _log_call(tool.name, arguments, outcome, started, size, tool.writes)
 
-        mcp.add_tool(Tool(name, description, input_schema, guarded, annotations))
-        return fn
-
-    return decorator
+    return Tool(tool.name, description, input_schema, guarded, tool.get_annotations())
 
 
 def _with_message(error: Exception) -> Exception:

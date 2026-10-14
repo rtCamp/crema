@@ -3,8 +3,6 @@
 import frappe
 from frappe import _
 
-from rtcamp_mcp.mcp import mcp
-from rtcamp_mcp.mcp.access import read_only_tool
 from rtcamp_mcp.mcp.defaults import get_user_defaults as build_user_defaults
 from rtcamp_mcp.mcp.query import (
     FIELDNAME,
@@ -14,6 +12,7 @@ from rtcamp_mcp.mcp.query import (
     parse_filters,
     parse_page,
 )
+from rtcamp_mcp.mcp.tool import MCPTool, register
 
 METRIC_FUNCTIONS = {"sum": "SUM", "avg": "AVG", "min": "MIN", "max": "MAX"}
 NUMERIC_FIELDTYPES = frozenset({"Int", "Float", "Currency", "Percent", "Duration", "Rating"})
@@ -22,79 +21,91 @@ INTERVALS = {"year": ("YEAR",), "quarter": ("YEAR", "QUARTER"), "month": ("YEAR"
 MAX_GROUP_BY = 3
 
 
-@read_only_tool(mcp, title="Get my defaults")
-def get_user_defaults() -> dict:
+@register
+class GetUserDefaults(MCPTool):
     """Return the current user's defaults: today, company, currency, fiscal year, employee.
 
     Use these to fill report filters such as company or dates the way the ERP would.
     """
-    return build_user_defaults()
+
+    name = "get_user_defaults"
+    title = "Get my defaults"
+
+    def execute(self) -> dict:
+        return build_user_defaults()
 
 
-@read_only_tool(mcp, title="Aggregate documents")
-def aggregate_documents(
-    doctype: str,
-    metrics: list[str] | None = None,
-    group_by: list[str] | None = None,
-    filters: list | dict | None = None,
-    date_field: str | None = None,
-    interval: str | None = None,
-    order_by: str | None = None,
-    limit: int = 50,
-) -> dict:
+@register
+class AggregateDocuments(MCPTool):
     """Count, sum, average, min or max records of a DocType, grouped by fields and/or time.
 
     Use this for totals and trends that no saved report covers, e.g. hours by project per month
     or open tasks by status. Only records and fields the user can read are included.
-
-    Args:
-        doctype: DocType name, e.g. "Task" or "Timesheet".
-        metrics: What to compute per group: "count", or "sum:<field>", "avg:<field>",
-            "min:<field>", "max:<field>". Defaults to ["count"]. Results use the names count,
-            sum_<field>, avg_<field>, and so on.
-        group_by: Fieldnames to group by, e.g. ["status"] or ["project", "status"] (at most 3).
-        filters: Same format as list_documents, e.g. {"status": ["!=", "Cancelled"]}.
-        date_field: A Date or Datetime field to group by time, e.g. "posting_date" or "creation".
-        interval: Time bucket for date_field: "year", "quarter" or "month".
-        order_by: A group field or result name with asc/desc, e.g. "count desc" or
-            "sum_total_hours desc". Defaults to time order, else the first metric, largest first.
-        limit: Maximum number of groups to return (capped at the site's max_page_length, 500 by default).
     """
-    meta = get_listable_meta(doctype)
-    limit, _offset = parse_page(limit, 0)
-    readable = get_readable_fieldnames(meta)
 
-    group_by = list(dict.fromkeys(group_by or []))
-    if len(group_by) > MAX_GROUP_BY:
-        frappe.throw(_("Group by at most {0} fields").format(MAX_GROUP_BY))
-    for fieldname in group_by:
-        check_readable_field(meta, fieldname, readable)
+    name = "aggregate_documents"
+    title = "Aggregate documents"
 
-    metric_fields, metric_names = _parse_metrics(meta, metrics or ["count"], readable)
-    time_fields, time_names = _parse_interval(meta, date_field, interval, readable)
+    def execute(
+        self,
+        doctype: str,
+        metrics: list[str] | None = None,
+        group_by: list[str] | None = None,
+        filters: list | dict | None = None,
+        date_field: str | None = None,
+        interval: str | None = None,
+        order_by: str | None = None,
+        limit: int = 50,
+    ) -> dict:
+        """
+        Args:
+            doctype: DocType name, e.g. "Task" or "Timesheet".
+            metrics: What to compute per group: "count", or "sum:<field>", "avg:<field>",
+                "min:<field>", "max:<field>". Defaults to ["count"]. Results use the names count,
+                sum_<field>, avg_<field>, and so on.
+            group_by: Fieldnames to group by, e.g. ["status"] or ["project", "status"] (at most 3).
+            filters: Same format as list_documents, e.g. {"status": ["!=", "Cancelled"]}.
+            date_field: A Date or Datetime field to group by time, e.g. "posting_date" or "creation".
+            interval: Time bucket for date_field: "year", "quarter" or "month".
+            order_by: A group field or result name with asc/desc, e.g. "count desc" or
+                "sum_total_hours desc". Defaults to time order, else the first metric, largest first.
+            limit: Maximum number of groups to return (capped at the site's max_page_length, 500 by default).
+        """
+        meta = get_listable_meta(doctype)
+        limit, _offset = parse_page(limit, 0)
+        readable = get_readable_fieldnames(meta)
 
-    group_names = [*group_by, *time_names]
-    order = _parse_aggregate_order(order_by, group_names, metric_names, time_names)
+        group_by = list(dict.fromkeys(group_by or []))
+        if len(group_by) > MAX_GROUP_BY:
+            frappe.throw(_("Group by at most {0} fields").format(MAX_GROUP_BY))
+        for fieldname in group_by:
+            check_readable_field(meta, fieldname, readable)
 
-    rows = frappe.get_list(
-        doctype,
-        fields=[*group_by, *time_fields, *metric_fields],
-        filters=parse_filters(meta, filters),
-        group_by=", ".join(group_names) or None,
-        order_by=order,
-        limit=limit + 1,
-    )
-    for row in rows:
-        if time_names:
-            row["period"] = _period_label(row, interval)
-    return {
-        "doctype": doctype,
-        "group_by": group_by,
-        "interval": interval,
-        "metrics": metric_names,
-        "groups": rows[:limit],
-        "has_more": len(rows) > limit,
-    }
+        metric_fields, metric_names = _parse_metrics(meta, metrics or ["count"], readable)
+        time_fields, time_names = _parse_interval(meta, date_field, interval, readable)
+
+        group_names = [*group_by, *time_names]
+        order = _parse_aggregate_order(order_by, group_names, metric_names, time_names)
+
+        rows = frappe.get_list(
+            doctype,
+            fields=[*group_by, *time_fields, *metric_fields],
+            filters=parse_filters(meta, filters),
+            group_by=", ".join(group_names) or None,
+            order_by=order,
+            limit=limit + 1,
+        )
+        for row in rows:
+            if time_names:
+                row["period"] = _period_label(row, interval)
+        return {
+            "doctype": doctype,
+            "group_by": group_by,
+            "interval": interval,
+            "metrics": metric_names,
+            "groups": rows[:limit],
+            "has_more": len(rows) > limit,
+        }
 
 
 def _parse_metrics(meta, metrics: list[str], readable: list[str]) -> tuple[list, list[str]]:

@@ -30,9 +30,9 @@ MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
 API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
 
-# The hooks in which other apps list functions to serve as MCP tools, by dotted path, e.g.
-# rtcamp_mcp_tools = ["my_app.mcp.open_tasks"] in their hooks.py: tools that only read, and tools
-# that change data. See get_server in mcp/__init__.py.
+# The hooks in which other apps list their MCP tools, by dotted path: modules of MCPTool classes,
+# single classes, or plain functions, e.g. rtcamp_mcp_tools = ["my_app.mcp.tools"] in their
+# hooks.py. Plain functions in the second one change data. See mcp/registry.py.
 APP_TOOLS_HOOK = "rtcamp_mcp_tools"
 APP_WRITE_TOOLS_HOOK = "rtcamp_mcp_write_tools"
 

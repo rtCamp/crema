@@ -168,17 +168,26 @@ Plain `pytest` does not work: the tests need a Frappe site.
 
 ## Rules for tools
 
-**Register every tool through `read_only_tool` or `write_tool`** (`mcp/access.py`), never with
-`mcp.add_tool` directly. They are what re-check access on every call, validate the arguments
-against the schema, run the call in a read-only or a write transaction with the statement time
-limit, convert the result to plain JSON, and write the call log.
+**Every tool is an `MCPTool` class marked with `@register`** (`mcp/tool.py`), in a module listed in
+`OWN_TOOL_MODULES` (`mcp/registry.py`). Never add a tool to a server any other way: the registry
+wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access on every call,
+validates the arguments against the schema, runs the call in a read-only or a write transaction
+with the statement time limit, converts the result to plain JSON, and writes the call log.
 
-- **This app's own tools only read.** Tools that change data are listed in the
-  `rtcamp_mcp_write_tools` hook (this app's own `mcp/write_tools.py` included) and are served only
-  to users who may write. Never loosen `read_only_tool` to let a tool write.
-- **The docstring is what the AI reads.** The text before `Args:` is the tool description, each
-  `Args:` entry describes that argument, and the type hints give the JSON Schema (`mcp/schema.py`).
-  Unknown arguments are rejected, so an argument like `ignore_permissions` can never be passed in.
+- **`kind` decides how a tool runs.** A `read` tool runs in a read-only transaction, where any
+  write fails. Every other kind (`write`, `irreversible`, `destructive`) is offered only to users
+  who may write and runs in a transaction of its own. A tool never commits.
+- **The class docstring is what the AI reads.** `execute()`'s type hints give the JSON Schema and
+  its `Args:` section describes each argument (`mcp/schema.py`); set `input_schema` only for what
+  type hints can't express. Unknown arguments are rejected, so an argument like
+  `ignore_permissions` can never be passed in.
+- **Other apps' tools** come from their `rtcamp_mcp_tools` and `rtcamp_mcp_write_tools` hooks:
+  modules, single classes, or plain functions (which apps such as next_pms use, so they need not
+  import this app). Keep all three working. This app's own tools load first, so no app can replace
+  one.
+- **The registry is cached per site in each worker**, and reloaded when the site's hooks change or
+  when `bump_registry_version()` changes the version in Redis. Call it whenever something that
+  decides the served tools is saved; `after_migrate` already does.
 - **Roles:** `MCP User` to connect at all, plus `MCP Write User` for write tools and prefilled
   forms. Administrator needs neither. Whitelisted endpoints are gated with `whitelist_for_roles`;
   `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
@@ -192,7 +201,7 @@ limit, convert the result to plain JSON, and write the call log.
 - **Generic, not per DocType.** Prefill and the discovery tools work for any DocType from its
   metadata and permissions at runtime. Fix a gap found with one DocType in the generic code; don't
   add DocType-specific branches.
-- **Server instructions** are the `INSTRUCTIONS` string in `mcp/__init__.py`. Tests assert their
+- **Server instructions** are the `INSTRUCTIONS` string in `mcp/instructions.py`. Tests assert their
   key phrases, so update the tests when you change the wording.
 - When you add or remove a tool, update the tool table in the README.
 
@@ -230,8 +239,11 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | --- | --- |
 | `rtcamp_mcp/mcp/server.py` | The MCP protocol: JSON-RPC over HTTP POST, tools, prompts |
 | `rtcamp_mcp/mcp/schema.py` | Tool descriptions and input schemas from docstrings and type hints |
-| `rtcamp_mcp/mcp/__init__.py` | The server instance, its instructions, other apps' tools, the endpoint |
-| `rtcamp_mcp/mcp/access.py` | Roles, `read_only_tool` and `write_tool`, transactions, call log |
+| `rtcamp_mcp/mcp/__init__.py` | The MCP endpoint |
+| `rtcamp_mcp/mcp/tool.py` | The `MCPTool` base class, `@register`, kinds and their annotations |
+| `rtcamp_mcp/mcp/registry.py` | Which tools a site serves (own modules, other apps' hooks), the per-site cache |
+| `rtcamp_mcp/mcp/instructions.py` | The server instructions |
+| `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions, call log |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/tools.py`, `context_tools.py`, `analytics_tools.py`, `reports.py` | Read tools |
 | `rtcamp_mcp/mcp/write_tools.py` | Comments, assignments, tags, notifications |

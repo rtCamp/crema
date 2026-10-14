@@ -1,10 +1,15 @@
-"""Stands in for another app's MCP tools, which that app would list in its hooks.py:
-rtcamp_mcp_tools = ["rtcamp_mcp.tests.sample_app_tools.open_todos", ...] for tools that only read,
-and rtcamp_mcp_write_tools for tools that change data. See test_mcp.py.
+"""Stands in for another app's MCP tools, which that app would list in its hooks.py: plain functions,
+e.g. rtcamp_mcp_tools = ["rtcamp_mcp.tests.sample_app_tools.open_todos", ...] for tools that only
+read and rtcamp_mcp_write_tools for tools that change data, and MCPTool classes, listed by module or
+by class. See test_mcp.py and test_registry.py.
 """
+
+from typing import ClassVar
 
 import frappe
 from frappe import _
+
+from rtcamp_mcp.mcp.tool import MCPTool, register
 
 NOT_A_TOOL = "only functions can be tools"
 
@@ -41,3 +46,75 @@ def get_document(doctype: str, name: str) -> dict:
 
 def undocumented() -> dict:
     return {}
+
+
+# Tools as MCPTool classes. Listing this module in rtcamp_mcp_tools serves the classes marked with
+# @register; listing a class's own path serves that class, marked or not.
+
+
+@register
+class ClosedTodos(MCPTool):
+    """ToDos the user may see that are closed."""
+
+    name = "closed_todos"
+
+    def execute(self, limit: int = 5) -> dict:
+        """
+        Args:
+            limit: Most ToDos to return.
+        """
+        return {"todos": frappe.get_list("ToDo", filters={"status": "Closed"}, pluck="name", limit=limit)}
+
+
+@register
+class CloseTodo(MCPTool):
+    """Close a ToDo."""
+
+    name = "close_todo"
+    kind = "write"
+
+    def execute(self, todo: str) -> dict:
+        """
+        Args:
+            todo: The ToDo's ID.
+        """
+        doc = frappe.get_doc("ToDo", todo)
+        doc.status = "Closed"
+        # Skips permission checks, as add_todo does, so the tests don't depend on the site's ToDo rules.
+        doc.save(ignore_permissions=True)
+        return {"todo": todo, "status": doc.status}
+
+
+@register
+class CountTodos(MCPTool):
+    """Count the ToDos the user may see with a status."""
+
+    name = "count_todos"
+    input_schema: ClassVar[dict] = {
+        "type": "object",
+        "properties": {"status": {"type": "string", "enum": ["Open", "Closed", "Cancelled"]}},
+        "required": ["status"],
+    }
+
+    def execute(self, **arguments) -> dict:
+        return {"count": len(frappe.get_list("ToDo", filters={"status": arguments["status"]}, pluck="name"))}
+
+
+@register
+class AdminOnly(MCPTool):
+    """Has a kind the server doesn't serve, so it is left out."""
+
+    name = "admin_only"
+    kind = "admin"
+
+    def execute(self) -> dict:
+        return {}
+
+
+class NotRegistered(MCPTool):
+    """Served only when a hook lists this class itself."""
+
+    name = "not_registered"
+
+    def execute(self) -> dict:
+        return {}

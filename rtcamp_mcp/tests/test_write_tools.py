@@ -10,11 +10,9 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp import get_server, load_tools
+from rtcamp_mcp.mcp import get_server
 from rtcamp_mcp.tests.test_mcp import call_tool, make_user, rpc
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
-
-load_tools()
 
 READER = "mcp-write-tools-reader@example.com"
 WRITER = "mcp-write-tools-writer@example.com"

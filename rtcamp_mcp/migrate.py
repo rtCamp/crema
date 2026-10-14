@@ -6,7 +6,10 @@ Ref:
 """
 
 from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.registry import bump_registry_version
 
 
 def after_migrate():
     create_mcp_roles()
+    # Apps and their tools may have changed: have every worker load the tools again.
+    bump_registry_version()
