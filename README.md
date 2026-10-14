@@ -15,8 +15,6 @@ The app implements the MCP server itself (JSON-RPC over HTTP POST, protocol vers
 | --- | --- |
 | [Frappe](https://github.com/frappe/frappe) | Required |
 | [ERPNext](https://github.com/frappe/erpnext) | Required: report filters that default to the fiscal year |
-| [HRMS](https://github.com/frappe/hrms) | Required: `leave_balance` |
-| [rtcamp](https://github.com/rtCamp/erp-rtcamp) | Optional: rtCamp's leave rules in `leave_balance` |
 | [Frappe Search](https://github.com/rtCamp/frappe_search) | Optional: used by `global_search` when installed |
 
 ## Installation
@@ -125,9 +123,8 @@ Every tool returns only what the user may see.
 | `get_linked_documents`, `get_document_history` | A record's connections, and its changes, comments and emails |
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
-| `leave_balance` | Leave allocated, taken and remaining per leave type |
 
-**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/instructions.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and say so when no tool can do what the user asks.
+**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/instructions.py`). For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
 ### Changing data
 
@@ -262,7 +259,6 @@ rtcamp_mcp
 │       ├── context.py       # linked records, history, search, trees
 │       ├── analytics.py     # aggregation
 │       ├── reports.py       # saved reports
-│       ├── rtcamp.py        # leave balances
 │       └── collaboration.py # comments, assignments, tags, notifications
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings DocType

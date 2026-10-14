@@ -57,7 +57,6 @@ TOOLS = {
     "get_document_history",
     "global_search",
     "get_tree",
-    "leave_balance",
 }
 # This app's tools that change data, which users who may write get as well.
 WRITE_TOOLS = {
@@ -314,8 +313,9 @@ class TestMCP(IntegrationTestCase):
             "rather than guessing names",
             "Quote the numbers tools return",
             "give the form_url get_document returns next to the record's data, never a field of the record",
-            "tell them only that they are not allowed to see it",
+            "tell them only that they are not allowed, without suggesting workarounds",
             "They only read, apart from any listed at the end as changing data.",
+            "If no tool does what the user asks",
         ):
             self.assertIn(rule, instructions)
 
@@ -484,7 +484,7 @@ class TestMCP(IntegrationTestCase):
         self.assertIsInstance(self.tool_data("get_tree", doctype="Department")["nodes"], list)
         self.assertIn("not a tree", self.tool_error("get_tree", doctype="ToDo"))
 
-    # rtCamp shortcuts
+    # Tools from other apps
 
     def test_endpoint_loads_every_apps_hooks(self):
         # rtcamp patches hrms's leave functions when its hooks module is imported.
@@ -496,8 +496,6 @@ class TestMCP(IntegrationTestCase):
         imported = {call.args[0] for call in get_module.call_args_list}
         self.assertEqual(imported, {f"{app}.hooks" for app in frappe.get_installed_apps()})
         server.return_value.handle.assert_called_once()
-
-    # Tools from other apps
 
     def test_other_apps_add_tools_through_their_hooks(self):
         with hooked_tools("open_todos", "add_todo"):
@@ -551,10 +549,10 @@ class TestMCP(IntegrationTestCase):
         for rule in (
             f"Tools that change data: {', '.join(sorted(WRITE_TOOLS, key=list(tools).index))}, add_todo, "
             "add_todo_then_fail. They save as soon as they are called.",
-            "ask the user in one message for every other required argument they haven't given",
+            "ask the user in one message for any other required value they haven't given",
             "never make up a value",
             "tell them exactly what it will change and wait for them to agree",
-            "If it returns ask_user_for instead of saving, ask the user for those the same way",
+            "If it lists problems with values, fix them or ask the user",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
@@ -591,10 +589,6 @@ class TestMCP(IntegrationTestCase):
         # This app's own get_document is still the one that runs.
         result = call_tool("get_document", server=server, doctype="ToDo", name=self.admin_todo)
         self.assertEqual(result["structuredContent"]["data"]["name"], self.admin_todo)
-
-    def test_leave_balance_needs_a_linked_employee(self):
-        frappe.set_user(READER)
-        self.assertIn("No active employee", self.tool_error("leave_balance"))
 
     # Guard rails and logging
 

@@ -43,7 +43,6 @@ OWN_TOOL_MODULES = (
     "rtcamp_mcp.mcp.tools.context",
     "rtcamp_mcp.mcp.tools.analytics",
     "rtcamp_mcp.mcp.tools.reports",
-    "rtcamp_mcp.mcp.tools.rtcamp",
     "rtcamp_mcp.mcp.tools.collaboration",
 )
 # The kind of a plain function listed in rtcamp_mcp_write_tools: it may change or delete anything.

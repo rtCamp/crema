@@ -249,6 +249,6 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `rtcamp`, and `collaboration` (comments, assignments, tags, notifications) |
+| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, and `collaboration` (comments, assignments, tags, notifications) |
 | `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings DocType |
 | `rtcamp_mcp/tests/` | Tests |

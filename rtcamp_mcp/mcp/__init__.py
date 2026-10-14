@@ -24,7 +24,8 @@ def load_app_hooks():
     Some apps patch other apps' functions when their hooks module is imported: rtcamp replaces
     hrms's leave-day count, pro-rating and earned-leave allocation. Outside developer mode Frappe
     serves hooks from its cache, so a worker that has only answered API calls may never import
-    them, and tools like leave_balance would then run hrms without rtCamp's leave rules.
+    them, and hrms code a tool runs, such as its leave reports through run_report, would then
+    run without rtCamp's leave rules.
     Importing an already imported module does nothing, so this is cheap after the first call.
     """
     for app in frappe.get_installed_apps():
