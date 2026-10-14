@@ -17,10 +17,13 @@ A class says itself what kind of tool it is (see tool.py), whichever hook lists 
 name is already taken, or that can't be served, is left out and recorded in the Error Log, so one
 app's mistake can't break the server; this app's own tools come first, so no app can replace them.
 
+The site's enabled skills (skills.py) are loaded with the tools. Each user gets the server
+instructions, resources and prompts of the skills meant for their roles.
+
 Loading the tools imports their modules and works out their schemas, so it is done once per site
 in each worker and kept. It is done again when the site's hooks change, or when the registry
-version in Redis changes: bump_registry_version() changes it (after_migrate calls it), and each
-worker sees the change on its next request.
+version in Redis changes: bump_registry_version() changes it (after_migrate calls it, and so does
+saving a skill), and each worker sees the change on its next request.
 """
 
 import importlib
@@ -32,9 +35,10 @@ import frappe
 
 from rtcamp_mcp.mcp.access import as_server_tool, can_write
 from rtcamp_mcp.mcp.instructions import instructions_for
-from rtcamp_mcp.mcp.server import MCPServer
+from rtcamp_mcp.mcp.server import MCPServer, Prompt, Resource
+from rtcamp_mcp.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills
 from rtcamp_mcp.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
-from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK
+from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, SKILL_URI_PREFIX
 
 SERVER_NAME = "rtcamp-mcp"
 OWN_TOOL_MODULES = (
@@ -43,6 +47,7 @@ OWN_TOOL_MODULES = (
     "rtcamp_mcp.mcp.tools.context",
     "rtcamp_mcp.mcp.tools.analytics",
     "rtcamp_mcp.mcp.tools.reports",
+    "rtcamp_mcp.mcp.tools.skills",
     "rtcamp_mcp.mcp.tools.collaboration",
 )
 # The kind of a plain function listed in rtcamp_mcp_write_tools: it may change or delete anything.
@@ -52,17 +57,21 @@ REGISTRY_VERSION_KEY = "rtcamp_mcp:registry_version"
 
 @dataclass
 class Registry:
-    """A site's tools, and the server built from them for users who may write and for those who
-    may only read."""
+    """A site's tools and skills, and the servers built from them: one for each combination of
+    whether the user may write and which skills they get."""
 
     key: tuple
     tools: list[MCPTool]
-    servers: dict[bool, MCPServer] = field(default_factory=dict)
+    skills: list[Skill] = field(default_factory=list)
+    servers: dict[tuple, MCPServer] = field(default_factory=dict)
 
-    def server(self, may_write: bool) -> MCPServer:
-        if may_write not in self.servers:
-            self.servers[may_write] = build_server([tool for tool in self.tools if may_write or not tool.writes])
-        return self.servers[may_write]
+    def server(self, may_write: bool, roles: set[str]) -> MCPServer:
+        skills = [skill for skill in self.skills if skill.visible_to(roles)]
+        key = (may_write, tuple(skill.slug for skill in skills))
+        if key not in self.servers:
+            tools = [tool for tool in self.tools if may_write or not tool.writes]
+            self.servers[key] = build_server(tools, skills)
+        return self.servers[key]
 
 
 # Each site's registry, in this worker.
@@ -71,8 +80,9 @@ _registries: dict[str, Registry] = {}
 
 def get_server() -> MCPServer:
     """The MCP server for this site and the session user. Only users who may write (can_write) get
-    the tools that change data, so no one is offered a tool they may not call."""
-    return get_registry().server(can_write())
+    the tools that change data, so no one is offered a tool they may not call, and each user gets
+    only the skills meant for their roles."""
+    return get_registry().server(can_write(), set(frappe.get_roles()))
 
 
 def get_registry() -> Registry:
@@ -80,7 +90,7 @@ def get_registry() -> Registry:
     key = (frappe.cache.get_value(REGISTRY_VERSION_KEY), hook_entries())
     registry = _registries.get(frappe.local.site)
     if registry is None or registry.key != key:
-        registry = Registry(key, load_tools(*key[1]))
+        registry = Registry(key, load_tools(*key[1]), load_skills())
         _registries[frappe.local.site] = registry
     return registry
 
@@ -148,10 +158,37 @@ def import_module(path: str) -> ModuleType | None:
         raise
 
 
-def build_server(tools: list[MCPTool]) -> MCPServer:
-    """A server offering `tools`. Its instructions name the ones that change data, since clients
-    show the AI a tool's name, description and arguments, but not its annotations."""
-    server = MCPServer(SERVER_NAME, instructions_for([tool.name for tool in tools if tool.writes]))
+def build_server(tools: list[MCPTool], skills: list[Skill] = ()) -> MCPServer:
+    """A server offering `tools`, and `skills` as its instructions, resources and prompts. The
+    instructions also name the tools that change data, since clients show the AI a tool's name,
+    description and arguments, but not its annotations."""
+    instructions = instructions_for(
+        [skill.content for skill in skills if skill.type == INSTRUCTIONS],
+        [tool.name for tool in tools if tool.writes],
+        [(skill.slug, skill.description) for skill in skills if skill.type == RESOURCE],
+    )
+    server = MCPServer(SERVER_NAME, instructions)
     for tool in tools:
         server.add_tool(as_server_tool(tool))
+    for skill in skills:
+        if skill.type == RESOURCE:
+            server.add_resource(
+                Resource(
+                    uri=f"{SKILL_URI_PREFIX}{skill.slug}",
+                    name=skill.slug,
+                    title=skill.title,
+                    description=skill.description or None,
+                    text=skill.content,
+                )
+            )
+        elif skill.type == PROMPT:
+            server.add_prompt(
+                Prompt(
+                    name=skill.slug,
+                    title=skill.title,
+                    description=skill.description or None,
+                    fn=skill.prompt_messages,
+                    arguments=list(skill.arguments),
+                )
+            )
     return server

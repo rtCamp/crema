@@ -9,6 +9,8 @@ dependencies = [
     # "frappe~=15.0.0" # Installed and managed by bench.
     # Validates tool arguments against their input schemas (mcp/access.py).
     "jsonschema==4.26.0",
+    # Reads the front matter of standard skill files (mcp/skills.py).
+    "PyYAML==6.0.3",
 ]
 
 [build-system]

@@ -23,6 +23,7 @@ from rtcamp_mcp.mcp import handle_mcp
 from rtcamp_mcp.mcp.access import check_mcp_access, read_only_transaction, whitelist_for_roles
 from rtcamp_mcp.mcp.registry import build_server, get_server, load_tools
 from rtcamp_mcp.mcp.server import MCPServer
+from rtcamp_mcp.mcp.skills import load_skills
 from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import (
     APP_TOOLS_HOOK,
@@ -57,6 +58,7 @@ TOOLS = {
     "get_document_history",
     "global_search",
     "get_tree",
+    "get_skill",
 }
 # This app's tools that change data, which users who may write get as well.
 WRITE_TOOLS = {
@@ -98,8 +100,8 @@ def app_endpoints() -> dict:
 @functools.cache
 def own_server(may_write: bool = False) -> MCPServer:
     """This app's own tools alone, whatever the site's hooks list, as a user who may only read (or
-    who may write) gets them."""
-    return build_server([tool for tool in load_tools((), ()) if may_write or not tool.writes])
+    who may write) gets them, with the site's skills."""
+    return build_server([tool for tool in load_tools((), ()) if may_write or not tool.writes], load_skills())
 
 
 def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:

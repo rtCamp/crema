@@ -191,7 +191,7 @@ with the statement time limit, converts the result to plain JSON, and writes the
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.
 - **Roles:** `MCP User` to connect at all, plus `MCP Write User` for the tools that change
-  data. Administrator needs neither. Whitelisted endpoints are gated with `whitelist_for_roles`;
+  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. Whitelisted endpoints are gated with `whitelist_for_roles`;
   `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
@@ -203,9 +203,28 @@ with the statement time limit, converts the result to plain JSON, and writes the
 - **Generic, not per DocType.** Tools work for any DocType from its metadata and permissions at
   runtime. Fix a gap found with one DocType in the generic code; don't
   add DocType-specific branches.
-- **Server instructions** are the `INSTRUCTIONS` string in `mcp/instructions.py`. Tests assert their
-  key phrases, so update the tests when you change the wording.
+- **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
+  of tools that change data is written in `mcp/instructions.py`. Tests assert their key phrases, so
+  update the tests when you change the wording.
 - When you add or remove a tool, update the tool table in the README.
+
+## Rules for skills
+
+- **Skills are data, edited in Desk** (`MCP Skill`, `mcp/skills.py`). Standard ones are `.md` files
+  in the folders apps list in `rtcamp_mcp_skills`; the sync never overwrites a customised skill,
+  and never changes whether an existing one is enabled or who gets it.
+- **Standard skills stay generic:** how to use the tools, for any DocType, short, and adding what
+  the tool descriptions don't already say. Rules for particular DocTypes or business processes
+  belong in Desk, or in the app that owns them (through its own `rtcamp_mcp_skills` folder).
+  A guide's description says when to use it ("Use when..."): it is all the AI sees until it calls
+  `get_skill`.
+- **Never run skill content.** Admins write it and it reaches every user's AI: prompts fill in
+  their arguments by plain text replacement, never as a template.
+- **Serving a skill never writes to it:** no use counts or last-used dates on `MCP Skill`. A write
+  would fail in a read tool's read-only transaction, change `modified` under an admin editing the
+  form, and (through `on_update`) reload every worker on every read. Count usage from the call log.
+- **Saving a skill bumps the registry version after the commit** (`MCP Skill.on_update`). Bumping
+  before it would let another worker load the old skills under the new version.
 
 ## Deliberate exceptions to the standards
 
@@ -239,16 +258,18 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 
 | Path | What |
 | --- | --- |
-| `rtcamp_mcp/mcp/server.py` | The MCP protocol: JSON-RPC over HTTP POST, tools, prompts |
+| `rtcamp_mcp/mcp/server.py` | The MCP protocol: JSON-RPC over HTTP POST, tools, prompts, resources |
 | `rtcamp_mcp/mcp/schema.py` | Tool descriptions and input schemas from docstrings and type hints |
 | `rtcamp_mcp/mcp/__init__.py` | The MCP endpoint |
 | `rtcamp_mcp/mcp/tool.py` | The `MCPTool` base class, `@register`, kinds and their annotations |
-| `rtcamp_mcp/mcp/registry.py` | Which tools a site serves (own modules, other apps' hooks), the per-site cache |
-| `rtcamp_mcp/mcp/instructions.py` | The server instructions |
+| `rtcamp_mcp/mcp/registry.py` | Which tools and skills a site serves and to whom, the per-site cache |
+| `rtcamp_mcp/mcp/skills.py` | Skills: standard skill files, their sync to MCP Skill, loading them |
+| `rtcamp_mcp/mcp/instructions.py` | The server instructions, from the skills |
 | `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions, call log |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
 | `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, and `collaboration` (comments, assignments, tags, notifications) |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings DocType |
+| `rtcamp_mcp/mcp_skills/` | This app's standard skills |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings and MCP Skill DocTypes |
 | `rtcamp_mcp/tests/` | Tests |

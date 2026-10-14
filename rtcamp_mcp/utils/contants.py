@@ -22,6 +22,8 @@ MCP_USER_ROLE = "MCP User"
 # And this one as well for the AI to create or change data, within their own permissions: to call
 # the tools that change data.
 MCP_WRITE_ROLE = "MCP Write User"
+# Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
+MCP_MANAGER_ROLE = "MCP Manager"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.
@@ -35,6 +37,21 @@ API_SECRET_HEADER = "X-API-Secret"
 # hooks.py. Plain functions in the second one change data. See mcp/registry.py.
 APP_TOOLS_HOOK = "rtcamp_mcp_tools"
 APP_WRITE_TOOLS_HOOK = "rtcamp_mcp_write_tools"
+
+# Skills: what the AI is told, served as server instructions, resources and prompts (mcp/skills.py).
+SKILL_DOCTYPE = "MCP Skill"
+SKILL_TYPES = ("Server Instructions", "Resource", "Prompt")
+# The hook in which apps list folders of standard skills, as .md files, by path from the app's
+# folder, e.g. rtcamp_mcp_skills = ["my_app/mcp_skills"]. Migrate syncs them to MCP Skill.
+APP_SKILLS_HOOK = "rtcamp_mcp_skills"
+# A resource is served at SKILL_URI_PREFIX + its slug.
+SKILL_URI_PREFIX = "erp://rtcamp/skills/"
+# Most a skill's content may hold, and all enabled server instructions together, in bytes.
+MAX_SKILL_BYTES = 32 * 1024
+# Most a resource's or prompt's description may hold, in characters: the server instructions list
+# every guide's description, in every conversation.
+MAX_SKILL_DESCRIPTION = 300
+MAX_INSTRUCTIONS_BYTES = 8 * 1024
 
 # MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"

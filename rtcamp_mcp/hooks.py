@@ -103,7 +103,8 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # Name of the app being installed is passed as an argument
 
 # before_app_install = "rtcamp_mcp.utils.before_app_install"
-# after_app_install = "rtcamp_mcp.utils.after_app_install"
+# Another app's standard skills (rtcamp_mcp_skills) are synced when it is installed.
+after_app_install = "rtcamp_mcp.mcp.skills.after_app_change"
 
 # Integration Cleanup
 # -------------------
@@ -111,7 +112,8 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "rtcamp_mcp.utils.before_app_uninstall"
-# after_app_uninstall = "rtcamp_mcp.utils.after_app_uninstall"
+# ...and removed when it is uninstalled, apart from the ones an admin has edited.
+after_app_uninstall = "rtcamp_mcp.mcp.skills.after_app_change"
 
 # Desk Notifications
 # ------------------
@@ -252,3 +254,10 @@ export_python_type_annotations = True
 
 # This app's own tools are MCPTool classes in the modules OWN_TOOL_MODULES lists (mcp/registry.py).
 # Other apps list theirs in rtcamp_mcp_tools and rtcamp_mcp_write_tools.
+
+# MCP skills
+# ----------
+
+# Folders of standard skills, as .md files: the server instructions this app ships. Other apps can
+# list theirs too. See mcp/skills.py.
+rtcamp_mcp_skills = ["rtcamp_mcp/mcp_skills"]

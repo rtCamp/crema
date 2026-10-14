@@ -1,5 +1,6 @@
 """The MCP protocol layer (mcp/server.py and mcp/schema.py), on a server of its own: JSON-RPC
-messages and errors, version negotiation, tools, prompts, and how functions become tool schemas.
+messages and errors, version negotiation, tools, prompts, resources, and how functions become tool
+schemas.
 
 What the app's own tools do, and who may call them, is tested in test_mcp.py.
 """
@@ -18,7 +19,10 @@ from rtcamp_mcp.mcp.server import (
     METHOD_NOT_FOUND,
     PARSE_ERROR,
     PROTOCOL_VERSIONS,
+    RESOURCE_NOT_FOUND,
     MCPServer,
+    Prompt,
+    Resource,
     Tool,
 )
 
@@ -96,7 +100,7 @@ class TestServer(UnitTestCase):
 
     def test_initialize_sends_capabilities_name_and_instructions(self):
         result = rpc(self.server, "initialize", {"protocolVersion": "2025-06-18"})["result"]
-        self.assertEqual(set(result["capabilities"]), {"tools", "prompts"})
+        self.assertEqual(set(result["capabilities"]), {"tools", "prompts", "resources"})
         self.assertEqual(result["serverInfo"]["name"], "test-server")
         self.assertEqual(result["instructions"], "Use the tools.")
         self.assertNotIn("instructions", rpc(MCPServer("bare"), "initialize")["result"])
@@ -136,7 +140,7 @@ class TestServer(UnitTestCase):
         self.assertEqual(accepted.status_code, 200)
 
     def test_unknown_methods_are_not_found(self):
-        for method in ("does/not/exist", "completion/complete", "resources/read"):
+        for method in ("does/not/exist", "completion/complete", "resources/subscribe"):
             self.assertEqual(self.error(method)["code"], METHOD_NOT_FOUND, method)
 
     def test_resources_are_listed_empty(self):
@@ -186,10 +190,12 @@ class TestServer(UnitTestCase):
         self.assertEqual(self.error("tools/call", {"arguments": {}})["code"], INVALID_PARAMS)
         self.assertEqual(self.error("tools/call", {"name": "add", "arguments": [1]})["code"], INVALID_PARAMS)
 
-    def test_a_copy_keeps_the_tools_and_prompts_and_has_its_own_instructions(self):
+    def test_a_copy_keeps_the_tools_prompts_and_resources_and_has_its_own_instructions(self):
+        self.server.add_resource(Resource("erp://test/guide", "guide", "Read me."))
         copy = self.server.copy(instructions="Other instructions.")
         self.assertEqual(rpc(copy, "tools/list"), rpc(self.server, "tools/list"))
         self.assertEqual(rpc(copy, "prompts/list"), rpc(self.server, "prompts/list"))
+        self.assertEqual(rpc(copy, "resources/list"), rpc(self.server, "resources/list"))
         self.assertEqual(rpc(copy, "initialize")["result"]["instructions"], "Other instructions.")
 
         copy.add_tool(Tool("extra", "Only in the copy.", {"type": "object", "properties": {}}, dict))
@@ -222,6 +228,38 @@ class TestServer(UnitTestCase):
         }
         for case, params in cases.items():
             self.assertEqual(self.error("prompts/get", params)["code"], INVALID_PARAMS, case)
+
+    def test_an_added_prompt_is_listed_with_its_title(self):
+        self.server.add_prompt(Prompt("plan", "Plan a week.", lambda: [], title="Weekly plan"))
+        listed = rpc(self.server, "prompts/list")["result"]["prompts"][-1]
+        self.assertEqual(listed, {"name": "plan", "title": "Weekly plan", "description": "Plan a week."})
+
+    # Resources
+
+    def test_resources_are_listed_and_read(self):
+        self.server.add_resource(
+            Resource("erp://test/guide", "guide", "# Guide\n", title="The guide", description="How to work.")
+        )
+        self.assertEqual(
+            rpc(self.server, "resources/list")["result"]["resources"],
+            [
+                {
+                    "uri": "erp://test/guide",
+                    "name": "guide",
+                    "mimeType": "text/markdown",
+                    "title": "The guide",
+                    "description": "How to work.",
+                }
+            ],
+        )
+        self.assertEqual(
+            rpc(self.server, "resources/read", {"uri": "erp://test/guide"})["result"],
+            {"contents": [{"uri": "erp://test/guide", "mimeType": "text/markdown", "text": "# Guide\n"}]},
+        )
+
+    def test_reading_a_resource_needs_a_known_uri(self):
+        self.assertEqual(self.error("resources/read", {"uri": "erp://test/nope"})["code"], RESOURCE_NOT_FOUND)
+        self.assertEqual(self.error("resources/read", {})["code"], INVALID_PARAMS)
 
 
 class TestSchema(UnitTestCase):

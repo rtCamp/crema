@@ -3,14 +3,15 @@ The MCP server: JSON-RPC 2.0 over HTTP POST, MCP's Streamable HTTP transport wit
 sessions. Each POST carries one message. A request gets its JSON response, a notification gets
 HTTP 202, and a GET gets HTTP 405, since the server never opens a stream to send messages of its own.
 
-It serves tools and prompts:
+It serves tools, prompts and resources:
 
 - initialize: the protocol version, capabilities and server instructions.
 - tools/list and tools/call. A tool that raises is answered with a result marked isError, carrying
   the error's message, so the AI can read why and try again.
 - prompts/list and prompts/get.
-- ping. resources/list and resources/templates/list answer empty lists, for clients that ask
-  without checking the capabilities.
+- resources/list and resources/read, for text resources. resources/templates/list answers an
+  empty list.
+- ping.
 
 Who may call it, and how each tool runs, are up to the endpoint and the tools (see access.py).
 """
@@ -35,6 +36,7 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
+RESOURCE_NOT_FOUND = -32002
 
 
 class RPCError(Exception):
@@ -70,14 +72,37 @@ class Prompt:
     fn: Callable
     # Each {"name": ..., "description": ..., "required": bool}.
     arguments: list[dict[str, Any]] = field(default_factory=list)
+    title: str | None = None
 
     def listed(self) -> dict[str, Any]:
         prompt = {"name": self.name}
+        if self.title:
+            prompt["title"] = self.title
         if self.description:
             prompt["description"] = self.description
         if self.arguments:
             prompt["arguments"] = self.arguments
         return prompt
+
+
+@dataclass
+class Resource:
+    """A text resource the client can read."""
+
+    uri: str
+    name: str
+    text: str
+    title: str | None = None
+    description: str | None = None
+    mime_type: str = "text/markdown"
+
+    def listed(self) -> dict[str, Any]:
+        resource = {"uri": self.uri, "name": self.name, "mimeType": self.mime_type}
+        if self.title:
+            resource["title"] = self.title
+        if self.description:
+            resource["description"] = self.description
+        return resource
 
 
 class MCPServer:
@@ -92,17 +117,25 @@ class MCPServer:
         self.instructions = instructions
         self.tools: dict[str, Tool] = {}
         self.prompts: dict[str, Prompt] = {}
+        self.resources: dict[str, Resource] = {}
 
     def copy(self, instructions: str | None) -> "MCPServer":
-        """A new server with this one's tools and prompts, and these instructions. Tools added to
-        either afterwards are not added to the other."""
+        """A new server with this one's tools, prompts and resources, and these instructions.
+        Any added to either afterwards are not added to the other."""
         server = MCPServer(self.name, instructions)
         server.tools = dict(self.tools)
         server.prompts = dict(self.prompts)
+        server.resources = dict(self.resources)
         return server
 
     def add_tool(self, tool: Tool) -> None:
         self.tools[tool.name] = tool
+
+    def add_prompt(self, prompt: Prompt) -> None:
+        self.prompts[prompt.name] = prompt
+
+    def add_resource(self, resource: Resource) -> None:
+        self.resources[resource.uri] = resource
 
     def prompt(self, *, arguments: list[dict[str, Any]] | None = None) -> Callable:
         """Register the decorated function as a prompt, named after it and described by its
@@ -170,7 +203,9 @@ class MCPServer:
             case "prompts/get":
                 return self.get_prompt(params)
             case "resources/list":
-                return {"resources": []}
+                return {"resources": [resource.listed() for resource in self.resources.values()]}
+            case "resources/read":
+                return self.read_resource(params)
             case "resources/templates/list":
                 return {"resourceTemplates": []}
         raise RPCError(METHOD_NOT_FOUND, "Method not found")
@@ -179,7 +214,11 @@ class MCPServer:
         requested = params.get("protocolVersion")
         result = {
             "protocolVersion": requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
-            "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
+            "capabilities": {
+                "tools": {"listChanged": False},
+                "prompts": {"listChanged": False},
+                "resources": {"listChanged": False, "subscribe": False},
+            },
             "serverInfo": {"name": self.name, "version": __version__},
         }
         if self.instructions:
@@ -221,6 +260,15 @@ class MCPServer:
         if prompt.description:
             result = {"description": prompt.description, **result}
         return result
+
+    def read_resource(self, params: dict) -> dict:
+        uri = params.get("uri")
+        if not isinstance(uri, str):
+            raise RPCError(INVALID_PARAMS, "uri is required")
+        resource = self.resources.get(uri)
+        if not resource:
+            raise RPCError(RESOURCE_NOT_FOUND, f"Resource not found: {uri}")
+        return {"contents": [{"uri": resource.uri, "mimeType": resource.mime_type, "text": resource.text}]}
 
 
 def tool_result(output: Any) -> dict:

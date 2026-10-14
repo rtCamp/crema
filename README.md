@@ -26,6 +26,7 @@ bench --site <site> install-app rtcamp_mcp
 | --- | --- |
 | **MCP User** | Connecting and using the tools. Every request without it gets HTTP 403, even for System Managers (Administrator needs no role). |
 | **MCP Write User** | Together with MCP User: the [tools that change data](#changing-data). |
+| **MCP Manager** | Adding and editing [skills](#skills) in Desk. |
 
 Both roles are created on install and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
 
@@ -119,8 +120,9 @@ Every tool returns only what the user may see.
 | `get_linked_documents`, `get_document_history` | A record's connections, and its changes, comments and emails |
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
+| `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
 
-**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/instructions.py`). For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
+**Server instructions** tell the AI how to use the tools. They are a standard [skill](#skills), `rtcamp_mcp/mcp_skills/erp-tools.md`, which admins can edit in Desk. For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
 ### Changing data
 
@@ -194,11 +196,67 @@ class CompleteTask(MCPTool):
 - **The class docstring is what the AI reads.** `execute()`'s type hints and its `Args:` give the arguments. Set `input_schema` (a JSON Schema) for what type hints can't express, such as a list of allowed values.
 - **`kind`** says what the tool does to data: `read` (the default), `write`, `irreversible` (can't be undone, such as submitting) or `destructive` (deletes or removes). It sets the annotations clients see.
 - **Read tools** need MCP User and run in a read-only transaction.
-- **Every other kind** also needs MCP Write User, and only those users are offered it. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits. To ask the user for more, return `{"ask_user_for": [...]}` without saving.
+- **Every other kind** also needs MCP Write User, and only those users are offered it. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.
 - **Apply the user's permissions** with `frappe.get_list`, `doc.check_permission` and `doc.save()`. Don't use `frappe.get_all` or `ignore_permissions`.
 - Start tool names with the app's name. A tool can't replace an existing one: one that can't be used is skipped and logged in the Error Log.
 - A hook entry can also name one class (`"my_app.mcp.OpenTasks"`), or a plain function, for an app that doesn't import rtcamp_mcp. A function in `rtcamp_mcp_tools` is a read tool, and one in `rtcamp_mcp_write_tools` changes data (annotated as destructive). Its docstring and type hints describe it, as for `execute()`.
 - Run `migrate` after adding or changing a tool: it has every worker load the tools again.
+
+## Skills
+
+Skills are what the AI is told beyond each tool's own description. Admins add and edit them in Desk, as **MCP Skill** records (MCP Manager or System Manager). A change reaches clients on their next request.
+
+| Type | How the AI gets it |
+| --- | --- |
+| Server Instructions | In every conversation: clients add them when they connect. All enabled ones together may hold 8 KB. |
+| Resource | Listed, and read when the AI needs it, at `erp://rtcamp/skills/<slug>`. |
+| Prompt | A template the user picks in their client. Each `{{argument}}` in it is replaced with what they enter. |
+
+- **Roles** limit who gets a skill. Leave them empty for every MCP user.
+- The server instructions list every guide (Resource) the user gets, by slug and description, and the AI reads one with the `get_skill` tool when a request calls for it. Clients such as Claude.ai and ChatGPT don't let the AI open MCP resources itself, so the description should say when to use it, e.g. "Use when...".
+
+This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
+
+| Skill | Type | For |
+| --- | --- | --- |
+| `erp-tools` | Server Instructions | How to use the tools at all |
+| `describe-doctype` | Resource | Fieldnames and field types (`list_doctypes`, `describe_doctype`) |
+| `list-documents` | Resource | Filters, paging, drafts versus submitted (`list_documents`) |
+| `count-and-aggregate` | Resource | Counts, totals and trends (`count_documents`, `aggregate_documents`) |
+| `search-records` | Resource | Finding a record's ID (`search_documents`, `global_search`, `get_tree`) |
+| `read-a-record` | Resource | A record, its history and its links |
+| `run-reports` | Resource | Saved reports, including background ones |
+| `comments-assignments-tags` | Resource | The tools that change data (MCP Write User only) |
+| `explain-record` | Prompt | What a record is and where it stands |
+- Content is Markdown, up to 32 KB. Each change to what the AI reads raises the skill's version, and the form's history shows who changed what.
+
+### Standard skills
+
+Apps ship skills as `.md` files, in folders they list in their `hooks.py`. `migrate` syncs them to MCP Skill records marked standard, and so does installing or uninstalling an app.
+
+```python
+# my_app/hooks.py
+rtcamp_mcp_skills = ["my_app/mcp_skills"]  # from the app's folder
+```
+
+```markdown
+---
+title: Timesheet rules
+type: resource            # instructions, resource or prompt
+description: How to log time at rtCamp.
+roles: [Employee]         # optional
+arguments:                # a prompt's
+  - name: project
+    description: The project's name
+    required: true
+---
+Log time daily, against the project's tasks.
+```
+
+- The file name is the skill's slug: lowercase letters, digits and hyphens.
+- Standard skills stay generic: how to use the tools, for any DocType. Rules for particular DocTypes or business processes are added in Desk, or shipped by the app they belong to.
+- Admins may disable a standard skill or change its roles, and migrate keeps that. Editing anything else marks it **Customised**, and migrate stops updating it until someone clicks **Reset to Standard** on its form.
+- A standard skill can't be deleted; disable it instead. When an app stops shipping one, migrate deletes it, unless it was customised: then it stays, as the admin's own.
 
 ## Security
 
@@ -208,6 +266,7 @@ class CompleteTask(MCPTool):
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
 - OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
 - Every endpoint the app adds needs a role, except OAuth client registration, which is rate-limited.
+- Skills are text. A prompt's arguments are filled in by plain text replacement: no template code runs.
 
 ## Configuration
 
@@ -240,10 +299,11 @@ rtcamp_mcp
 │   ├── endpoint.py    # the /mcp route
 │   ├── auth.py        # API key headers
 │   ├── oauth.py       # OAuth client registration
-│   ├── server.py      # the MCP protocol: JSON-RPC, tools, prompts
+│   ├── server.py      # the MCP protocol: JSON-RPC, tools, prompts, resources
 │   ├── tool.py        # the MCPTool base class and @register
-│   ├── registry.py    # which tools a site serves, from this app and other apps' hooks
-│   ├── instructions.py # what clients are told about the tools
+│   ├── registry.py    # which tools and skills a site serves, and to whom
+│   ├── skills.py      # skills: standard files, their sync, and serving them
+│   ├── instructions.py # the server instructions, from the skills
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions, call log
 │   ├── query.py       # validation of untrusted fields, filters and ordering
@@ -256,7 +316,8 @@ rtcamp_mcp
 │       ├── analytics.py     # aggregation
 │       ├── reports.py       # saved reports
 │       └── collaboration.py # comments, assignments, tags, notifications
+├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
-├── rtcamp_mcp         # the MCP Settings DocType
+├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes
 └── tests
 ```
