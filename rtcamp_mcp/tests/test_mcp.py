@@ -20,7 +20,7 @@ from werkzeug.wrappers import Request, Response
 import rtcamp_mcp
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import handle_mcp
-from rtcamp_mcp.mcp.access import check_mcp_access, read_only_transaction
+from rtcamp_mcp.mcp.access import check_mcp_access, read_only_transaction, whitelist_for_roles
 from rtcamp_mcp.mcp.registry import build_server, get_server, load_tools
 from rtcamp_mcp.mcp.server import MCPServer
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -51,8 +51,6 @@ TOOLS = {
     "describe_report",
     "run_report",
     "list_report_runs",
-    "prefill_form",
-    "prefill_status",
     "get_user_defaults",
     "aggregate_documents",
     "get_linked_documents",
@@ -293,17 +291,21 @@ class TestMCP(IntegrationTestCase):
         }
         endpoints = app_endpoints()
         self.assertTrue(open_endpoints <= set(endpoints), set(endpoints))
-        self.assertIn("rtcamp_mcp.mcp.prefill.get_prefill_draft", endpoints)
         for path, fn in endpoints.items():
             if path not in open_endpoints:
                 self.assertTrue(getattr(fn, "required_roles", None), f"{path} is not gated by role")
-        self.assertEqual(
-            endpoints["rtcamp_mcp.mcp.prefill.record_prefill_saved"].required_roles, (MCP_USER_ROLE, MCP_WRITE_ROLE)
-        )
 
+    def test_an_endpoint_for_roles_refuses_everyone_else(self):
+        @whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, methods=["POST"])
+        def endpoint() -> str:
+            return "ran"
+
+        self.assertIn(endpoint, frappe.whitelisted)
+        self.assertEqual(endpoint.required_roles, (MCP_USER_ROLE, MCP_WRITE_ROLE))
+        frappe.set_user(WRITER)
+        self.assertEqual(endpoint(), "ran")
         frappe.set_user(READER)  # MCP User alone: refused before the endpoint runs
-        with self.assertRaises(frappe.PermissionError):
-            endpoints["rtcamp_mcp.mcp.prefill.get_prefill_draft"]("0" * 32)
+        self.assertRaises(frappe.PermissionError, endpoint)
 
     def test_clients_are_told_how_to_read(self):
         instructions = rpc(own_server(), "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]

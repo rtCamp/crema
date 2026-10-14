@@ -162,7 +162,7 @@ Plain `pytest` does not work: the tests need a Frappe site.
 - Ruff targets Python 3.13 although the app runs on 3.14 (see the comment in `pyproject.toml`).
   `rtcamp_mcp/public/client/` is the launcher that runs on users' machines and must stay
   Python 3.9 compatible.
-- Commit subjects are capitalised and imperative, e.g. `feat: Prefill changes to existing records`.
+- Commit subjects are capitalised and imperative, e.g. `feat: Add tools for comments, assignments, tags and notifications`.
   PR titles are checked the same way by CI.
 - Open pull requests against `develop`.
 
@@ -188,8 +188,8 @@ with the statement time limit, converts the result to plain JSON, and writes the
 - **The registry is cached per site in each worker**, and reloaded when the site's hooks change or
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.
-- **Roles:** `MCP User` to connect at all, plus `MCP Write User` for write tools and prefilled
-  forms. Administrator needs neither. Whitelisted endpoints are gated with `whitelist_for_roles`;
+- **Roles:** `MCP User` to connect at all, plus `MCP Write User` for the tools that change
+  data. Administrator needs neither. Whitelisted endpoints are gated with `whitelist_for_roles`;
   `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
@@ -198,8 +198,8 @@ with the statement time limit, converts the result to plain JSON, and writes the
 - **Refusals say only "not allowed".** When the user may not see or do something, the message says
   so and nothing more: no workaround, and no roles or people who could do it. The server
   instructions tell the AI the same.
-- **Generic, not per DocType.** Prefill and the discovery tools work for any DocType from its
-  metadata and permissions at runtime. Fix a gap found with one DocType in the generic code; don't
+- **Generic, not per DocType.** Tools work for any DocType from its metadata and permissions at
+  runtime. Fix a gap found with one DocType in the generic code; don't
   add DocType-specific branches.
 - **Server instructions** are the `INSTRUCTIONS` string in `mcp/instructions.py`. Tests assert their
   key phrases, so update the tests when you change the wording.
@@ -247,7 +247,6 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/tools.py`, `context_tools.py`, `analytics_tools.py`, `reports.py` | Read tools |
 | `rtcamp_mcp/mcp/write_tools.py` | Comments, assignments, tags, notifications |
-| `rtcamp_mcp/mcp/prefill.py`, `prefill_tools.py` | Prefilled forms the user reviews and saves |
 | `rtcamp_mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings DocType and the prefill page |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings DocType |
 | `rtcamp_mcp/tests/` | Tests |

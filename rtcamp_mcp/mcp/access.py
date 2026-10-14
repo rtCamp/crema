@@ -64,9 +64,9 @@ def has_roles(*roles: str, user: str | None = None) -> bool:
 
 
 def can_write(user: str | None = None) -> bool:
-    """Whether `user` may have the AI create or change data: prefill forms, and call the tools
-    that change data. They need both the MCP User role, which lets them use the
-    MCP server at all, and the MCP Write User role. Administrator needs neither.
+    """Whether `user` may have the AI create or change data, through the tools that change data.
+    They need both the MCP User role, which lets them use the MCP server at all, and the MCP Write
+    User role. Administrator needs neither.
 
     Users with just the MCP User role can only read, and the MCP Write User role alone grants
     nothing. Either way, the user's own permissions decide what they may create or change.

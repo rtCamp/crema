@@ -40,7 +40,6 @@ SERVER_NAME = "rtcamp-mcp"
 OWN_TOOL_MODULES = (
     "rtcamp_mcp.mcp.analytics_tools",
     "rtcamp_mcp.mcp.context_tools",
-    "rtcamp_mcp.mcp.prefill_tools",
     "rtcamp_mcp.mcp.rtcamp_tools",
     "rtcamp_mcp.mcp.tools",
     "rtcamp_mcp.mcp.write_tools",

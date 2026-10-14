@@ -19,8 +19,8 @@ Note:
 # MCP access
 # Users need this role, on top of their normal permissions, to use the MCP server.
 MCP_USER_ROLE = "MCP User"
-# And this one as well for the AI to create or change data, within their own permissions: to
-# prefill forms, which the user then saves, and to call the tools other apps add that change data.
+# And this one as well for the AI to create or change data, within their own permissions: to call
+# the tools that change data.
 MCP_WRITE_ROLE = "MCP Write User"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/endpoint.py hands to MCP_METHOD. The
@@ -75,47 +75,3 @@ FILTER_OPERATORS = frozenset({"=", "!=", ">", "<", ">=", "<=", "like", "not like
 # (non-Password) fields, and the MCP endpoint itself authenticates with OAuth bearer tokens.
 BLOCKED_DOCTYPES = frozenset({"OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client"})
 BLOCKED_FIELDS = {"User": frozenset({"reset_password_key"})}
-
-# Prefilled forms (prefill_form); see rtcamp_mcp/mcp/prefill.py.
-# A draft is kept in the cache, never the database, for the user it was made for.
-PREFILL_DRAFT_HOURS = 24
-PREFILL_CACHE_KEY = "rtcamp_mcp:prefill"
-# The desk page that opens a draft as a new, unsaved form: /app/mcp-prefill/<token>.
-PREFILL_PAGE = "mcp-prefill"
-# Most rows prefill_form takes for one child table.
-MAX_PREFILL_ROWS = 100
-# Field types prefill_form can fill in. Others are left for the user to fill in on the form:
-# attachments, passwords, signatures, and Code, HTML Editor and JSON fields, which can hold code.
-PREFILL_FIELDTYPES = frozenset(
-    {
-        "Autocomplete",
-        "Check",
-        "Color",
-        "Currency",
-        "Data",
-        "Date",
-        "Datetime",
-        "Duration",
-        "Dynamic Link",
-        "Float",
-        "Int",
-        "Link",
-        "Long Text",
-        "Markdown Editor",
-        "Percent",
-        "Phone",
-        "Rating",
-        "Select",
-        "Small Text",
-        "Table",
-        "Table MultiSelect",
-        "Text",
-        "Text Editor",
-        "Time",
-    }
-)
-# Never prefilled, whatever the user's permissions: once saved they run code or call other
-# systems on their own, so a draft built from instructions planted in ERP data could do harm.
-PREFILL_BLOCKED_DOCTYPES = frozenset(
-    {"Client Script", "Scheduled Job Type", "Server Script", "System Console", "Webhook"}
-)

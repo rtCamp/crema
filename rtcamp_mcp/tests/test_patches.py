@@ -7,7 +7,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.patches.v1_0 import rename_prefill_role
+from rtcamp_mcp.patches.v1_0 import delete_prefill_page, rename_prefill_role
 from rtcamp_mcp.utils.contants import MCP_WRITE_ROLE
 
 USER = "mcp-patch-user@example.com"
@@ -55,3 +55,24 @@ class TestRenamePrefillRole(IntegrationTestCase):
         create_mcp_roles()
         rename_prefill_role.execute()
         self.assertTrue(frappe.db.exists("Role", MCP_WRITE_ROLE))
+
+
+class TestDeletePrefillPage(IntegrationTestCase):
+    def setUp(self):
+        frappe.set_user("Administrator")
+        self.in_migrate = frappe.flags.in_migrate
+        if not frappe.db.exists("Page", delete_prefill_page.PAGE):
+            # Sites that installed the app while it had the page have this record. Page.insert
+            # refuses outside developer mode, so the row is written directly.
+            page = {"doctype": "Page", "name": delete_prefill_page.PAGE, "page_name": delete_prefill_page.PAGE}
+            frappe.get_doc({**page, "module": "rtCamp MCP", "standard": "Yes", "title": "MCP Prefill"}).db_insert()
+
+    def tearDown(self):
+        frappe.flags.in_migrate = self.in_migrate
+        frappe.db.rollback()
+
+    def test_the_prefill_page_is_deleted(self):
+        frappe.flags.in_migrate = True  # patches run in migrate, the only time Frappe lets a page go
+        delete_prefill_page.execute()
+        self.assertFalse(frappe.db.exists("Page", delete_prefill_page.PAGE))
+        delete_prefill_page.execute()  # nothing left to delete: does nothing

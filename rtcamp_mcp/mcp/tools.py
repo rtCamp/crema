@@ -14,8 +14,6 @@ from frappe.model import table_fields
 from frappe.query_builder.functions import Count
 from frappe.utils import get_url_to_form
 
-from rtcamp_mcp.mcp.access import can_write
-from rtcamp_mcp.mcp.prefill import fields_to_ask_for
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
     get_meta_for_mcp,
@@ -41,7 +39,6 @@ from rtcamp_mcp.mcp.tool import MCPTool, register
 from rtcamp_mcp.utils.contants import (
     BLOCKED_DOCTYPES,
     BLOCKED_FIELDS,
-    PREFILL_BLOCKED_DOCTYPES,
 )
 
 
@@ -109,15 +106,8 @@ class ListDoctypes(MCPTool):
 class DescribeDoctype(MCPTool):
     """Describe a DocType's fields, limited to the fields the current user can read.
 
-    Call this before list_documents to learn valid fieldnames for fields, filters and order_by,
-    and before prefill_form to learn which fields to fill in. Fields marked `fetched_from`,
-    `read_only` or `hidden` are filled in by the form itself.
-
-    can_create says whether the user may prepare a new record with prefill_form. If so,
-    ask_user_for lists the fields of a new record that only the user can fill in: ask them for the
-    ones they haven't given before calling prefill_form (see its description for the entries).
-    When the request takes several records, describe and ask about each when you get to it, not
-    all up front.
+    Call this before list_documents to learn valid fieldnames for fields, filters and order_by.
+    Fields marked `fetched_from`, `read_only` or `hidden` are filled in by the form itself.
     """
 
     name = "describe_doctype"
@@ -147,30 +137,17 @@ class DescribeDoctype(MCPTool):
             elif df.fieldname in readable:
                 fields.append(_describe_field(df))
 
-        may_create = frappe.has_permission(doctype, "create")
-        # New records are only ever prepared with prefill_form, which needs the MCP Write User role too.
-        can_create = bool(
-            may_create
-            and not meta.issingle
-            and not meta.istable
-            and meta.name not in PREFILL_BLOCKED_DOCTYPES
-            and can_write()
-        )
-        description = {
+        return {
             "doctype": meta.name,
             "module": meta.module,
             "description": meta.description,
             "is_single": bool(meta.issingle),
             "is_submittable": bool(meta.is_submittable),
-            "can_create": can_create,
             "title_field": meta.title_field,
             "search_fields": [f for f in meta.get_search_fields() if f in readable],
             "standard_fields": [f for f in meta.default_fields if f in readable],
             "fields": fields,
         }
-        if can_create:
-            description["ask_user_for"] = fields_to_ask_for(meta)
-        return description
 
 
 @register
@@ -278,8 +255,7 @@ class GetDocument(MCPTool):
     The result's data holds the record's fields. Its form_url is the record's link in the ERP: give
     it when you point the user to the record, for example to change, submit or cancel it
     themselves. It is kept apart from the fields, so a field that happens to be called form_url
-    stays in data and never stands in for the link. can_change says whether the user may prepare
-    changes to it with prefill_form.
+    stays in data and never stands in for the link.
     """
 
     name = "get_document"
@@ -297,16 +273,10 @@ class GetDocument(MCPTool):
         data = doc.as_dict()
         for fieldname in BLOCKED_FIELDS.get(doctype, ()):
             data.pop(fieldname, None)
-        may_write = frappe.has_permission(doc.doctype, "write", doc=doc)
-        # Changes are only ever prepared with prefill_form, which needs the MCP Write User role too.
-        can_change = bool(
-            may_write and doc.docstatus != 2 and doc.doctype not in PREFILL_BLOCKED_DOCTYPES and can_write()
-        )
         return {
             "doctype": doc.doctype,
             "name": doc.name,
             "form_url": get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name),
-            "can_change": can_change,
             "data": data,
         }
 
@@ -492,7 +462,7 @@ def _describe_field(df) -> dict:
         field["options"] = df.options
     if df.reqd:
         field["required"] = True
-    # Filled in by the form rather than the user; prefill_form refuses values for them.
+    # Filled in by the form rather than the user.
     if df.fetch_from and not df.fetch_if_empty:
         field["fetched_from"] = df.fetch_from
     if df.read_only:

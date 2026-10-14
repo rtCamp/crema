@@ -3,7 +3,6 @@
 An [MCP](https://modelcontextprotocol.io) server for the rtCamp ERP. MCP clients such as Claude, VS Code and Cursor use it to work with ERP data as the signed-in user, with that user's permissions.
 
 - Most tools only read. A few change data directly: comments, assignments, tags and notifications (see [Changing data](#changing-data)).
-- To create or change a record, the AI prepares the form and the user saves it (see [Prefilled forms](#prefilled-forms)).
 - Other apps can add their own tools (see [Tools from other apps](#tools-from-other-apps)).
 
 **Endpoint:** `https://<site>/mcp`
@@ -32,7 +31,7 @@ bench --site <site> install-app rtcamp_mcp
 | Role | What it allows |
 | --- | --- |
 | **MCP User** | Connecting and using the tools. Every request without it gets HTTP 403, even for System Managers (Administrator needs no role). |
-| **MCP Write User** | Together with MCP User: [prefilled forms](#prefilled-forms) and the [tools that change data](#changing-data). |
+| **MCP Write User** | Together with MCP User: the [tools that change data](#changing-data). |
 
 Both roles are created on install and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
 
@@ -126,10 +125,9 @@ Every tool returns only what the user may see.
 | `get_linked_documents`, `get_document_history` | A record's connections, and its changes, comments and emails |
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
-| `prefill_form`, `prefill_status` | A link to a prefilled form, and whether the user saved it |
 | `leave_balance` | Leave allocated, taken and remaining per leave type |
 
-**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/instructions.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and never say a prefilled record was saved.
+**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/instructions.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and say so when no tool can do what the user asks.
 
 ### Changing data
 
@@ -149,18 +147,6 @@ Only users with the MCP Write User role get these tools. Each call checks that r
 - `run_report` applies the desk's checks: the report's roles, the user's user permissions, and Link filter values the user may read.
 - Filters left out get the same defaults as on the desk.
 - For a background ("prepared") report, it returns the user's own stored run with the same filters. If there is none, it starts one and returns a status (`queued`, `preparing`, `failed`, or `busy` when the user already has 3 runs going). `refresh: true` starts a new run, and `run_now: true` runs the report during the call.
-
-### Prefilled forms
-
-`prefill_form` saves nothing. It returns a link that opens the form filled in, for a new record or with changes to an existing one, and the user reviews it and clicks Save.
-
-- It needs the MCP User and MCP Write User roles, and permission to create or change the record.
-- Values are checked as the form would check them, and every problem is reported at once.
-- `describe_doctype` lists, as `ask_user_for`, the required fields only the user can fill in. `prefill_form` makes no link while they are empty.
-- `prefill_status` tells the AI which record the link became once the user saves it.
-- Drafts are kept in the cache for 24 hours.
-- It can't submit, cancel or delete a record, add attachments, or press form buttons.
-- On a site that sets Helpdesk's `block_endpoints`, add `rtcamp_mcp.mcp.prefill.get_prefill_draft` and `rtcamp_mcp.mcp.prefill.record_prefill_saved` to `allowed_custom_endpoints`.
 
 ### Tools from other apps
 
@@ -267,11 +253,10 @@ rtcamp_mcp
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions, call log
 │   ├── tools.py       # record and report tools
-│   ├── prefill.py     # prefilled forms
 │   ├── reports.py     # report runs
 │   ├── write_tools.py # comments, assignments, tags, notifications
 │   └── ...            # other tools and helpers
 ├── public/client      # the launcher
-├── rtcamp_mcp         # the MCP Settings DocType and the prefill page
+├── rtcamp_mcp         # the MCP Settings DocType
 └── tests
 ```
