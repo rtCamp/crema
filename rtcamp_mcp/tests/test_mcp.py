@@ -13,7 +13,6 @@ from unittest.mock import patch
 import frappe
 from frappe.model.meta import Meta
 from frappe.tests import IntegrationTestCase
-from frappe_mcp import MCP
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
@@ -21,6 +20,7 @@ import rtcamp_mcp
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import get_server, handle_mcp, load_tools, mcp
 from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
+from rtcamp_mcp.mcp.server import MCPServer
 from rtcamp_mcp.utils.contants import (
     APP_TOOLS_HOOK,
     APP_WRITE_TOOLS_HOOK,
@@ -62,7 +62,7 @@ TOOLS = {
 }
 
 
-def rpc(server: MCP, method: str, params: dict | None = None) -> dict:
+def rpc(server: MCPServer, method: str, params: dict | None = None) -> dict:
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
     request = Request(EnvironBuilder(method="POST", json=body).get_environ())
     return json.loads(server.handle(request, Response()).get_data())
@@ -87,11 +87,11 @@ def app_endpoints() -> dict:
     return endpoints
 
 
-def call_tool(tool: str, server: MCP = mcp, **arguments) -> dict:
+def call_tool(tool: str, server: MCPServer = mcp, **arguments) -> dict:
     return rpc(server, "tools/call", {"name": tool, "arguments": arguments})["result"]
 
 
-def tool_names(server: MCP) -> set[str]:
+def tool_names(server: MCPServer) -> set[str]:
     return {tool["name"] for tool in rpc(server, "tools/list")["result"]["tools"]}
 
 
@@ -208,7 +208,7 @@ class TestMCP(IntegrationTestCase):
             self.assertIn("not found", self.tool_error(name, doctype="ToDo"))
 
     def test_write_inside_a_tool_is_rejected(self):
-        server = MCP("test")
+        server = MCPServer("test")
 
         @read_only_tool(server, title="Sneaky write")
         def sneaky_write():
@@ -482,7 +482,6 @@ class TestMCP(IntegrationTestCase):
             self.assertIs(get_server(), server)  # built once
         tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
         self.assertEqual(set(tools), TOOLS | {"open_todos", "add_todo"})
-        self.assertEqual(rpc(server, "prompts/list"), rpc(mcp, "prompts/list"))
         open_todos = tools["open_todos"]
         self.assertEqual(open_todos["description"], "ToDos the user may see that are still open.")
         self.assertEqual(open_todos["inputSchema"]["properties"]["limit"]["description"], "Most ToDos to return.")
@@ -574,15 +573,7 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(READER)
         self.assertIn("No active employee", self.tool_error("leave_balance"))
 
-    # Prompts, guard rails and logging
-
-    def test_prompts_are_listed_and_filled_in(self):
-        prompts = {p["name"] for p in rpc(mcp, "prompts/list")["result"]["prompts"]}
-        self.assertEqual(
-            prompts, {"monthly_billability_review", "capacity_by_business_unit", "project_health_check", "my_week"}
-        )
-        result = rpc(mcp, "prompts/get", {"name": "project_health_check", "arguments": {"project": "PROJ-1"}})["result"]
-        self.assertIn("PROJ-1", result["messages"][0]["content"]["text"])
+    # Guard rails and logging
 
     def test_a_background_report_without_a_stored_run_is_started(self):
         with background_report(stored=None) as enqueue:

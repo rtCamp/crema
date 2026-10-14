@@ -1,0 +1,255 @@
+"""
+The MCP server: JSON-RPC 2.0 over HTTP POST, MCP's Streamable HTTP transport without streaming or
+sessions. Each POST carries one message. A request gets its JSON response, a notification gets
+HTTP 202, and a GET gets HTTP 405, since the server never opens a stream to send messages of its own.
+
+It serves tools and prompts:
+
+- initialize: the protocol version, capabilities and server instructions.
+- tools/list and tools/call. A tool that raises is answered with a result marked isError, carrying
+  the error's message, so the AI can read why and try again.
+- prompts/list and prompts/get.
+- ping. resources/list and resources/templates/list answer empty lists, for clients that ask
+  without checking the capabilities.
+
+Who may call it, and how each tool runs, are up to the endpoint and the tools (see access.py).
+"""
+
+import inspect
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import frappe
+from werkzeug.wrappers import Request, Response
+
+from rtcamp_mcp import __version__
+
+# Newest first. A client asking for another version is offered the newest, as the spec says.
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version"
+
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
+
+
+class RPCError(Exception):
+    """Answer the request with this JSON-RPC error instead of a result."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    fn: Callable
+    annotations: dict[str, Any] | None = None
+
+    def listed(self) -> dict[str, Any]:
+        tool = {"name": self.name, "description": self.description, "inputSchema": self.input_schema}
+        if self.annotations:
+            tool["annotations"] = self.annotations
+        return tool
+
+
+@dataclass
+class Prompt:
+    """A prompt template. `fn` takes the arguments as strings and returns the messages."""
+
+    name: str
+    description: str | None
+    fn: Callable
+    # Each {"name": ..., "description": ..., "required": bool}.
+    arguments: list[dict[str, Any]] = field(default_factory=list)
+
+    def listed(self) -> dict[str, Any]:
+        prompt = {"name": self.name}
+        if self.description:
+            prompt["description"] = self.description
+        if self.arguments:
+            prompt["arguments"] = self.arguments
+        return prompt
+
+
+class MCPServer:
+    def __init__(self, name: str, instructions: str | None = None):
+        """
+        Args:
+            name: The server name sent to clients.
+            instructions: How to use the server's tools, sent to clients when they connect. Clients
+                such as Claude add them to the model's context.
+        """
+        self.name = name
+        self.instructions = instructions
+        self.tools: dict[str, Tool] = {}
+        self.prompts: dict[str, Prompt] = {}
+
+    def copy(self, instructions: str | None) -> "MCPServer":
+        """A new server with this one's tools and prompts, and these instructions. Tools added to
+        either afterwards are not added to the other."""
+        server = MCPServer(self.name, instructions)
+        server.tools = dict(self.tools)
+        server.prompts = dict(self.prompts)
+        return server
+
+    def add_tool(self, tool: Tool) -> None:
+        self.tools[tool.name] = tool
+
+    def prompt(self, *, arguments: list[dict[str, Any]] | None = None) -> Callable:
+        """Register the decorated function as a prompt, named after it and described by its
+        docstring. It is called with the arguments as keyword strings and returns its messages, e.g.
+        `[{"role": "user", "content": {"type": "text", "text": "..."}}]`."""
+
+        def decorator(fn: Callable) -> Callable:
+            description = inspect.getdoc(fn) or None
+            self.prompts[fn.__name__] = Prompt(fn.__name__, description, fn, arguments or [])
+            return fn
+
+        return decorator
+
+    def handle(self, request: Request, response: Response) -> Response:
+        """Answer one HTTP request to the MCP endpoint."""
+        if request.method != "POST":
+            response.status_code = 405
+            response.headers["Allow"] = "POST"
+            return response
+
+        version = request.headers.get(PROTOCOL_VERSION_HEADER)
+        if version and version not in PROTOCOL_VERSIONS:
+            return error_response(response, None, INVALID_REQUEST, f"Unsupported protocol version: {version}")
+
+        try:
+            message = json.loads(request.get_data())
+        except ValueError:
+            return error_response(response, None, PARSE_ERROR, "Parse error")
+        if not isinstance(message, dict):
+            # Batches were dropped from MCP in 2025-06-18; no client sends them.
+            return error_response(response, None, INVALID_REQUEST, "Invalid Request")
+
+        method, request_id = message.get("method"), message.get("id")
+        if isinstance(method, str) and method.startswith("notifications/"):
+            response.status_code = 202
+            return response
+        if request_id is None or not isinstance(method, str):
+            return error_response(response, request_id, INVALID_REQUEST, "Invalid Request")
+
+        try:
+            params = message.get("params") or {}
+            if not isinstance(params, dict):
+                raise RPCError(INVALID_PARAMS, "params must be an object")
+            result = self.dispatch(method, params)
+        except RPCError as e:
+            return error_response(response, request_id, e.code, e.message)
+        except Exception as e:
+            frappe.log_error(f"MCP {method} failed")
+            return error_response(response, request_id, INTERNAL_ERROR, f"Internal error: {e}")
+
+        return json_response(response, 200, {"jsonrpc": "2.0", "id": request_id, "result": result})
+
+    def dispatch(self, method: str, params: dict) -> dict:
+        match method:
+            case "initialize":
+                return self.initialize(params)
+            case "ping":
+                return {}
+            case "tools/list":
+                return {"tools": [tool.listed() for tool in self.tools.values()]}
+            case "tools/call":
+                return self.call_tool(params)
+            case "prompts/list":
+                return {"prompts": [prompt.listed() for prompt in self.prompts.values()]}
+            case "prompts/get":
+                return self.get_prompt(params)
+            case "resources/list":
+                return {"resources": []}
+            case "resources/templates/list":
+                return {"resourceTemplates": []}
+        raise RPCError(METHOD_NOT_FOUND, "Method not found")
+
+    def initialize(self, params: dict) -> dict:
+        requested = params.get("protocolVersion")
+        result = {
+            "protocolVersion": requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
+            "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
+            "serverInfo": {"name": self.name, "version": __version__},
+        }
+        if self.instructions:
+            result["instructions"] = self.instructions
+        return result
+
+    def call_tool(self, params: dict) -> dict:
+        name, arguments = params.get("name"), params.get("arguments") or {}
+        if not isinstance(name, str):
+            raise RPCError(INVALID_PARAMS, "name is required")
+        if not isinstance(arguments, dict):
+            raise RPCError(INVALID_PARAMS, "arguments must be an object")
+
+        tool = self.tools.get(name)
+        if not tool:
+            return tool_error(f"Tool '{name}' not found.")
+        try:
+            output = tool.fn(**arguments)
+        except Exception as e:
+            return tool_error(f"Error calling tool '{name}': {e}")
+        return tool_result(output)
+
+    def get_prompt(self, params: dict) -> dict:
+        name, arguments = params.get("name"), params.get("arguments") or {}
+        prompt = self.prompts.get(name)
+        if not prompt:
+            raise RPCError(INVALID_PARAMS, f"Prompt '{name}' not found.")
+        if not isinstance(arguments, dict) or not all(isinstance(v, str) for v in arguments.values()):
+            raise RPCError(INVALID_PARAMS, "arguments must be an object of strings")
+
+        known = {argument["name"] for argument in prompt.arguments}
+        if unknown := sorted(set(arguments) - known):
+            raise RPCError(INVALID_PARAMS, f"Unknown arguments: {', '.join(unknown)}")
+        missing = [a["name"] for a in prompt.arguments if a.get("required") and a["name"] not in arguments]
+        if missing:
+            raise RPCError(INVALID_PARAMS, f"Missing required arguments: {', '.join(missing)}")
+
+        result = {"messages": prompt.fn(**arguments)}
+        if prompt.description:
+            result = {"description": prompt.description, **result}
+        return result
+
+
+def tool_result(output: Any) -> dict:
+    """A tools/call result: the output as text for the model and, for an object, as structured
+    content too."""
+    if isinstance(output, str):
+        text = output
+    else:
+        try:
+            text = json.dumps(output)
+        except (TypeError, ValueError):
+            text = str(output)
+    result = {"content": [{"type": "text", "text": text}], "isError": False}
+    if isinstance(output, dict):
+        result["structuredContent"] = output
+    return result
+
+
+def tool_error(message: str) -> dict:
+    return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+def error_response(response: Response, request_id: Any, code: int, message: str) -> Response:
+    body = {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+    return json_response(response, 400, body)
+
+
+def json_response(response: Response, status: int, body: dict) -> Response:
+    response.data = json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str)
+    response.mimetype = "application/json"
+    response.status_code = status
+    return response

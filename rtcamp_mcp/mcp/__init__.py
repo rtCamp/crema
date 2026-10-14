@@ -15,10 +15,10 @@ Other apps add tools by listing functions in their hooks.py (see get_server).
 import inspect
 
 import frappe
-import frappe_mcp
 from werkzeug.wrappers import Response
 
 from rtcamp_mcp.mcp.access import can_write, check_mcp_access, read_only_tool, write_tool
+from rtcamp_mcp.mcp.server import MCPServer
 from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK
 
 SERVER_NAME = "rtcamp-mcp"
@@ -91,11 +91,11 @@ you cannot do it or prepare it: tell them to do it on the record's form (its for
 get_document).
 """
 
-mcp = frappe_mcp.MCP(SERVER_NAME, instructions=INSTRUCTIONS)
+mcp = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
 
 # Copies of `mcp` with other apps' tools added, by the hooked paths of the read-only tools and the
 # write tools they were built from.
-_app_servers: dict[tuple[tuple[str, ...], tuple[str, ...]], frappe_mcp.MCP] = {}
+_app_servers: dict[tuple[tuple[str, ...], tuple[str, ...]], MCPServer] = {}
 
 
 def load_app_hooks():
@@ -112,16 +112,15 @@ def load_app_hooks():
 
 
 def load_tools():
-    """Import every module that registers tools or prompts on `mcp`."""
+    """Import every module that registers tools on `mcp`."""
     import rtcamp_mcp.mcp.analytics_tools
     import rtcamp_mcp.mcp.context_tools
     import rtcamp_mcp.mcp.prefill_tools
-    import rtcamp_mcp.mcp.prompts
     import rtcamp_mcp.mcp.rtcamp_tools
     import rtcamp_mcp.mcp.tools  # noqa: F401
 
 
-def get_server() -> frappe_mcp.MCP:
+def get_server() -> MCPServer:
     """The MCP server for this site and user: `mcp`, plus a tool for each function that the site's
     apps list in their hooks, `rtcamp_mcp_tools` for tools that only read and
     `rtcamp_mcp_write_tools` for tools that change data, e.g. `["my_app.mcp.open_tasks"]`. Only
@@ -143,7 +142,7 @@ def get_server() -> frappe_mcp.MCP:
     return _app_servers[key]
 
 
-def build_server(read_paths: tuple[str, ...], write_paths: tuple[str, ...]) -> frappe_mcp.MCP:
+def build_server(read_paths: tuple[str, ...], write_paths: tuple[str, ...]) -> MCPServer:
     """A copy of `mcp` with the functions at `read_paths` added as read-only tools, and those at
     `write_paths` as tools that change data.
 
@@ -157,7 +156,7 @@ def build_server(read_paths: tuple[str, ...], write_paths: tuple[str, ...]) -> f
     the tools that change data instead (see instructions_for).
     """
     hooked = []
-    names = set(mcp._tool_registry)
+    names = set(mcp.tools)
     for register, paths in ((read_only_tool, read_paths), (write_tool, write_paths)):
         for path in paths:
             try:
@@ -172,13 +171,7 @@ def build_server(read_paths: tuple[str, ...], write_paths: tuple[str, ...]) -> f
                 frappe.log_error(f"MCP tool {path} was not added")
 
     write_tools = [fn.__name__ for register, fn in hooked if register is write_tool]
-    server = frappe_mcp.MCP(SERVER_NAME, instructions=instructions_for(write_tools))
-    # frappe_mcp has no way to copy a server, so this reads its registries; pyproject.toml pins
-    # frappe-mcp to one commit, and test_mcp checks that the copy has every tool and prompt.
-    for tool in mcp._tool_registry.values():
-        server.add_tool(tool)
-    for prompt in mcp._prompt_registry.values():
-        server.add_prompt(prompt)
+    server = mcp.copy(instructions=instructions_for(write_tools))
     for register, fn in hooked:
         register(server, title=frappe.unscrub(fn.__name__))(fn)
     return server

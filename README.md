@@ -8,7 +8,7 @@ An [MCP](https://modelcontextprotocol.io) server for the rtCamp ERP. MCP clients
 
 **Endpoint:** `https://<site>/mcp`
 
-Built on [frappe-mcp](https://github.com/frappe/mcp).
+The app implements the MCP server itself (JSON-RPC over HTTP POST, protocol versions 2025-06-18, 2025-03-26 and 2024-11-05), with no MCP library dependency.
 
 ## Requirements
 
@@ -19,7 +19,6 @@ Built on [frappe-mcp](https://github.com/frappe/mcp).
 | [HRMS](https://github.com/frappe/hrms) | Required: `leave_balance` |
 | [rtcamp](https://github.com/rtCamp/erp-rtcamp) | Optional: rtCamp's leave rules in `leave_balance` |
 | [Frappe Search](https://github.com/rtCamp/frappe_search) | Optional: used by `global_search` when installed |
-| [Next PMS](https://github.com/rtCamp/next-pms) | Optional: the prompts `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check` and `my_week` use tools it adds |
 
 ## Installation
 
@@ -130,8 +129,6 @@ Every tool returns only what the user may see.
 | `prefill_form`, `prefill_status` | A link to a prefilled form, and whether the user saved it |
 | `leave_balance` | Leave allocated, taken and remaining per leave type |
 
-**Prompts:** `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
-
 **Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and never say a prefilled record was saved.
 
 ### Changing data
@@ -241,7 +238,6 @@ bench --site <site> run-tests --app rtcamp_mcp
 ```
 
 - Lint with ruff, using the settings in `pyproject.toml`.
-- frappe-mcp is installed from a fork pinned to one commit in `pyproject.toml`. After changing the commit, run the tests.
 
 ```
 rtcamp_mcp
@@ -250,12 +246,14 @@ rtcamp_mcp
 ├── oauth.py           # OAuth client registration
 ├── mcp
 │   ├── __init__.py    # the server, its instructions, and other apps' tools
+│   ├── server.py      # the MCP protocol: JSON-RPC, tools, prompts
+│   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions, call log
 │   ├── tools.py       # record and report tools
 │   ├── prefill.py     # prefilled forms
 │   ├── reports.py     # report runs
 │   ├── write_tools.py # comments, assignments, tags, notifications
-│   └── ...            # other tools, prompts and helpers
+│   └── ...            # other tools and helpers
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings DocType and the prefill page
 └── tests

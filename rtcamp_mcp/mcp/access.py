@@ -22,11 +22,11 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.utils import strip_html
-from frappe_mcp import MCP, ToolAnnotations
-from frappe_mcp.server.tools import ToolOptions, get_tool
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
+from rtcamp_mcp.mcp.schema import describe_function
+from rtcamp_mcp.mcp.server import MCPServer, Tool
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
 
@@ -138,7 +138,7 @@ def read_only_transaction() -> Iterator[None]:
 def write_transaction() -> Iterator[None]:
     """Run the block in a transaction of its own: committed if it succeeds, rolled back if not.
 
-    frappe-mcp turns a tool's error into a normal response, which Frappe would commit, so without
+    The server turns a tool's error into a normal response, which Frappe would commit, so without
     the rollback a failed call would keep whatever it wrote before failing. Whatever the request
     did before the block is committed first, so the rollback can't undo it.
     """
@@ -173,26 +173,23 @@ def statement_time_limit() -> Iterator[None]:
         _limit_statement_time(previous_timeout)
 
 
-def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True, meta: dict | None = None) -> Callable:
+def read_only_tool(mcp: MCPServer, *, title: str, read_only_hint: bool = True) -> Callable:
     """Register the decorated function on `mcp` as a read-only tool.
 
     Each call is re-authorised, validated against the tool's input schema, and run inside
     `read_only_transaction` (on the read replica when one is configured). The result is
-    converted to plain JSON types, since frappe-mcp cannot serialise dates or decimals.
+    converted to plain JSON types, so dates and decimals reach the client as strings and numbers.
 
     `read_only_hint=False` tells clients that the tool can start background work (run_report
     queues runs of background reports). Its own database access is read-only all the same.
-
-    `meta` is the tool's MCP `_meta`, e.g. `{"ui": {"resourceUri": ...}}` to have MCP Apps
-    clients show its result in that UI resource.
     """
-    annotations = ToolAnnotations(
-        title=title,
-        readOnlyHint=read_only_hint,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=False,
-    )
+    annotations = {
+        "title": title,
+        "readOnlyHint": read_only_hint,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    }
 
     def run(fn: Callable, arguments: dict):
         def read():
@@ -201,10 +198,10 @@ def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True, meta: d
 
         return frappe.read_only()(read)()
 
-    return _tool(mcp, annotations, run, meta=meta)
+    return _tool(mcp, annotations, run)
 
 
-def write_tool(mcp: MCP, *, title: str) -> Callable:
+def write_tool(mcp: MCPServer, *, title: str) -> Callable:
     """Register the decorated function on `mcp` as a tool that changes data.
 
     Only users who may write (`can_write`) may call it: anyone else is told only that they are not
@@ -214,13 +211,13 @@ def write_tool(mcp: MCP, *, title: str) -> Callable:
     leaves nothing behind. Otherwise it is handled like a read-only tool: access, arguments, time
     limit and call log.
     """
-    annotations = ToolAnnotations(
-        title=title,
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
-    )
+    annotations = {
+        "title": title,
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    }
 
     def run(fn: Callable, arguments: dict):
         with write_transaction():
@@ -229,19 +226,19 @@ def write_tool(mcp: MCP, *, title: str) -> Callable:
     return _tool(mcp, annotations, run, writes=True)
 
 
-def _tool(
-    mcp: MCP, annotations: ToolAnnotations, run: Callable, *, meta: dict | None = None, writes: bool = False
-) -> Callable:
+def _tool(mcp: MCPServer, annotations: dict, run: Callable, *, writes: bool = False) -> Callable:
     """Register the decorated function on `mcp` as a tool whose calls `run` runs.
 
-    Each call is re-authorised (for a write tool, `can_write` as well), validated against the
-    tool's input schema, and logged. The result is converted to plain JSON types, since
-    frappe-mcp cannot serialise dates or decimals.
+    The tool is named after the function and described by its docstring, and its type hints give
+    its arguments (see schema.py). Each call is re-authorised (for a write tool, `can_write` as
+    well), validated against the tool's input schema, and logged. The result is converted to plain
+    JSON types, so dates and decimals reach the client as strings and numbers.
     """
 
     def decorator(fn: Callable) -> Callable:
-        tool = get_tool(fn, ToolOptions(annotations=annotations, meta=meta))
-        tool["input_schema"]["additionalProperties"] = False
+        name = fn.__name__
+        description, input_schema = describe_function(fn)
+        input_schema["additionalProperties"] = False
 
         @functools.wraps(fn)
         def guarded(**arguments):
@@ -251,7 +248,7 @@ def _tool(
                 if writes and not can_write():
                     frappe.throw(not_allowed_to_write(), frappe.PermissionError)
                 try:
-                    validate(instance=arguments, schema=tool["input_schema"])
+                    validate(instance=arguments, schema=input_schema)
                 except SchemaValidationError as e:
                     frappe.throw(_("Invalid arguments: {0}").format(e.message))
 
@@ -265,10 +262,9 @@ def _tool(
                     raise
                 raise error from e
             finally:
-                _log_call(tool["name"], arguments, outcome, started, size, writes)
+                _log_call(name, arguments, outcome, started, size, writes)
 
-        tool["fn"] = guarded
-        mcp.add_tool(tool)
+        mcp.add_tool(Tool(name, description, input_schema, guarded, annotations))
         return fn
 
     return decorator
