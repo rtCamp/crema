@@ -156,6 +156,7 @@ Plain `pytest` does not work: the tests need a Frappe site.
 - The protocol layer (JSON-RPC, versions, error codes, schemas) is tested in `tests/test_server.py`
   on a server of its own. Other apps' tools are simulated by `tests/sample_app_tools.py`.
 - **Keep the `test_<doctype>.py` files in DocType folders**, even when they are empty stubs.
+- **Don't write tests for patches** (`rtcamp_mcp/patches/`).
 
 ## Linting and pull requests
 
