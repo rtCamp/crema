@@ -25,7 +25,8 @@ class GetCurrentUser(MCPTool):
 
 @register
 class GetUserDefaults(MCPTool):
-    """Return the current user's defaults: today, company, currency, fiscal year, employee.
+    """Return the current user's defaults: today, and their company, currency, fiscal year and
+    employee where the site has them.
 
     Use these to fill report filters such as company or dates the way the ERP would.
     """

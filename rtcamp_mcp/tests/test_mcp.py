@@ -487,7 +487,7 @@ class TestMCP(IntegrationTestCase):
     # Tools from other apps
 
     def test_endpoint_loads_every_apps_hooks(self):
-        # rtcamp patches hrms's leave functions when its hooks module is imported.
+        # Some apps patch other apps' functions when their hooks module is imported.
         with (
             patch("rtcamp_mcp.mcp.frappe.get_module") as get_module,
             patch("rtcamp_mcp.mcp.get_server") as server,  # so no HTTP request is needed

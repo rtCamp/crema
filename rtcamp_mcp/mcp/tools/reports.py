@@ -43,8 +43,8 @@ class ListReports(MCPTool):
     ) -> dict:
         """
         Args:
-            search: Only reports whose name contains this text, e.g. "Billability" or "Ledger".
-            module: Only reports in this module, e.g. "Accounts", "HR" or "Resource Management".
+            search: Only reports whose name contains this text, e.g. "Ledger" or "Summary".
+            module: Only reports in this module, e.g. "Accounts" or "Projects".
             doctype: Only reports built on this DocType, e.g. "Timesheet".
             limit: Maximum number of reports to return (capped at the site's max_page_length, 500 by default).
             offset: Number of reports to skip, for paging.
@@ -80,7 +80,7 @@ class DescribeReport(MCPTool):
     def execute(self, report: str) -> dict:
         """
         Args:
-            report: Report name as returned by list_reports, e.g. "Employee Billability".
+            report: Report name as returned by list_reports, e.g. "General Ledger".
         """
         report_doc = get_permitted_report(report)
         filters, may_be_incomplete = get_report_filters(report)

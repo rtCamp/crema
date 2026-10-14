@@ -21,11 +21,10 @@ from rtcamp_mcp.mcp.registry import get_server
 def load_app_hooks():
     """Import every installed app's hooks module, as a desk page load does.
 
-    Some apps patch other apps' functions when their hooks module is imported: rtcamp replaces
-    hrms's leave-day count, pro-rating and earned-leave allocation. Outside developer mode Frappe
-    serves hooks from its cache, so a worker that has only answered API calls may never import
-    them, and hrms code a tool runs, such as its leave reports through run_report, would then
-    run without rtCamp's leave rules.
+    Some apps patch other apps' functions when their hooks module is imported. Outside
+    developer mode Frappe serves hooks from its cache, so a worker that has only answered API
+    calls may never import them, and the code a tool runs, such as a report through run_report,
+    would then run without those patches.
     Importing an already imported module does nothing, so this is cheap after the first call.
     """
     for app in frappe.get_installed_apps():

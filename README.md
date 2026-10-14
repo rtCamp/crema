@@ -11,11 +11,7 @@ The app implements the MCP server itself (JSON-RPC over HTTP POST, protocol vers
 
 ## Requirements
 
-| App | |
-| --- | --- |
-| [Frappe](https://github.com/frappe/frappe) | Required |
-| [ERPNext](https://github.com/frappe/erpnext) | Required: report filters that default to the fiscal year |
-| [Frappe Search](https://github.com/rtCamp/frappe_search) | Optional: used by `global_search` when installed |
+[Frappe](https://github.com/frappe/frappe) only: the app needs no other app. On a site that has ERPNext or HRMS, `get_user_defaults` also gives the user's company, currency, fiscal year and employee, read from those DocTypes.
 
 ## Installation
 
@@ -115,7 +111,7 @@ Every tool returns only what the user may see.
 | Tool | Returns |
 | --- | --- |
 | `get_current_user` | The user and their roles |
-| `get_user_defaults` | Today, and the user's company, currency, fiscal year and employee ID |
+| `get_user_defaults` | Today, and the user's company, currency, fiscal year and employee ID where the site has them |
 | `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields |
 | `list_documents`, `count_documents`, `search_documents` | Records, a count, or a text search |
 | `get_document` | One record with its child tables, and its link in the ERP |

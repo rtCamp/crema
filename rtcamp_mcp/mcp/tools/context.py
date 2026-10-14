@@ -11,6 +11,7 @@ import frappe
 from frappe import _
 from frappe.desk.form import load
 from frappe.utils import cint, strip_html_tags
+from frappe.utils.global_search import search
 
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
@@ -81,7 +82,7 @@ class GetDocumentHistory(MCPTool):
         tables = set(get_readable_table_fields(doc.meta))
 
         changes = []
-        # Looked up at call time so apps that override it (rtcamp does) still apply.
+        # Looked up at call time so an app that overrides it still applies.
         for version in sorted(load.get_versions(doc), key=lambda v: v.get("creation"), reverse=True)[:limit]:
             data = frappe.parse_json(version.get("data")) or {}
             fields = [
@@ -151,15 +152,9 @@ class GlobalSearch(MCPTool):
         if len(text.strip()) < 3:
             frappe.throw(_("Search text must be at least 3 characters"))
 
-        try:
-            from frappe_search.api.search import get_global_search_results
-        except ImportError:
-            from frappe.utils.global_search import search
-
-            results = search(text, limit=limit + 1, doctype=doctype or "")
-            has_more = len(results) > limit
-        else:
-            results, has_more = get_global_search_results(text=text, limit=limit, doctype=doctype or "")
+        # Frappe's own global search, which leaves out records the user can't read.
+        results = search(text, limit=limit + 1, doctype=doctype or "")
+        has_more = len(results) > limit
 
         return {
             "text": text,
