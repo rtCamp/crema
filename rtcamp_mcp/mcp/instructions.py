@@ -15,9 +15,10 @@ WRITE_TOOLS_TEXT = (
     "defaults), ask the user in one message for any other required value they haven't given, and never "
     "make up a value. Called without confirmation_token, it changes nothing and returns a preview: show the "
     "user the preview and wait for a clear yes. Only then call it again with the same arguments and the "
-    "confirmation_token, and never confirm for them. Where the preview is shown as a card, the user may "
-    "confirm or cancel it there instead: you are then told what they chose, and must not use that token "
-    "again. If it lists problems with values, fix them or ask the user, then call it again."
+    "confirmation_token, and never confirm for them. If they want something changed, call it again without "
+    "the token, with the new values: the new preview replaces the old one. Where the preview is shown as a "
+    "card, the user may confirm or cancel it there instead: you are then told what they chose, and must not "
+    "use that token again. If it lists problems with values, fix them or ask the user, then call it again."
 )
 
 

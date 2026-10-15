@@ -600,6 +600,7 @@ class TestMCP(IntegrationTestCase):
             "Called without confirmation_token, it changes nothing and returns a preview",
             "wait for a clear yes",
             "never confirm for them",
+            "If they want something changed, call it again without the token, with the new values",
             "the user may confirm or cancel it there instead: you are then told what they chose",
             "If it lists problems with values, fix them or ask the user",
         ):
