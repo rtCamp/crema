@@ -191,6 +191,12 @@ Action Log (`mcp/log.py`).
   refused. A tool without one, such as a plain function from another app, falls back to a preview
   of its arguments as they are. A newer preview of the same change replaces the older one.
   Its result includes the ERP link to what changed, as `form_url` for a record.
+- **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
+  `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
+  Confirm it calls the tool again with the token; on Cancel, `discard_confirmation`. Put any text it
+  shows in `card_labels()`, which translates it when a client reads the card, and set values with
+  `textContent`, never as HTML: they come from records. The test suite covers only what the server
+  sends the card, so check the card itself in an MCP Apps client after changing it.
 - **The class docstring is what the AI reads.** `execute()`'s type hints give the JSON Schema and
   its `Args:` section describes each argument (`mcp/schema.py`); set `input_schema` only for what
   type hints can't express. Unknown arguments are rejected, so an argument like
@@ -282,10 +288,11 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions |
 | `rtcamp_mcp/mcp/log.py` | The MCP Action Log: one row per tool call |
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
+| `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or cancels a change |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, and `collaboration` (comments, assignments, tags, notifications) |
+| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), and `confirmation` (the approval card's Cancel) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
 | `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill and MCP Action Log DocTypes |
 | `rtcamp_mcp/tests/` | Tests |

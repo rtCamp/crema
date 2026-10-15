@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approval card</title>
+<style>
+  /* Espresso (Frappe UI) defaults, as in the design. The client's own values replace them
+     (hostContext.styles.variables), so the card looks like the rest of the chat. */
+  :root {
+    color-scheme: light dark;
+    --color-background-primary: light-dark(#fff, oklch(0.205 0 0));
+    --color-background-secondary: light-dark(oklch(0.964 0 0), oklch(0.281 0 0));
+    --color-background-tertiary: light-dark(oklch(0.946 0 0), oklch(0.341 0 0));
+    --color-background-inverse: light-dark(oklch(0.205 0 0), oklch(0.979 0 0));
+    --color-background-info: light-dark(oklch(0.96 0.021 241.348), oklch(0.305 0.092 256.675));
+    --color-background-success: light-dark(oklch(0.965 0.03 155.987), oklch(0.295 0.057 157.43));
+    --color-background-warning: light-dark(oklch(0.967 0.045 91.733), oklch(0.303 0.062 60.12));
+    --color-background-danger: light-dark(oklch(0.947 0.026 17.626), oklch(0.333 0.082 22.544));
+    --color-text-primary: light-dark(oklch(0.205 0 0), oklch(0.885 0 0));
+    --color-text-secondary: light-dark(oklch(0.439 0 0), oklch(0.683 0 0));
+    --color-text-tertiary: light-dark(oklch(0.586 0 0), oklch(0.58 0 0));
+    --color-text-inverse: light-dark(#fff, oklch(0.205 0 0));
+    --color-text-info: light-dark(oklch(0.561 0.168 252.355), oklch(0.777 0.112 244.656));
+    --color-text-success: light-dark(oklch(0.53 0.122 156.15), oklch(0.766 0.089 162.244));
+    --color-text-warning: light-dark(oklch(0.612 0.136 63.758), oklch(0.763 0.137 69.783));
+    --color-text-danger: light-dark(oklch(0.497 0.185 27.335), oklch(0.727 0.169 22.177));
+    --color-border-primary: light-dark(oklch(0.946 0 0), oklch(0.26 0 0));
+    --color-ring-primary: light-dark(oklch(0.641 0.186 251.565), oklch(0.538 0.154 253.819));
+    --font-sans: InterVar, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-weight-normal: 420;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --border-radius-sm: 6px;
+    --border-radius-md: 8px;
+    --border-radius-lg: 12px;
+    --border-radius-full: 999px;
+    --shadow-sm: 0 0 1px rgb(0 0 0 / 0.2), 0 1px 3px rgb(0 0 0 / 0.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; }
+  /* Room for the card's shadow. */
+  body { padding: 2px 2px 6px; font: var(--font-weight-normal) 14px/1.45 var(--font-sans); color: var(--color-text-primary); }
+  .card { max-width: 560px; display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--color-background-primary); border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-lg); box-shadow: var(--shadow-sm); }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--color-text-secondary); }
+  #who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mark { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--border-radius-sm); background: var(--color-background-inverse); color: var(--color-text-inverse); font-size: 10px; font-weight: var(--font-weight-semibold); }
+  .badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--border-radius-full); font-size: 12px; font-weight: var(--font-weight-medium); white-space: nowrap; background: var(--color-background-secondary); color: var(--color-text-secondary); }
+  .badge.pending { background: var(--color-background-warning); color: var(--color-text-warning); }
+  .badge.working { background: var(--color-background-info); color: var(--color-text-info); }
+  .badge.done { background: var(--color-background-success); color: var(--color-text-success); }
+  .badge.failed { background: var(--color-background-danger); color: var(--color-text-danger); }
+  .heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  #action { font-size: 12px; color: var(--color-text-tertiary); }
+  #title { font-size: 18px; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+  dl { margin: 0; border-top: 1px solid var(--color-border-primary); }
+  dl div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-border-primary); font-size: 13px; }
+  dt { flex: none; max-width: 45%; color: var(--color-text-tertiary); }
+  dd { margin: 0; min-width: 0; text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #tables { display: flex; flex-direction: column; gap: 14px; }
+  h2 { margin: 0 0 6px; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--color-text-tertiary); }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--color-border-primary); text-align: left; vertical-align: top; }
+  th { font-weight: var(--font-weight-medium); color: var(--color-text-tertiary); white-space: nowrap; }
+  td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .more { margin: 6px 0 0; font-size: 12px; color: var(--color-text-tertiary); }
+  .note { margin: 0; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note.pending { background: var(--color-background-warning); }
+  .note.working { background: var(--color-background-info); }
+  .note.done { background: var(--color-background-success); }
+  .note.failed { background: var(--color-background-danger); }
+  .buttons { display: flex; align-items: center; gap: 8px; }
+  button { height: 36px; padding: 0 14px; border: 0; border-radius: var(--border-radius-md); background: var(--color-background-secondary); color: var(--color-text-primary); font: inherit; font-size: 14px; font-weight: var(--font-weight-medium); white-space: nowrap; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--color-background-tertiary); }
+  button:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #confirm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; background: var(--color-background-inverse); color: var(--color-text-inverse); }
+  #confirm:hover:not(:disabled) { opacity: 0.88; }
+  .small { margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
+  #link { font-size: 13px; }
+  a { color: var(--color-text-info); }
+  /* Last, so it wins over the display rules above. */
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card">
+  <header>
+    <div class="who"><span class="mark" id="mark" aria-hidden="true"></span><span id="who"></span></div>
+    <span class="badge" id="badge" role="status"></span>
+  </header>
+  <div class="heading">
+    <span id="action" hidden></span>
+    <span id="title" hidden></span>
+  </div>
+  <dl id="details" hidden></dl>
+  <div id="tables" hidden></div>
+  <p class="note" id="note" aria-live="polite" hidden></p>
+  <div class="buttons" id="buttons" hidden>
+    <button type="button" id="confirm"></button>
+    <button type="button" id="cancel"></button>
+  </div>
+  <p class="small" id="link" hidden></p>
+  <p class="small" id="footer" hidden></p>
+</main>
+<script>
+  "use strict";
+
+  // The card's text, in the user's language: the server puts it in (see rtcamp_mcp/mcp/card.py).
+  const L = /* labels */ {};
+
+  // What the card shows. It waits for the tool's result, which is either a preview to confirm
+  // (pending) or what the tool did (done). Confirming makes it working, then done or failed;
+  // otherwise it ends cancelled, or expired once the confirmation runs out.
+  const card = {
+    state: "waiting",
+    input: null, // the tool's arguments
+    tool: "",
+    confirmation: null, // the preview and its token, as the server returned them
+    deadline: 0,
+    user: "",
+    result: null, // what the tool returned once it ran
+    message: "", // why it wasn't done
+  };
+  let host = {}; // the client's capabilities
+  const hostContext = {};
+  let timer = null;
+
+  // MCP Apps: JSON-RPC 2.0 over postMessage with the client
+  // (github.com/modelcontextprotocol/ext-apps, specification/2026-01-26/apps.mdx).
+  const awaiting = new Map();
+  let nextId = 1;
+
+  function send(message) {
+    window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  }
+
+  function request(method, params) {
+    const id = nextId++;
+    send({ id, method, params });
+    return new Promise((resolve, reject) => awaiting.set(id, { resolve, reject }));
+  }
+
+  function notify(method, params) {
+    send({ method, params });
+  }
+
+  const requestHandlers = {
+    ping: () => ({}),
+    "ui/resource-teardown": () => {
+      stopTimer();
+      return {};
+    },
+  };
+
+  const notificationHandlers = {
+    "ui/notifications/tool-input": (params) => onToolInput(params.arguments || {}),
+    "ui/notifications/tool-result": (params) => onToolResult(params),
+    "ui/notifications/tool-cancelled": () => card.state === "waiting" && fail(L.stopped),
+    "ui/notifications/host-context-changed": (params) => applyHostContext(params),
+  };
+
+  window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (event.source !== window.parent || !message || message.jsonrpc !== "2.0") return;
+
+    if (message.method === undefined) {
+      // The answer to one of the card's requests.
+      const call = awaiting.get(message.id);
+      if (!call) return;
+      awaiting.delete(message.id);
+      if (message.error) call.reject(new Error(message.error.message || String(message.error.code)));
+      else call.resolve(message.result || {});
+      return;
+    }
+
+    const params = message.params || {};
+    if (message.id !== undefined) {
+      const handler = requestHandlers[message.method];
+      if (handler) send({ id: message.id, result: handler(params) });
+      else send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+    } else if (notificationHandlers[message.method]) {
+      notificationHandlers[message.method](params);
+    }
+  });
+
+  function onToolInput(args) {
+    card.input = args;
+    render();
+  }
+
+  function onToolResult(result) {
+    if (card.state !== "waiting") return;
+    const data = resultData(result);
+    if (result.isError) return fail(errorText(result));
+
+    if (data && data.status === "awaiting_confirmation" && data.preview) {
+      card.confirmation = data;
+      card.tool = data.tool;
+      card.user = data.user || "";
+      // The earlier of the two, so a card shown again later, or on a clock that is ahead, never
+      // offers a confirmation the server no longer takes.
+      const deadline = Date.now() + (data.expires_in || 0) * 1000;
+      card.deadline = data.expires_at ? Math.min(deadline, data.expires_at * 1000) : deadline;
+      card.state = card.deadline > Date.now() ? "pending" : "expired";
+      if (card.state === "pending") startTimer();
+    } else {
+      // The tool ran: the AI called it with the token after the user confirmed in the chat.
+      card.result = data || {};
+      card.state = "done";
+    }
+    render();
+  }
+
+  async function confirm() {
+    if (card.state !== "pending" || !canAct()) return;
+    stopTimer();
+    card.state = "working";
+    render();
+    const action = card.confirmation.preview.action;
+    const args = { ...card.input, confirmation_token: card.confirmation.confirmation_token };
+    try {
+      const result = await request("tools/call", { name: card.tool, arguments: args });
+      if (result.isError) {
+        fail(errorText(result));
+        tellModel(format(L.told_failed, action, card.message));
+        return;
+      }
+      card.result = resultData(result) || {};
+      card.state = "done";
+      render();
+      tellModel(format(L.told_done, action, JSON.stringify(card.result)));
+    } catch (error) {
+      fail(format(L.call_failed, error.message));
+      tellModel(format(L.told_failed, action, card.message));
+    }
+  }
+
+  async function cancel() {
+    if (card.state !== "pending") return;
+    stopTimer();
+    card.state = "cancelled";
+    render();
+    tellModel(format(L.told_cancelled, card.confirmation.preview.action));
+    try {
+      const args = { confirmation_token: card.confirmation.confirmation_token };
+      await request("tools/call", { name: "discard_confirmation", arguments: args });
+    } catch (error) {
+      // The token expires on its own.
+    }
+  }
+
+  function fail(message) {
+    stopTimer();
+    card.state = "failed";
+    card.message = message;
+    render();
+  }
+
+  // Tell the AI what the user did in the card, which it can't see, for its next turn.
+  function tellModel(text) {
+    request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  async function openLink(url) {
+    try {
+      await request("ui/open-link", { url });
+    } catch (error) {
+      show($("footer"), format(L.link_failed, url));
+    }
+  }
+
+  function canAct() {
+    return Boolean(host.serverTools && card.input && card.tool && card.confirmation);
+  }
+
+  function startTimer() {
+    stopTimer();
+    timer = setInterval(() => {
+      if (card.deadline > Date.now()) return renderFooter();
+      stopTimer();
+      card.state = "expired";
+      render();
+    }, 1000);
+  }
+
+  function stopTimer() {
+    clearInterval(timer);
+    timer = null;
+  }
+
+  // Rendering. Every value from the server goes in as text, never as HTML.
+
+  function render() {
+    const state = card.state;
+    const preview = card.confirmation ? card.confirmation.preview : null;
+    const record = (preview && preview.record) || resultRecord();
+    const action = preview ? preview.action : toolTitle();
+
+    $("mark").textContent = L.mark || "";
+    $("who").textContent = card.user ? L.site + " · " + card.user : L.site || "";
+    $("badge").textContent = L[state] || "";
+    $("badge").className = "badge " + state;
+    show($("action"), record ? [action, record.doctype].filter(Boolean).join(" · ") : "");
+    show($("title"), record ? recordTitle(record) : action);
+
+    const details = (preview && preview.details) || [];
+    $("details").replaceChildren(...details.map(detailRow));
+    $("details").hidden = !details.length;
+    const tables = (preview && preview.tables) || [];
+    $("tables").replaceChildren(...tables.map(tableSection));
+    $("tables").hidden = !tables.length;
+
+    const [note, tone] = noteFor(state, preview);
+    show($("note"), note);
+    $("note").className = "note " + tone;
+
+    $("buttons").hidden = !((state === "pending" || state === "working") && canAct());
+    $("confirm").textContent = action;
+    $("cancel").textContent = L.cancel || "";
+    $("confirm").disabled = $("cancel").disabled = state !== "pending";
+
+    renderLink(record);
+    renderFooter();
+  }
+
+  function noteFor(state, preview) {
+    switch (state) {
+      case "waiting":
+        return card.input && card.input.confirmation_token ? [L.working_note, "working"] : [L.preparing, ""];
+      case "pending":
+        return [preview.note || "", "pending"];
+      case "working":
+        return [L.working_note, "working"];
+      case "done":
+        return [card.user ? format(L.done_note, card.user) : "", "done"];
+      case "cancelled":
+        return [L.cancelled_note, ""];
+      case "expired":
+        return [L.expired_note, ""];
+      default:
+        return [card.message, "failed"];
+    }
+  }
+
+  function renderLink(record) {
+    const box = $("link");
+    const result = card.result || {};
+    const url = card.state === "done" ? result.form_url || result.list_url || (record && record.url) : "";
+    box.hidden = !isWebUrl(url);
+    if (box.hidden) return box.replaceChildren();
+
+    const name = result.name || (record && record.name);
+    const label = result.form_url || !result.list_url ? format(L.open_record, name, L.site) : format(L.open_list, L.site);
+    const link = element("a", "", label);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      openLink(url);
+    });
+    box.replaceChildren(link, document.createTextNode(" · " + (L.logged || "")));
+  }
+
+  function renderFooter() {
+    if (card.state !== "pending") return show($("footer"), "");
+    const left = Math.max(0, Math.ceil((card.deadline - Date.now()) / 1000));
+    const expires = format(L.expires_in, Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
+    show($("footer"), canAct() ? expires : L.confirm_in_chat + " " + expires);
+  }
+
+  function detailRow(detail) {
+    const row = element("div");
+    row.append(element("dt", "", detail.label), element("dd", "", detail.value));
+    return row;
+  }
+
+  function tableSection(table) {
+    const head = element("tr");
+    head.append(...(table.columns || []).map((column) => element("th", "", column)));
+    const body = element("tbody");
+    for (const values of table.rows || []) {
+      const row = element("tr");
+      row.append(...values.map((value) => element("td", "", value)));
+      body.append(row);
+    }
+    const grid = element("table");
+    grid.append(element("thead"), body);
+    grid.tHead.append(head);
+    const scroll = element("div", "scroll");
+    scroll.append(grid);
+
+    const section = element("section");
+    section.append(element("h2", "", table.label), scroll);
+    const more = (table.total_rows || 0) - (table.rows || []).length;
+    if (more > 0) section.append(element("p", "more", format(L.more_rows, more)));
+    return section;
+  }
+
+  function resultRecord() {
+    const result = card.result;
+    return result && result.form_url ? { doctype: result.doctype, name: result.name, url: result.form_url } : null;
+  }
+
+  function recordTitle(record) {
+    return record.title && record.title !== record.name ? record.name + " · " + record.title : record.name || "";
+  }
+
+  function toolTitle() {
+    const tool = hostContext.toolInfo && hostContext.toolInfo.tool;
+    if (!tool) return "";
+    return (tool.annotations && tool.annotations.title) || tool.title || tool.name || "";
+  }
+
+  function resultData(result) {
+    if (result.structuredContent) return result.structuredContent;
+    try {
+      return JSON.parse(result.content[0].text);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function errorText(result) {
+    const text = (result.content || []).map((block) => block.text || "").join("\n");
+    return text.replace(/^Error calling tool '[^']*': /, "");
+  }
+
+  function isWebUrl(url) {
+    return typeof url === "string" && /^https?:\/\//.test(url);
+  }
+
+  function format(text, ...values) {
+    return String(text || "").replace(/\{(\d+)\}/g, (match, index) => (values[index] === undefined ? "" : values[index]));
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function show(node, text) {
+    node.textContent = text || "";
+    node.hidden = !text;
+  }
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  // The client's theme, colours and fonts.
+  function applyHostContext(context) {
+    Object.assign(hostContext, context);
+    const root = document.documentElement;
+    if (context.theme) root.style.colorScheme = context.theme;
+    const styles = context.styles || {};
+    for (const [name, value] of Object.entries(styles.variables || {})) {
+      if (value) root.style.setProperty(name, value);
+    }
+    if (styles.css && styles.css.fonts) {
+      let fonts = $("host-fonts");
+      if (!fonts) {
+        fonts = element("style");
+        fonts.id = "host-fonts";
+        document.head.append(fonts);
+      }
+      fonts.textContent = styles.css.fonts;
+    }
+    render();
+  }
+
+  // Tell the client the card's size, so it can fit the frame to it.
+  let lastSize = "";
+  function reportSize() {
+    const box = document.body.getBoundingClientRect();
+    const width = Math.ceil(box.width);
+    const height = Math.ceil(box.height);
+    if (width + "x" + height === lastSize) return;
+    lastSize = width + "x" + height;
+    notify("ui/notifications/size-changed", { width, height });
+  }
+
+  document.documentElement.lang = L.lang || "en";
+  $("confirm").addEventListener("click", confirm);
+  $("cancel").addEventListener("click", cancel);
+  new ResizeObserver(() => requestAnimationFrame(reportSize)).observe(document.body);
+  render();
+
+  (async () => {
+    try {
+      const result = await request("ui/initialize", {
+        appInfo: { name: "rtcamp-record-approval", version: "1.0.0" },
+        appCapabilities: { availableDisplayModes: ["inline"] },
+        protocolVersion: "2026-01-26",
+      });
+      host = result.hostCapabilities || {};
+      applyHostContext(result.hostContext || {});
+      notify("ui/notifications/initialized", {});
+    } catch (error) {
+      fail(format(L.no_client, error.message));
+    }
+  })();
+</script>
+</body>
+</html>

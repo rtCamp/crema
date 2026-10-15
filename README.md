@@ -121,6 +121,7 @@ Every tool returns only what the user may see.
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
 | `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
+| `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user cancels a change. Clients that support MCP Apps hide it from the AI |
 
 **Server instructions** tell the AI how to use the tools. They are a standard [skill](#skills), `rtcamp_mcp/mcp_skills/erp-tools.md`, which admins can edit in Desk. For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
@@ -129,6 +130,8 @@ Every tool returns only what the user may see.
 Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks apply exactly as on the desk.
 
 Nothing changes until the user confirms. Called without a `confirmation_token`, a tool returns a preview of the change (what it will do, the record, and the values) and a token. The AI shows the user the preview and, only once they agree, calls the tool again with the same arguments and the token. A token works once, for the same user, tool and arguments, within 5 minutes (**Confirmation Lifetime** in MCP Settings). When the user asks for something different, the AI previews again, and the newer preview replaces the older one, whose token then can't be used. Each preview checks the same permission as the tool, so the user is never asked to confirm a change that would be refused. Once it runs, the tool returns the ERP link to what changed.
+
+In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, the preview appears in the chat as an **approval card** (`ui://rtcamp/record-approval`): the record, the values and any child rows, with Confirm and Cancel and the time left to confirm. Confirm makes the change and shows the link to it; Cancel discards the token. Either way the card tells the AI what the user chose. The card takes the client's colours and fonts, and its text is in the user's language. In other clients, the AI shows the preview as text and the user replies in the chat.
 
 | Tool | Does | Frappe checks |
 | --- | --- | --- |
@@ -274,6 +277,7 @@ Log time daily, against the project's tasks.
 - Read tools run in a read-only database transaction, so any write fails.
 - Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
 - Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments.
+- The approval card loads nothing from outside and connects to nothing: it reaches the server only through the client. It shows every value as text, never as HTML.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
 - OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
@@ -327,6 +331,7 @@ rtcamp_mcp
 │   ├── access.py      # role checks, read-only and write transactions
 │   ├── confirm.py     # confirmation tokens for the tools that change data
 │   ├── preview.py     # the previews the user confirms
+│   ├── card.py        # the approval card, an MCP Apps view (its HTML is in ui/)
 │   ├── log.py         # the MCP Action Log
 │   ├── query.py       # validation of untrusted fields, filters and ordering
 │   ├── reports.py     # report runs
@@ -337,7 +342,8 @@ rtcamp_mcp
 │       ├── context.py       # linked records, history, search, trees
 │       ├── analytics.py     # aggregation
 │       ├── reports.py       # saved reports
-│       └── collaboration.py # comments, assignments, tags, notifications
+│       ├── collaboration.py # comments, assignments, tags, notifications
+│       └── confirmation.py  # the approval card's Cancel
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes

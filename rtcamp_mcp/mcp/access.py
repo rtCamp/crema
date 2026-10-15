@@ -20,6 +20,7 @@ from frappe.utils import strip_html
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
+from rtcamp_mcp.mcp.card import TOOL_META
 from rtcamp_mcp.mcp.confirm import (
     TOKEN_ARGUMENT,
     check_confirmation,
@@ -187,13 +188,16 @@ def as_server_tool(tool: MCPTool) -> Tool:
     A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
     changes nothing: it returns the tool's preview, made in a read-only transaction, and a new
     token. With one, the token is checked and used up, and the tool runs in `write_transaction`, so a
-    call that fails leaves nothing behind. The result is converted to plain JSON types, so dates and
-    decimals reach the client as strings and numbers.
+    call that fails leaves nothing behind. Clients that support MCP Apps show its results in the
+    approval card (see card.py). The result is converted to plain JSON types, so dates and decimals
+    reach the client as strings and numbers.
     """
     description, input_schema = tool.describe()
     input_schema["additionalProperties"] = False
+    meta = tool.meta
     if tool.writes:
         input_schema.setdefault("properties", {})[TOKEN_ARGUMENT] = token_schema()
+        meta = {**TOOL_META, **(meta or {})}
 
     def guarded(**arguments):
         call = Call(tool, arguments)
@@ -209,15 +213,21 @@ def as_server_tool(tool: MCPTool) -> Tool:
             except SchemaValidationError as e:
                 frappe.throw(_("Invalid arguments: {0}").format(e.message))
 
-            values = {name: value for name, value in arguments.items() if name != TOKEN_ARGUMENT}
             token = arguments.get(TOKEN_ARGUMENT)
+            if token is not None:
+                call.confirmation = confirmation_id(token)
+            # A tool that changes data doesn't get the token, which isn't one of its own arguments. A
+            # read tool that takes one, as discard_confirmation does, gets it.
+            values = arguments
+            if tool.writes:
+                values = {name: value for name, value in arguments.items() if name != TOKEN_ARGUMENT}
             if tool.writes and token is None:
                 # Nothing changes until the user confirms the preview.
                 call.gate = FRAPPE_PERMISSION
                 result = request_confirmation(tool, values, _read_only(tool.preview, values))
                 call.previewed, call.confirmation = True, confirmation_id(result[TOKEN_ARGUMENT])
             elif tool.writes:
-                call.gate, call.confirmation = CONFIRMATION, confirmation_id(token)
+                call.gate = CONFIRMATION
                 check_confirmation(tool, values, token)
                 call.gate = FRAPPE_PERMISSION
                 with write_transaction():
@@ -241,7 +251,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
         finally:
             log_call(call)
 
-    return Tool(tool.name, description, input_schema, guarded, tool.get_annotations())
+    return Tool(tool.name, description, input_schema, guarded, tool.get_annotations(), meta)
 
 
 def _read_only(method: Callable, arguments: dict):

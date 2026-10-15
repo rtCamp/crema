@@ -13,12 +13,14 @@ is refused, and nothing runs.
 
 A new preview of the same change (the same user and tool, on the same record) replaces the one
 before it, whose token is then refused: when the user asks for something different, only what they
-were shown last can be confirmed. discard_confirmation() drops a token the user declined.
+were shown last can be confirmed. discard_confirmation() drops a token the user declined, as the
+approval card does when they click Cancel (see card.py).
 """
 
 import hashlib
 import json
 import pickle
+import time
 
 import frappe
 from frappe import _
@@ -67,6 +69,8 @@ def request_confirmation(tool: MCPTool, arguments: dict, preview: dict) -> dict:
         "preview": preview,
         TOKEN_ARGUMENT: token,
         "expires_in": seconds,
+        # Unix time, so the approval card knows when it has expired, even shown again later.
+        "expires_at": int(time.time()) + seconds,
     }
 
 
@@ -100,9 +104,16 @@ def check_confirmation(tool: MCPTool, arguments: dict, token: str) -> None:
         )
 
 
-def discard_confirmation(token: str) -> None:
-    """Drop a token, which then can't be used: the user declined the change it was for."""
-    frappe.cache.delete_value(KEY_PREFIX + token)
+def discard_confirmation(token: str) -> bool:
+    """Drop a token, which then can't be used: the user declined the change it was for. Only the
+    user it was given to can drop it. Returns whether there was such a token."""
+    key = KEY_PREFIX + token
+    # Read from Redis, not this request's copy, which may hold a token used since.
+    pending = frappe.cache.get_value(key, expires=True, use_local_cache=False)
+    if not isinstance(pending, dict) or pending.get("user") != frappe.session.user:
+        return False
+    frappe.cache.delete_value(key)
+    return True
 
 
 def confirmation_id(token: str) -> str:

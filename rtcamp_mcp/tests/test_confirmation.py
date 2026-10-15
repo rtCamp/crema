@@ -5,6 +5,8 @@ arguments only.
 Each call commits, so the fixtures are committed in setUpClass and deleted by a class cleanup.
 """
 
+import time
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now
@@ -88,6 +90,7 @@ class TestConfirmation(IntegrationTestCase):
         )
         self.assertIn("Nothing has changed yet", asked["message"])
         self.assertEqual(asked["expires_in"], 300)
+        self.assertAlmostEqual(asked["expires_at"], time.time() + 300, delta=5)
         self.assertEqual(len(asked["confirmation_token"]), TOKEN_LENGTH)
         preview = asked["preview"]
         self.assertEqual((preview["action"], preview["record"]["name"]), ("Add a comment", self.todo))

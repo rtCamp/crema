@@ -9,8 +9,9 @@ It serves tools, prompts and resources:
 - tools/list and tools/call. A tool that raises is answered with a result marked isError, carrying
   the error's message, so the AI can read why and try again.
 - prompts/list and prompts/get.
-- resources/list and resources/read, for text resources. resources/templates/list answers an
-  empty list.
+- resources/list and resources/read, for text resources, including the HTML of MCP Apps views
+  (ui:// resources, which a tool names in its _meta and clients that support MCP Apps show with its
+  result). resources/templates/list answers an empty list.
 - ping.
 
 Who may call it, and how each tool runs, are up to the endpoint and the tools (see access.py).
@@ -55,11 +56,15 @@ class Tool:
     input_schema: dict[str, Any]
     fn: Callable
     annotations: dict[str, Any] | None = None
+    # The tool's _meta, e.g. {"ui": {"resourceUri": "ui://..."}} for the view that shows its results.
+    meta: dict[str, Any] | None = None
 
     def listed(self) -> dict[str, Any]:
         tool = {"name": self.name, "description": self.description, "inputSchema": self.input_schema}
         if self.annotations:
             tool["annotations"] = self.annotations
+        if self.meta:
+            tool["_meta"] = self.meta
         return tool
 
 
@@ -95,6 +100,18 @@ class Resource:
     title: str | None = None
     description: str | None = None
     mime_type: str = "text/markdown"
+    # The _meta of its contents, e.g. {"ui": {"prefersBorder": False}} for an MCP Apps view.
+    meta: dict[str, Any] | None = None
+    # Whether resources/list lists it. A view is read by the URI its tools name, so it needn't be.
+    listed_in_resources: bool = True
+    # Makes the text when the resource is read, instead of `text`, e.g. in the user's language.
+    render: Callable[[], str] | None = None
+
+    def read(self) -> dict[str, Any]:
+        contents = {"uri": self.uri, "mimeType": self.mime_type, "text": self.render() if self.render else self.text}
+        if self.meta:
+            contents["_meta"] = self.meta
+        return contents
 
     def listed(self) -> dict[str, Any]:
         resource = {"uri": self.uri, "name": self.name, "mimeType": self.mime_type}
@@ -203,7 +220,11 @@ class MCPServer:
             case "prompts/get":
                 return self.get_prompt(params)
             case "resources/list":
-                return {"resources": [resource.listed() for resource in self.resources.values()]}
+                return {
+                    "resources": [
+                        resource.listed() for resource in self.resources.values() if resource.listed_in_resources
+                    ]
+                }
             case "resources/read":
                 return self.read_resource(params)
             case "resources/templates/list":
@@ -268,7 +289,7 @@ class MCPServer:
         resource = self.resources.get(uri)
         if not resource:
             raise RPCError(RESOURCE_NOT_FOUND, f"Resource not found: {uri}")
-        return {"contents": [{"uri": resource.uri, "mimeType": resource.mime_type, "text": resource.text}]}
+        return {"contents": [resource.read()]}
 
 
 def tool_result(output: Any) -> dict:

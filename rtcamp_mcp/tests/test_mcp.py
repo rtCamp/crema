@@ -61,6 +61,8 @@ TOOLS = {
     "global_search",
     "get_tree",
     "get_skill",
+    # Only the approval card calls it: MCP Apps clients hide it from the AI.
+    "discard_confirmation",
 }
 # This app's tools that change data, which users who may write get as well.
 WRITE_TOOLS = {
@@ -598,6 +600,7 @@ class TestMCP(IntegrationTestCase):
             "Called without confirmation_token, it changes nothing and returns a preview",
             "wait for a clear yes",
             "never confirm for them",
+            "the user may confirm or cancel it there instead: you are then told what they chose",
             "If it lists problems with values, fix them or ask the user",
         ):
             self.assertIn(rule, instructions(server))

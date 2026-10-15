@@ -261,6 +261,46 @@ class TestServer(UnitTestCase):
         self.assertEqual(self.error("resources/read", {"uri": "erp://test/nope"})["code"], RESOURCE_NOT_FOUND)
         self.assertEqual(self.error("resources/read", {})["code"], INVALID_PARAMS)
 
+    # MCP Apps
+
+    def test_a_tool_names_its_view_in_its_meta(self):
+        meta = {"ui": {"resourceUri": "ui://test/view"}}
+        self.server.add_tool(Tool("show", "Show it.", {"type": "object"}, lambda: {}, meta=meta))
+        tools = {tool["name"]: tool for tool in rpc(self.server, "tools/list")["result"]["tools"]}
+        self.assertEqual(tools["show"]["_meta"], meta)
+        self.assertNotIn("_meta", tools["add"])
+
+    def test_a_view_is_rendered_when_read_and_not_listed(self):
+        texts = iter(("<p>First</p>", "<p>Second</p>"))
+        view = Resource(
+            "ui://test/view",
+            "view",
+            "",
+            mime_type="text/html;profile=mcp-app",
+            meta={"ui": {"prefersBorder": False}},
+            listed_in_resources=False,
+            render=lambda: next(texts),
+        )
+        self.server.add_resource(view)
+        self.assertEqual(rpc(self.server, "resources/list")["result"], {"resources": []})
+        read = rpc(self.server, "resources/read", {"uri": "ui://test/view"})["result"]
+        self.assertEqual(
+            read,
+            {
+                "contents": [
+                    {
+                        "uri": "ui://test/view",
+                        "mimeType": "text/html;profile=mcp-app",
+                        "text": "<p>First</p>",
+                        "_meta": {"ui": {"prefersBorder": False}},
+                    }
+                ]
+            },
+        )
+        # Made again on each read, e.g. in the reader's language.
+        second = rpc(self.server, "resources/read", {"uri": "ui://test/view"})["result"]["contents"][0]["text"]
+        self.assertEqual(second, "<p>Second</p>")
+
 
 class TestSchema(UnitTestCase):
     def test_type_hints_become_json_schema(self):

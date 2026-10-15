@@ -67,6 +67,9 @@ class MCPTool:
     # Annotations that differ from the kind's, e.g. {"readOnlyHint": False} for a read tool that
     # starts background work.
     annotations: ClassVar[dict[str, bool] | None] = None
+    # The tool's MCP _meta, e.g. {"ui": {"resourceUri": "ui://..."}} for the MCP Apps view that shows
+    # its results. A tool that changes data is shown in the approval card unless it names its own.
+    meta: ClassVar[dict[str, Any] | None] = None
 
     def execute(self, **arguments: Any) -> Any:
         """Do what the tool does, as the session user, and return a JSON-able result."""
