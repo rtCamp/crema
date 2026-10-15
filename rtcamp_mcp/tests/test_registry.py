@@ -21,6 +21,7 @@ from rtcamp_mcp.tests.test_mcp import (
     TOOLS,
     WRITE_TOOLS,
     call_tool,
+    confirmed_call,
     delete_call_logs,
     hooked_tools,
     make_user,
@@ -242,7 +243,7 @@ class TestRegistry(IntegrationTestCase):
         self.assertEqual(tool_names(reader_server), TOOLS | {"closed_todos", "count_todos"})
         self.assertLessEqual(CLASS_TOOLS, tool_names(writer_server))
         instructions = rpc(writer_server, "initialize")["result"]["instructions"]
-        self.assertIn("close_todo. They save as soon as they are called.", instructions)
+        self.assertIn("close_todo. Before calling one", instructions)
 
         frappe.set_user(READER)  # reaching the tool anyway, they are told only that they may not
         refused = call_tool("close_todo", server=writer_server, todo=self.todo)
@@ -256,7 +257,7 @@ class TestRegistry(IntegrationTestCase):
         self.assertIsInstance(counted["structuredContent"]["count"], int)
         self.assertIn("Invalid arguments", call_tool("count_todos", server=server, status="Done")["content"][0]["text"])
 
-        closed = call_tool("close_todo", server=server, todo=self.todo)
+        closed = confirmed_call("close_todo", server=server, todo=self.todo)
         self.assertEqual(closed["structuredContent"], {"todo": self.todo, "status": "Closed"})
         frappe.db.rollback()  # it was committed by the tool, not left to the request
         self.assertEqual(frappe.db.get_value("ToDo", self.todo, "status"), "Closed")

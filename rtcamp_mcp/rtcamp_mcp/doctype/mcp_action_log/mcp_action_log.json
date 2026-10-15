@@ -14,6 +14,7 @@
   "column_break_result",
   "result",
   "gate",
+  "confirmation",
   "ref_doctype",
   "ref_name",
   "call_section",
@@ -73,12 +74,13 @@
    "fieldtype": "Column Break"
   },
   {
+   "description": "Preview: a tool that changes data returned a preview for the user to confirm, and changed nothing.",
    "fieldname": "result",
    "fieldtype": "Select",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Result",
-   "options": "Success\nDenied\nError",
+   "options": "Success\nPreview\nDenied\nError",
    "read_only": 1,
    "reqd": 1,
    "search_index": 1
@@ -89,8 +91,16 @@
    "fieldname": "gate",
    "fieldtype": "Select",
    "label": "Gate",
-   "options": "\nMCP access\nWrite access\nFrappe permission",
+   "options": "\nMCP access\nWrite access\nConfirmation\nFrappe permission",
    "read_only": 1
+  },
+  {
+   "description": "Shared by a preview and the call that confirmed it.",
+   "fieldname": "confirmation",
+   "fieldtype": "Data",
+   "label": "Confirmation ID",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "ref_doctype",
@@ -151,7 +161,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-15 12:00:00.000000",
+ "modified": "2026-10-15 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Action Log",

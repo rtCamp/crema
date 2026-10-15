@@ -22,6 +22,7 @@ class TestMCPSettings(UnitTestCase):
             "max_page_length",
             "max_report_rows",
             "max_client_registrations_per_hour",
+            "confirmation_seconds",
         ):
             with self.assertRaises(frappe.ValidationError, msg=fieldname):
                 settings(**{fieldname: 0}).validate()

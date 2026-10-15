@@ -27,14 +27,15 @@ class MCPActionLog(Document):
         arguments: DF.Code | None
         client: DF.Data | None
         client_id: DF.Data | None
+        confirmation: DF.Data | None
         duration_ms: DF.Int
-        gate: DF.Literal["", "MCP access", "Write access", "Frappe permission"]
+        gate: DF.Literal["", "MCP access", "Write access", "Confirmation", "Frappe permission"]
         kind: DF.Literal["read", "write", "irreversible", "destructive"]
         message: DF.SmallText | None
         ref_doctype: DF.Link | None
         ref_name: DF.DynamicLink | None
         response_bytes: DF.Int
-        result: DF.Literal["Success", "Denied", "Error"]
+        result: DF.Literal["Success", "Preview", "Denied", "Error"]
         tool: DF.Data
         user: DF.Link
     # end: auto-generated types

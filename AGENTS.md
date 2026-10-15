@@ -151,7 +151,8 @@ Plain `pytest` does not work: the tests need a Frappe site.
   on Frappe's per-test rollback: create fixtures in `setUpClass`, commit them, and delete them in a
   class cleanup, matching them by a unique prefix (see `TestMCP` in `tests/test_mcp.py`).
 - **Call tools the way a client does**: through the server, with the `rpc` and `call_tool` helpers
-  in `tests/test_mcp.py`, not by calling the Python function. Calling it directly skips the access
+  in `tests/test_mcp.py` (`confirmed_call` for a tool that changes data: the preview, then the call
+  with its token), not by calling the Python function. Calling it directly skips the access
   checks, argument validation, transaction and action log row you are meant to be testing.
 - **Tool calls write MCP Action Log rows**, which later calls commit. A class that calls tools
   deletes its users' rows in a class cleanup, with `delete_call_logs` from `tests/test_mcp.py`.
@@ -182,6 +183,14 @@ Action Log (`mcp/log.py`).
 - **`kind` decides how a tool runs.** A `read` tool runs in a read-only transaction, where any
   write fails. Every other kind (`write`, `irreversible`, `destructive`) is offered only to users
   who may write and runs in a transaction of its own. A tool never commits.
+- **Tools that change data are confirmed first** (`mcp/confirm.py`). Called without a
+  `confirmation_token`, the server runs the tool's `preview()` read-only and returns it with a
+  single-use token; only a second call with the token and the same arguments runs `execute()`.
+  Give every such tool a `preview()` built with `mcp/preview.py`, which checks the permission
+  `execute()` needs (`record_preview` does), so the user never confirms a change that is then
+  refused. A tool without one, such as a plain function from another app, falls back to a preview
+  of its arguments as they are. A newer preview of the same change replaces the older one.
+  Its result includes the ERP link to what changed, as `form_url` for a record.
 - **The class docstring is what the AI reads.** `execute()`'s type hints give the JSON Schema and
   its `Args:` section describes each argument (`mcp/schema.py`); set `input_schema` only for what
   type hints can't express. Unknown arguments are rejected, so an argument like
@@ -272,6 +281,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/instructions.py` | The server instructions, from the skills |
 | `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions |
 | `rtcamp_mcp/mcp/log.py` | The MCP Action Log: one row per tool call |
+| `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |

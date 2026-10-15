@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for the rtCamp ERP. MCP clients such as Claude, VS Code and Cursor use it to work with ERP data as the signed-in user, with that user's permissions.
 
-- Most tools only read. A few change data directly: comments, assignments, tags and notifications (see [Changing data](#changing-data)).
+- Most tools only read. A few change data, once the user has confirmed a preview of the change: comments, assignments, tags and notifications (see [Changing data](#changing-data)).
 - Other apps can add their own tools (see [Tools from other apps](#tools-from-other-apps)).
 
 **Endpoint:** `https://<site>/mcp`
@@ -126,7 +126,9 @@ Every tool returns only what the user may see.
 
 ### Changing data
 
-Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks apply exactly as on the desk. The AI asks the user before calling one.
+Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks apply exactly as on the desk.
+
+Nothing changes until the user confirms. Called without a `confirmation_token`, a tool returns a preview of the change (what it will do, the record, and the values) and a token. The AI shows the user the preview and, only once they agree, calls the tool again with the same arguments and the token. A token works once, for the same user, tool and arguments, within 5 minutes (**Confirmation Lifetime** in MCP Settings). When the user asks for something different, the AI previews again, and the newer preview replaces the older one, whose token then can't be used. Each preview checks the same permission as the tool, so the user is never asked to confirm a change that would be refused. Once it runs, the tool returns the ERP link to what changed.
 
 | Tool | Does | Frappe checks |
 | --- | --- | --- |
@@ -155,7 +157,10 @@ rtcamp_mcp_tools = ["my_app.mcp"]
 ```python
 # my_app/mcp.py
 import frappe
+from frappe import _
+from frappe.utils import get_url_to_form
 
+from rtcamp_mcp.mcp.preview import make_preview, record_preview
 from rtcamp_mcp.mcp.tool import MCPTool, register
 
 
@@ -190,16 +195,22 @@ class CompleteTask(MCPTool):
         doc = frappe.get_doc("Task", task)
         doc.status = "Completed"
         doc.save()  # checks the user's write permission
-        return {"task": doc.name, "status": doc.status}
+        return {"task": doc.name, "status": doc.status, "form_url": get_url_to_form("Task", doc.name)}
+
+    def preview(self, task: str) -> dict:
+        """What the user confirms first. Checks the permission execute() needs."""
+        return make_preview(_("Complete a task"), record_preview("Task", task, "write"), [(_("Status"), "Completed")])
 ```
 
 - **The class docstring is what the AI reads.** `execute()`'s type hints and its `Args:` give the arguments. Set `input_schema` (a JSON Schema) for what type hints can't express, such as a list of allowed values.
 - **`kind`** says what the tool does to data: `read` (the default), `write`, `irreversible` (can't be undone, such as submitting) or `destructive` (deletes or removes). It sets the annotations clients see.
 - **Read tools** need MCP User and run in a read-only transaction.
-- **Every other kind** also needs MCP Write User, and only those users are offered it. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.
+- **Every other kind** also needs MCP Write User, and only those users are offered it. It runs only once the user has confirmed its preview. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.
+- **`preview()`** describes the change the user confirms. It takes `execute()`'s arguments, runs read-only, and should check the permission `execute()` will need, as `record_preview` does. Child rows go in `make_table()`. Without one, the user is shown the tool's arguments as they are.
+- **Return the ERP link** to what changed, as `form_url` for a record (`frappe.utils.get_url_to_form`).
 - **Apply the user's permissions** with `frappe.get_list`, `doc.check_permission` and `doc.save()`. Don't use `frappe.get_all` or `ignore_permissions`.
 - Start tool names with the app's name. A tool can't replace an existing one: one that can't be used is skipped and logged in the Error Log.
-- A hook entry can also name one class (`"my_app.mcp.OpenTasks"`), or a plain function, for an app that doesn't import rtcamp_mcp. A function in `rtcamp_mcp_tools` is a read tool, and one in `rtcamp_mcp_write_tools` changes data (annotated as destructive). Its docstring and type hints describe it, as for `execute()`.
+- A hook entry can also name one class (`"my_app.mcp.OpenTasks"`), or a plain function, for an app that doesn't import rtcamp_mcp. A function in `rtcamp_mcp_tools` is a read tool, and one in `rtcamp_mcp_write_tools` changes data (annotated as destructive), and its preview shows its arguments as they are. Its docstring and type hints describe it, as for `execute()`.
 - Run `migrate` after adding or changing a tool: it has every worker load the tools again.
 
 ## Skills
@@ -262,6 +273,7 @@ Log time daily, against the project's tasks.
 
 - Read tools run in a read-only database transaction, so any write fails.
 - Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
+- Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
 - OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
@@ -280,12 +292,13 @@ System Managers set the limits in **MCP Settings** (`/app/mcp-settings`). Change
 | Max Rows | 500 | Most rows any listing returns |
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client registrations allowed from one IP |
+| Confirmation Lifetime (Seconds) | 300 | How long the user has to confirm a change the AI has previewed |
 
 The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success, Denied with the gate that refused the call, or Error with its message. It also has the duration, the response size, and the arguments. Arguments named like passwords, secrets, tokens or keys are masked, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. Arguments named like passwords, secrets, tokens or keys are masked, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
@@ -312,6 +325,8 @@ rtcamp_mcp
 │   ├── instructions.py # the server instructions, from the skills
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions
+│   ├── confirm.py     # confirmation tokens for the tools that change data
+│   ├── preview.py     # the previews the user confirms
 │   ├── log.py         # the MCP Action Log
 │   ├── query.py       # validation of untrusted fields, filters and ordering
 │   ├── reports.py     # report runs

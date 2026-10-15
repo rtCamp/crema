@@ -2,9 +2,11 @@
 The MCP Action Log: one row per tool call, whatever came of it (see as_server_tool in access.py).
 
 A row records who called which tool, from which client, on which record, and what came of it:
-Success; Denied, with the gate that refused the call; or Error, with its message. It also records
-how long the call took, how big the answer was, and the arguments, with secrets masked and long
-text cut.
+Success; Preview, when a tool that changes data returned a preview to be confirmed instead (see
+confirm.py); Denied, with the gate that refused the call; or Error, with its message. It also
+records how long the call took, how big the answer was, the arguments, with secrets masked and long
+text cut, and for the tools that change data, the ID of the confirmation, which the preview and the
+confirmed call share.
 
 The row is written once the call's own transaction has been committed or rolled back, so calls
 that fail or are refused are logged as well, and the request commits it. A row that can't be
@@ -14,6 +16,7 @@ written goes to the Error Log instead: logging never changes what a call returns
 import json
 import re
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 import frappe
@@ -22,9 +25,14 @@ from frappe.utils import strip_html
 from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, API_KEY_HEADER
 
-SUCCESS, DENIED, ERROR = "Success", "Denied", "Error"
+SUCCESS, PREVIEW, DENIED, ERROR = "Success", "Preview", "Denied", "Error"
 # The gates a call passes, in order. A call refused at one is logged as Denied, with its name.
-MCP_ACCESS, WRITE_ACCESS, FRAPPE_PERMISSION = "MCP access", "Write access", "Frappe permission"
+MCP_ACCESS, WRITE_ACCESS, CONFIRMATION, FRAPPE_PERMISSION = (
+    "MCP access",
+    "Write access",
+    "Confirmation",
+    "Frappe permission",
+)
 
 # Arguments named like this hold secrets, so their values are masked.
 SECRET_NAME = re.compile(r"password|passwd|secret|token|api_?key|authori[sz]ation", re.IGNORECASE)
@@ -37,59 +45,62 @@ MAX_MESSAGE = 1000
 MAX_DATA = 140
 
 
-def log_call(
-    tool: MCPTool,
-    arguments: dict,
-    started: float,
-    response_bytes: int = 0,
-    error: BaseException | None = None,
-    gate: str | None = None,
-) -> None:
-    """Write the call's row.
+@dataclass
+class Call:
+    """One tool call, as it goes along: what the action log records of it."""
 
-    Args:
-        tool: The tool that was called.
-        arguments: The arguments it was called with.
-        started: When the call started, from time.monotonic().
-        response_bytes: The size of the answer, as JSON.
-        error: What the call raised, if anything.
-        gate: The gate the call had reached: a refusal there is logged as Denied, with this gate.
-    """
+    tool: MCPTool
+    arguments: dict
+    started: float = field(default_factory=time.monotonic)
+    # The gate the call has reached: a refusal there is logged as Denied, with this gate. None
+    # while the arguments are checked, since arguments that don't fit are an error, not a refusal.
+    gate: str | None = MCP_ACCESS
+    response_bytes: int = 0
+    # What the call raised, if anything.
+    error: BaseException | None = None
+    # Whether it returned a preview to be confirmed, instead of running.
+    previewed: bool = False
+    # The ID of the confirmation it was given or used (see confirm.confirmation_id).
+    confirmation: str | None = None
+
+    @property
+    def result(self) -> str:
+        if self.error is None:
+            return PREVIEW if self.previewed else SUCCESS
+        if self.gate and isinstance(self.error, frappe.PermissionError | frappe.AuthenticationError):
+            return DENIED
+        return ERROR
+
+
+def log_call(call: Call) -> None:
+    """Write the call's row."""
     try:
-        result = call_result(error, gate)
-        ref_doctype, ref_name = call_record(arguments)
+        ref_doctype, ref_name = call_record(call.arguments)
         client, client_id = call_client()
         row = frappe.get_doc(
             {
                 "doctype": ACTION_LOG_DOCTYPE,
-                "tool": tool.name[:MAX_DATA],
-                "kind": tool.kind,
+                "tool": call.tool.name[:MAX_DATA],
+                "kind": call.tool.kind,
                 "user": frappe.session.user,
                 "client": client,
                 "client_id": client_id,
-                "result": result,
-                "gate": gate if result == DENIED else None,
+                "result": call.result,
+                "gate": call.gate if call.result == DENIED else None,
+                "confirmation": call.confirmation,
                 "ref_doctype": ref_doctype,
                 "ref_name": ref_name,
-                "duration_ms": round((time.monotonic() - started) * 1000),
-                "response_bytes": response_bytes,
-                "message": strip_html(str(error))[:MAX_MESSAGE] if error else None,
-                "arguments": arguments_json(arguments),
+                "duration_ms": round((time.monotonic() - call.started) * 1000),
+                "response_bytes": call.response_bytes,
+                "message": strip_html(str(call.error))[:MAX_MESSAGE] if call.error else None,
+                "arguments": arguments_json(call.arguments),
             }
         )
         # Every caller's calls are logged, though only System Managers may read the log and no one
         # may add rows to it. Links aren't checked: a call may name a record that doesn't exist.
         row.insert(ignore_permissions=True, ignore_links=True)
     except Exception:
-        frappe.log_error(f"MCP call to {tool.name} was not logged")
-
-
-def call_result(error: BaseException | None, gate: str | None) -> str:
-    if error is None:
-        return SUCCESS
-    if gate and isinstance(error, frappe.PermissionError | frappe.AuthenticationError):
-        return DENIED
-    return ERROR
+        frappe.log_error(f"MCP call to {call.tool.name} was not logged")
 
 
 def call_record(arguments: dict) -> tuple[str | None, str | None]:

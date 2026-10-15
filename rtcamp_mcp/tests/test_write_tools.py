@@ -12,7 +12,7 @@ from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import get_server
-from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, rpc
+from rtcamp_mcp.tests.test_mcp import call_tool, confirmed_call, delete_call_logs, make_user, rpc
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
 
 READER = "mcp-write-tools-reader@example.com"
@@ -76,8 +76,15 @@ class TestWriteTools(IntegrationTestCase):
         super().tearDown()
 
     def call(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
+        """Call the tool as `as_user`, who confirms its preview."""
         frappe.set_user(as_user)
-        return call_tool(tool, server=get_server(), **arguments)
+        return confirmed_call(tool, server=get_server(), **arguments)
+
+    def preview(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
+        frappe.set_user(as_user)
+        result = call_tool(tool, server=get_server(), **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]["preview"]
 
     def data(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
         result = self.call(tool, as_user, **arguments)
@@ -140,7 +147,7 @@ class TestWriteTools(IntegrationTestCase):
     def test_only_the_assignee_completes_an_assignment(self):
         self.call("assign_to", as_user="Administrator", doctype="ToDo", name=self.own_todo, users=["Administrator"])
         result = self.call("complete_assignment", doctype="ToDo", name=self.own_todo)
-        self.assertFalse(result.get("isError"), result)
+        self.assert_refused(result, "You have no open assignment on this record.")
         self.assertEqual(
             frappe.db.get_value("ToDo", {"reference_name": self.own_todo, "allocated_to": "Administrator"}, "status"),
             "Open",
@@ -172,6 +179,34 @@ class TestWriteTools(IntegrationTestCase):
             frappe.db.get_value("ToDo", {"reference_name": self.own_todo, "allocated_to": WRITER}, "status"),
             "Closed",
         )
+
+    def test_previews_say_what_will_change(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        comments = {"reference_name": self.own_todo, "comment_type": "Comment"}
+        assignments = {"reference_name": self.admin_todo, "allocated_to": READER}
+        before = frappe.db.count("Comment", comments), frappe.db.count("ToDo", assignments)
+
+        preview = self.preview("add_comment", **record, comment="Looks good")
+        self.assertEqual(preview["action"], "Add a comment")
+        self.assertEqual(preview["record"]["name"], self.own_todo)
+        self.assertTrue(preview["record"]["url"].endswith(f"/{self.own_todo}"))
+        self.assertEqual(preview["details"], [{"label": "Comment", "value": "Looks good"}])
+
+        # READER can't read Administrator's ToDo, so assigning them shares it with them, and the preview
+        # says so.
+        admin_record = {"doctype": "ToDo", "name": self.admin_todo}
+        preview = self.preview("assign_to", as_user="Administrator", **admin_record, users=[READER], priority="High")
+        self.assertIn(READER, preview["details"][0]["value"])
+        self.assertIn({"label": "Priority", "value": "High"}, preview["details"])
+        self.assertIn("will be given read access", preview["note"])
+
+        self.assertIn("is a new tag", self.preview("add_tag", as_user="Administrator", **record, tag=TAG)["note"])
+        self.assertIn(
+            "isn't assigned",
+            self.call("remove_assignment", **record, user=READER)["content"][0]["text"],
+        )
+        # None of them changed anything.
+        self.assertEqual((frappe.db.count("Comment", comments), frappe.db.count("ToDo", assignments)), before)
 
     def test_tags_are_added_and_removed(self):
         record = {"doctype": "ToDo", "name": self.own_todo}

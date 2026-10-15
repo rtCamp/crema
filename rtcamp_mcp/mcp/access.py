@@ -4,14 +4,13 @@ Who may use the MCP server, and how its tools are run.
 Every tool is served through `as_server_tool`, which re-checks access on each call. A read tool
 runs inside `read_only_transaction`, so the database rejects any write the tool attempts. A tool
 of any other kind, which only users who may write get (see `can_write`), runs in a transaction of
-its own, rolled back if the tool fails. Both stop any single query that runs longer than the
-max_statement_seconds setting. Each call, whatever came of it, is logged in the MCP Action Log
-(see log.py).
+its own, rolled back if the tool fails, and only once the user has confirmed its preview (see
+confirm.py). Both stop any single query that runs longer than the max_statement_seconds setting.
+Each call, whatever came of it, is logged in the MCP Action Log (see log.py).
 """
 
 import functools
 import json
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -21,7 +20,14 @@ from frappe.utils import strip_html
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
-from rtcamp_mcp.mcp.log import FRAPPE_PERMISSION, MCP_ACCESS, WRITE_ACCESS, log_call
+from rtcamp_mcp.mcp.confirm import (
+    TOKEN_ARGUMENT,
+    check_confirmation,
+    confirmation_id,
+    request_confirmation,
+    token_schema,
+)
+from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, WRITE_ACCESS, Call, log_call
 from rtcamp_mcp.mcp.server import Tool
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -175,57 +181,77 @@ def as_server_tool(tool: MCPTool) -> Tool:
 
     Each call is re-authorised (for a tool that changes data, `can_write` as well), validated
     against the input schema, which allows no other arguments, and logged in the MCP Action Log,
-    with the gate that refused it if one did. A read tool runs inside
-    `read_only_transaction`, on the read replica when one is configured; any other kind runs in
-    `write_transaction`, so a call that fails leaves nothing behind. The result is converted to
-    plain JSON types, so dates and decimals reach the client as strings and numbers.
+    with the gate that refused it if one did. A read tool runs inside `read_only_transaction`, on
+    the read replica when one is configured.
+
+    A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
+    changes nothing: it returns the tool's preview, made in a read-only transaction, and a new
+    token. With one, the token is checked and used up, and the tool runs in `write_transaction`, so a
+    call that fails leaves nothing behind. The result is converted to plain JSON types, so dates and
+    decimals reach the client as strings and numbers.
     """
     description, input_schema = tool.describe()
     input_schema["additionalProperties"] = False
-
-    def run(arguments: dict):
-        if tool.writes:
-            with write_transaction():
-                return tool.execute(**arguments)
-
-        def read():
-            with read_only_transaction():
-                return tool.execute(**arguments)
-
-        return frappe.read_only()(read)()
+    if tool.writes:
+        input_schema.setdefault("properties", {})[TOKEN_ARGUMENT] = token_schema()
 
     def guarded(**arguments):
-        started, size, error, gate = time.monotonic(), 0, None, MCP_ACCESS
+        call = Call(tool, arguments)
         try:
             check_mcp_access()
             if tool.writes:
-                gate = WRITE_ACCESS
+                call.gate = WRITE_ACCESS
                 if not can_write():
                     frappe.throw(not_allowed_to_write(), frappe.PermissionError)
-            # Arguments that don't fit the schema are an error, not a refusal.
-            gate = None
+            call.gate = None
             try:
                 validate(instance=arguments, schema=input_schema)
             except SchemaValidationError as e:
                 frappe.throw(_("Invalid arguments: {0}").format(e.message))
 
-            gate = FRAPPE_PERMISSION
-            response = frappe.as_json(run(arguments), indent=None)
-            size = len(response)
+            values = {name: value for name, value in arguments.items() if name != TOKEN_ARGUMENT}
+            token = arguments.get(TOKEN_ARGUMENT)
+            if tool.writes and token is None:
+                # Nothing changes until the user confirms the preview.
+                call.gate = FRAPPE_PERMISSION
+                result = request_confirmation(tool, values, _read_only(tool.preview, values))
+                call.previewed, call.confirmation = True, confirmation_id(result[TOKEN_ARGUMENT])
+            elif tool.writes:
+                call.gate, call.confirmation = CONFIRMATION, confirmation_id(token)
+                check_confirmation(tool, values, token)
+                call.gate = FRAPPE_PERMISSION
+                with write_transaction():
+                    result = tool.execute(**values)
+            else:
+                call.gate = FRAPPE_PERMISSION
+                result = _read_only(tool.execute, values)
+
+            response = frappe.as_json(result, indent=None)
+            call.response_bytes = len(response)
             return json.loads(response)
         except Exception as e:
-            error = _with_message(e)
-            if error is e:
+            call.error = _with_message(e)
+            if call.error is e:
                 raise
-            raise error from e
+            raise call.error from e
         except BaseException as e:
             # A timeout or a shutdown: logged as an error on the way out.
-            error = e
+            call.error = e
             raise
         finally:
-            log_call(tool, arguments, started, size, error, gate)
+            log_call(call)
 
     return Tool(tool.name, description, input_schema, guarded, tool.get_annotations())
+
+
+def _read_only(method: Callable, arguments: dict):
+    """Call `method` in a read-only transaction, on the read replica when one is configured."""
+
+    def read():
+        with read_only_transaction():
+            return method(**arguments)
+
+    return frappe.read_only()(read)()
 
 
 def _with_message(error: Exception) -> Exception:

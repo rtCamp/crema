@@ -9,6 +9,7 @@ from typing import ClassVar
 import frappe
 from frappe import _
 
+from rtcamp_mcp.mcp.preview import make_preview
 from rtcamp_mcp.mcp.tool import MCPTool, register
 
 NOT_A_TOOL = "only functions can be tools"
@@ -33,10 +34,34 @@ def add_todo(description: str) -> dict:
     return {"name": todo.insert(ignore_permissions=True).name}
 
 
-def add_todo_then_fail(description: str) -> dict:
+class AddTodo(MCPTool):
+    """Add a ToDo.
+
+    The same as add_todo, as a class, which can describe the change in its own preview.
+    """
+
+    name = "add_todo"
+    kind = "write"
+
+    def execute(self, description: str) -> dict:
+        """
+        Args:
+            description: What is to be done.
+        """
+        return add_todo(description)
+
+    def preview(self, description: str) -> dict:
+        return make_preview("Add a ToDo", details=[("Description", description)])
+
+
+class AddTodoThenFail(AddTodo):
     """Add a ToDo, then fail."""
-    add_todo(description)
-    frappe.throw(_("Something went wrong after the ToDo was added"))
+
+    name = "add_todo_then_fail"
+
+    def execute(self, description: str) -> dict:
+        add_todo(description)
+        frappe.throw(_("Something went wrong after the ToDo was added"))
 
 
 def get_document(doctype: str, name: str) -> dict:
@@ -83,6 +108,9 @@ class CloseTodo(MCPTool):
         # Skips permission checks, as add_todo does, so the tests don't depend on the site's ToDo rules.
         doc.save(ignore_permissions=True)
         return {"todo": todo, "status": doc.status}
+
+    def preview(self, todo: str) -> dict:
+        return make_preview("Close a ToDo", details=[("ToDo", todo)])
 
 
 @register

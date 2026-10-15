@@ -13,7 +13,9 @@ their hooks.py:
         "my_app.mcp.add_todo",         # a plain function that changes data (kind destructive)
     ]
 
-A class says itself what kind of tool it is (see tool.py), whichever hook lists it. A tool whose
+A class says itself what kind of tool it is (see tool.py), whichever hook lists it. A plain
+function in rtcamp_mcp_write_tools can't describe its changes, so the user confirms its arguments
+as they are (the default preview). A tool whose
 name is already taken, or that can't be served, is left out and recorded in the Error Log, so one
 app's mistake can't break the server; this app's own tools come first, so no app can replace them.
 

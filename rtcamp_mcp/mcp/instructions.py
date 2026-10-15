@@ -11,10 +11,12 @@ reads with get_skill, and the tools that change data.
 GUIDES_TEXT = "Guides: before you act on a request one of these covers, read it with get_skill."
 
 WRITE_TOOLS_TEXT = (
-    "Tools that change data: {tools}. They save as soon as they are called. Before calling one, look up "
-    "what you can (record IDs, the user's defaults), ask the user in one message for any other required "
-    "value they haven't given, and never make up a value. Then tell them exactly what it will change and "
-    "wait for them to agree. If it lists problems with values, fix them or ask the user, then call it again."
+    "Tools that change data: {tools}. Before calling one, look up what you can (record IDs, the user's "
+    "defaults), ask the user in one message for any other required value they haven't given, and never "
+    "make up a value. Called without confirmation_token, it changes nothing and returns a preview: show the "
+    "user the preview and wait for a clear yes. Only then call it again with the same arguments and the "
+    "confirmation_token, and never confirm for them. If it lists problems with values, fix them or ask the "
+    "user, then call it again."
 )
 
 

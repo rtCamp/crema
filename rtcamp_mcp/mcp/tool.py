@@ -26,7 +26,8 @@ does to data, which decides its annotations and how it runs (see access.py):
 - destructive: deletes or removes something.
 
 Every kind but read is offered only to users who may write, and runs in a transaction of its own.
-A tool never commits: access.py does, once the call succeeds.
+A tool never commits: access.py does, once the call succeeds. It also runs only once the user has
+confirmed what preview() says it will do (see confirm.py and preview.py).
 """
 
 import inspect
@@ -36,6 +37,7 @@ from typing import Any, ClassVar
 
 import frappe
 
+from rtcamp_mcp.mcp.preview import arguments_preview
 from rtcamp_mcp.mcp.schema import describe_function, parse_docstring
 
 READ = "read"
@@ -69,6 +71,16 @@ class MCPTool:
     def execute(self, **arguments: Any) -> Any:
         """Do what the tool does, as the session user, and return a JSON-able result."""
         raise NotImplementedError
+
+    def preview(self, **arguments: Any) -> dict:
+        """For a tool that changes data, what the user confirms before it runs: a preview from
+        preview.make_preview(). It takes execute()'s arguments and runs in a read-only transaction.
+        Check the permission execute() will need, as preview.record_preview() does, so the user is
+        never asked to confirm a change that would be refused.
+
+        This default, for tools that don't describe their own changes, shows the arguments as they are.
+        """
+        return arguments_preview(self.title or frappe.unscrub(self.name), self.kind, arguments)
 
     @property
     def writes(self) -> bool:
@@ -119,7 +131,7 @@ def function_tool(fn: Any, kind: str) -> MCPTool:
     """An MCPTool that runs the plain function `fn`, for apps that list functions in their hooks.
 
     The function's name is the tool's name, and its docstring and type hints describe the tool,
-    as for execute().
+    as for execute(). One that changes data gets the default preview, which shows its arguments.
     """
     if not inspect.isfunction(fn):
         raise TypeError(f"{fn!r} is not a function, an MCPTool subclass or a module of them.")

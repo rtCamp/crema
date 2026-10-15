@@ -16,7 +16,9 @@
   "reports_tab",
   "max_report_rows",
   "registration_tab",
-  "max_client_registrations_per_hour"
+  "max_client_registrations_per_hour",
+  "writes_tab",
+  "confirmation_seconds"
  ],
  "fields": [
   {
@@ -91,13 +93,27 @@
    "label": "Client Registrations per IP per Hour",
    "non_negative": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "writes_tab",
+   "fieldtype": "Tab Break",
+   "label": "Writes"
+  },
+  {
+   "default": "300",
+   "description": "How long the user has to confirm a change the AI has previewed. Each confirmation can be used once.",
+   "fieldname": "confirmation_seconds",
+   "fieldtype": "Int",
+   "label": "Confirmation Lifetime (Seconds)",
+   "non_negative": 1,
+   "reqd": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-15 12:00:00.000000",
+ "modified": "2026-10-15 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

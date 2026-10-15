@@ -12,6 +12,7 @@ LIMITS = (
     "max_page_length",
     "max_report_rows",
     "max_client_registrations_per_hour",
+    "confirmation_seconds",
 )
 
 
@@ -24,6 +25,7 @@ class MCPSettings(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
+        confirmation_seconds: DF.Int
         default_page_length: DF.Int
         max_client_registrations_per_hour: DF.Int
         max_page_length: DF.Int

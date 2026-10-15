@@ -1,0 +1,128 @@
+"""
+Confirmation of the tools that change data: gate 3 of the action layer.
+
+A call to a tool of any kind but read without a confirmation_token changes nothing. It returns the
+tool's preview (see preview.py) and a token, which is stored in Redis with the user, the tool and a
+hash of the arguments, for as long as the confirmation_seconds setting says (300 by default). The AI
+shows the user the preview and, once they agree, calls the tool again with the same arguments and
+the token.
+
+The token is taken from Redis and deleted in one step, so it works once, whatever comes of the call.
+It must have been given to the same user, for the same tool and arguments; any other call with it
+is refused, and nothing runs.
+
+A new preview of the same change (the same user and tool, on the same record) replaces the one
+before it, whose token is then refused: when the user asks for something different, only what they
+were shown last can be confirmed. discard_confirmation() drops a token the user declined.
+"""
+
+import hashlib
+import json
+import pickle
+
+import frappe
+from frappe import _
+
+from rtcamp_mcp.mcp.settings import get_setting
+from rtcamp_mcp.mcp.tool import MCPTool
+
+TOKEN_ARGUMENT = "confirmation_token"
+AWAITING_CONFIRMATION = "awaiting_confirmation"
+KEY_PREFIX = "rtcamp_mcp:confirmation:"
+# Under KEY_PREFIX + LATEST + a change's scope: the token of its newest preview.
+LATEST = "latest:"
+# What a replaced token's key holds until it would have expired.
+REPLACED = {"replaced": True}
+TOKEN_LENGTH = 32
+
+
+def token_schema() -> dict:
+    """The confirmation_token argument, which every tool that changes data takes."""
+    return {
+        "type": "string",
+        "maxLength": TOKEN_LENGTH,
+        "description": "Leave it out at first: the call then changes nothing and returns a preview and a "
+        "token. Once the user has confirmed that preview, call again with the same arguments and the token.",
+    }
+
+
+def request_confirmation(tool: MCPTool, arguments: dict, preview: dict) -> dict:
+    """Store a new token for this call, and return what the AI is told instead of the tool's result:
+    the preview, the token and how long it lasts."""
+    token = frappe.generate_hash(length=TOKEN_LENGTH)
+    seconds = get_setting("confirmation_seconds")
+    latest = KEY_PREFIX + LATEST + _scope(tool, arguments)
+    if previous := frappe.cache.get_value(latest, expires=True):
+        frappe.cache.set_value(KEY_PREFIX + previous, REPLACED, expires_in_sec=seconds)
+    frappe.cache.set_value(KEY_PREFIX + token, _pending(tool, arguments), expires_in_sec=seconds)
+    frappe.cache.set_value(latest, token, expires_in_sec=seconds)
+    return {
+        "status": AWAITING_CONFIRMATION,
+        "tool": tool.name,
+        "user": frappe.session.user,
+        "message": _(
+            "Nothing has changed yet. Show the user this preview and ask them to confirm it. Only if they "
+            "agree, call {0} again with the same arguments and this confirmation_token, within {1} seconds."
+        ).format(tool.name, seconds),
+        "preview": preview,
+        TOKEN_ARGUMENT: token,
+        "expires_in": seconds,
+    }
+
+
+def check_confirmation(tool: MCPTool, arguments: dict, token: str) -> None:
+    """Take the token, which can't be used again after this, and raise PermissionError unless it was
+    given to this user for this tool and these arguments."""
+    # get_value can't read and delete a key in one step, so this takes the key set_value wrote, with
+    # the site's prefix, in a pipeline (a Redis transaction).
+    key = frappe.cache.make_key(KEY_PREFIX + token)
+    with frappe.cache.pipeline() as pipe:
+        pipe.get(key)
+        pipe.delete(key)
+        stored, _deleted = pipe.execute()
+    pending = pickle.loads(stored) if stored else None
+    if pending == REPLACED:
+        frappe.throw(
+            _(
+                "This change was not made: the user has been shown a newer preview of it since. Only the "
+                "newest preview's confirmation_token can be used."
+            ),
+            frappe.PermissionError,
+        )
+    if pending != _pending(tool, arguments):
+        frappe.throw(
+            _(
+                "This change was not made: its confirmation_token has expired, was already used, or is for "
+                "another change. Call {0} again without confirmation_token for a new preview, and ask the "
+                "user to confirm it."
+            ).format(tool.name),
+            frappe.PermissionError,
+        )
+
+
+def discard_confirmation(token: str) -> None:
+    """Drop a token, which then can't be used: the user declined the change it was for."""
+    frappe.cache.delete_value(KEY_PREFIX + token)
+
+
+def confirmation_id(token: str) -> str:
+    """A short ID of a token, which the action log records for both the preview and the confirmed
+    call. The token itself is never logged."""
+    return hashlib.sha256(token.encode()).hexdigest()[:12]
+
+
+def _pending(tool: MCPTool, arguments: dict) -> dict:
+    """What a token is given for: this user, tool and arguments."""
+    return {"user": frappe.session.user, "tool": tool.name, "arguments": _hash(arguments)}
+
+
+def _scope(tool: MCPTool, arguments: dict) -> str:
+    """The change a preview is of, whatever the values: this user and tool, on the record the
+    arguments name, if any."""
+    record = [arguments.get(name) if isinstance(arguments.get(name), str) else None for name in ("doctype", "name")]
+    return _hash([frappe.session.user, tool.name, *record])
+
+
+def _hash(value) -> str:
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()

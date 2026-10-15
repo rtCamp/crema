@@ -110,12 +110,32 @@ def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:
     return rpc(server or own_server(), "tools/call", {"name": tool, "arguments": arguments})["result"]
 
 
+def confirmed_call(tool: str, server: MCPServer | None = None, **arguments) -> dict:
+    """Call a tool that changes data as a client does once the user has confirmed its preview: once
+    for the preview and its token, then again with the token. A failed preview is returned as is."""
+    preview = call_tool(tool, server, **arguments)
+    if preview.get("isError"):
+        return preview
+    return call_tool(tool, server, **arguments, confirmation_token=preview["structuredContent"]["confirmation_token"])
+
+
 def last_call_log(user: str = "Administrator") -> dict:
     """The newest MCP Action Log row of `user`'s calls."""
     return frappe.get_all(
         ACTION_LOG_DOCTYPE,
         filters={"user": user},
-        fields=["tool", "kind", "user", "result", "gate", "ref_doctype", "ref_name", "message", "arguments"],
+        fields=[
+            "tool",
+            "kind",
+            "user",
+            "result",
+            "gate",
+            "confirmation",
+            "ref_doctype",
+            "ref_name",
+            "message",
+            "arguments",
+        ],
         order_by="creation desc",
         limit=1,
     )[0]
@@ -553,7 +573,7 @@ class TestMCP(IntegrationTestCase):
             self.assertEqual(tool_names(get_server()), TOOLS)
 
     def test_other_apps_add_write_tools_for_users_who_may_write(self):
-        with hooked_tools("open_todos", write=("add_todo", "add_todo_then_fail")):
+        with hooked_tools("open_todos", "AddTodo", "AddTodoThenFail"):
             frappe.set_user(READER)
             reader_server = get_server()
             frappe.set_user(WRITER)
@@ -564,7 +584,7 @@ class TestMCP(IntegrationTestCase):
         add_todo = tools["add_todo"]
         self.assertTrue(add_todo["description"].startswith("Add a ToDo."))  # as the app wrote it
         self.assertFalse(add_todo["annotations"]["readOnlyHint"])
-        self.assertTrue(add_todo["annotations"]["destructiveHint"])
+        self.assertFalse(add_todo["annotations"]["destructiveHint"])
 
         # The instructions name the tools that change data, for those who get them.
         def instructions(server):
@@ -572,25 +592,27 @@ class TestMCP(IntegrationTestCase):
 
         for rule in (
             f"Tools that change data: {', '.join(sorted(WRITE_TOOLS, key=list(tools).index))}, add_todo, "
-            "add_todo_then_fail. They save as soon as they are called.",
+            "add_todo_then_fail. Before calling one",
             "ask the user in one message for any other required value they haven't given",
             "never make up a value",
-            "tell them exactly what it will change and wait for them to agree",
+            "Called without confirmation_token, it changes nothing and returns a preview",
+            "wait for a clear yes",
+            "never confirm for them",
             "If it lists problems with values, fix them or ask the user",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
 
         # A call that succeeds is committed...
-        added = call_tool("add_todo", server=server, description=f"{TODO_PREFIX} written")
+        added = confirmed_call("add_todo", server=server, description=f"{TODO_PREFIX} written")
         self.assertEqual(
             {key: last_call_log(WRITER)[key] for key in ("tool", "kind", "result")},
-            {"tool": "add_todo", "kind": "destructive", "result": "Success"},
+            {"tool": "add_todo", "kind": "write", "result": "Success"},
         )
         frappe.db.rollback()  # the log row too: the request would commit it
         self.assertTrue(frappe.db.exists("ToDo", added["structuredContent"]["name"]))
         # ...and one that fails leaves nothing behind but its log row, though Frappe commits the request.
-        failed = call_tool("add_todo_then_fail", server=server, description=f"{TODO_PREFIX} half-written")
+        failed = confirmed_call("add_todo_then_fail", server=server, description=f"{TODO_PREFIX} half-written")
         self.assertIn("Something went wrong after the ToDo was added", failed["content"][0]["text"])
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} half-written"}))
         logged = last_call_log(WRITER)

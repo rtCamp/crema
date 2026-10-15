@@ -1,7 +1,12 @@
 // Copyright (c) 2026, rtCamp and contributors
 // For license information, please see license.txt
 
-const RESULT_COLOURS = { Success: "green", Denied: "orange", Error: "red" };
+const RESULT_COLOURS = {
+  Success: "green",
+  Preview: "blue",
+  Denied: "orange",
+  Error: "red",
+};
 
 frappe.listview_settings["MCP Action Log"] = {
   get_indicator(doc) {

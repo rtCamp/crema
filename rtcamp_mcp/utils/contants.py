@@ -58,6 +58,11 @@ MAX_INSTRUCTIONS_BYTES = 8 * 1024
 ACTION_LOG_DOCTYPE = "MCP Action Log"
 ACTION_LOG_RETENTION_DAYS = 90
 
+# The approval card: the MCP Apps view in which the user confirms a change in the chat, which the
+# tools that change data name (see rtcamp_mcp/mcp/card.py).
+APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
+MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+
 # MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"
 
@@ -76,12 +81,16 @@ MAX_REPORT_ROWS = 1000
 # connected, but people in one office may share an IP address, hence more than a handful. Frappe 16
 # counts each registration URL separately (see rtcamp_mcp/mcp/oauth.py).
 MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
+# How long a confirmation token lasts: the time the user has to confirm a change the AI previewed
+# (see rtcamp_mcp/mcp/confirm.py).
+CONFIRMATION_SECONDS = 300
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
     "max_page_length": MAX_PAGE_LENGTH,
     "max_report_rows": MAX_REPORT_ROWS,
     "max_client_registrations_per_hour": MAX_CLIENT_REGISTRATIONS_PER_HOUR,
+    "confirmation_seconds": CONFIRMATION_SECONDS,
 }
 
 # Background (prepared) reports that one user may have queued or running at once through the MCP.

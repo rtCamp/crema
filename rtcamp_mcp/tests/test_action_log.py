@@ -18,13 +18,15 @@ from rtcamp_mcp.mcp.log import (
     MASK,
     MAX_ARGUMENTS,
     MAX_TEXT,
+    PREVIEW,
     SUCCESS,
     WRITE_ACCESS,
+    Call,
     arguments_json,
     call_client,
     call_record,
-    call_result,
 )
+from rtcamp_mcp.mcp.tool import MCPTool
 
 
 class TestActionLogValues(UnitTestCase):
@@ -56,10 +58,14 @@ class TestActionLogValues(UnitTestCase):
         self.assertEqual(call_record({"doctype": "x" * 200}), ("x" * 140, None))
 
     def test_only_refusals_at_a_gate_are_denied(self):
-        self.assertEqual(call_result(None, FRAPPE_PERMISSION), SUCCESS)
-        self.assertEqual(call_result(frappe.PermissionError("no"), WRITE_ACCESS), DENIED)
-        self.assertEqual(call_result(frappe.PermissionError("no"), None), ERROR)
-        self.assertEqual(call_result(frappe.ValidationError("bad"), FRAPPE_PERMISSION), ERROR)
+        def result(error=None, gate=FRAPPE_PERMISSION, previewed=False) -> str:
+            return Call(MCPTool(), {}, gate=gate, error=error, previewed=previewed).result
+
+        self.assertEqual(result(), SUCCESS)
+        self.assertEqual(result(previewed=True), PREVIEW)
+        self.assertEqual(result(frappe.PermissionError("no"), WRITE_ACCESS), DENIED)
+        self.assertEqual(result(frappe.PermissionError("no"), None), ERROR)
+        self.assertEqual(result(frappe.ValidationError("bad")), ERROR)
 
 
 class TestActionLogClient(IntegrationTestCase):
