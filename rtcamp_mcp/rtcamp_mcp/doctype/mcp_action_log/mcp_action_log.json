@@ -15,6 +15,7 @@
   "result",
   "gate",
   "confirmation",
+  "undone_by",
   "ref_doctype",
   "ref_name",
   "call_section",
@@ -23,7 +24,9 @@
   "response_bytes",
   "details_section",
   "message",
-  "arguments"
+  "arguments",
+  "undo_section",
+  "undo"
  ],
  "fields": [
   {
@@ -103,6 +106,13 @@
    "search_index": 1
   },
   {
+   "description": "The Confirmation ID of the undo that reverted this change.",
+   "fieldname": "undone_by",
+   "fieldtype": "Data",
+   "label": "Undone By",
+   "read_only": 1
+  },
+  {
    "fieldname": "ref_doctype",
    "fieldtype": "Link",
    "in_standard_filter": 1,
@@ -156,12 +166,27 @@
    "label": "Arguments",
    "options": "JSON",
    "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "undo",
+   "fieldname": "undo_section",
+   "fieldtype": "Section Break",
+   "label": "Undo"
+  },
+  {
+   "description": "What undoing this change needs, as the tool recorded it when it made the change.",
+   "fieldname": "undo",
+   "fieldtype": "Code",
+   "label": "Undo",
+   "options": "JSON",
+   "read_only": 1
   }
  ],
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-15 15:00:00.000000",
+ "modified": "2026-10-15 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Action Log",

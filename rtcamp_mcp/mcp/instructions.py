@@ -18,7 +18,8 @@ WRITE_TOOLS_TEXT = (
     "confirmation_token, and never confirm for them. If they want something changed, call it again without "
     "the token, with the new values: the new preview replaces the old one. Where the preview is shown as a "
     "card, the user may confirm or cancel it there instead: you are then told what they chose, and must not "
-    "use that token again. If it lists problems with values, fix them or ask the user, then call it again."
+    "use that token again. If it lists problems with values, fix them or ask the user, then call it again. "
+    "A change's result may have a change_id: if the user asks to undo that change, call undo_change with it."
 )
 
 

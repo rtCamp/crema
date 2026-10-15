@@ -37,6 +37,8 @@ class MCPActionLog(Document):
         response_bytes: DF.Int
         result: DF.Literal["Success", "Preview", "Denied", "Error"]
         tool: DF.Data
+        undo: DF.Code | None
+        undone_by: DF.Data | None
         user: DF.Link
     # end: auto-generated types
 

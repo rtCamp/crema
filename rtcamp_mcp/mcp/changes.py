@@ -82,6 +82,35 @@ def writable_document(doctype: str, name: str, ptype: str) -> Document:
     return doc
 
 
+def update_undone(before: Document, after: Document, values: dict, remove_rows: dict | None) -> dict:
+    """The values and remove_rows of the update that puts `after` back as `before` was, for what
+    an update with `values` and `remove_rows` changed: each field's old value, and in its child
+    tables, the old values of changed rows, the removed rows added again and the added rows removed."""
+    tables = {name for name in values if before.meta.get_field(name).fieldtype in table_fields}
+    tables |= set(remove_rows or {})
+    undo_values = {name: before.get(name) for name in values if name not in tables}
+    undo_remove = {}
+    for fieldname in tables:
+        child = frappe.get_meta(before.meta.get_field(fieldname).options)
+        columns = [df for df in settable_fields(child, before.doctype).values() if df.fieldtype not in table_fields]
+        now = {row.name: row for row in after.get(fieldname)}
+        rows = []
+        for row in before.get(fieldname):
+            if row.name not in now:
+                rows.append({df.fieldname: row.get(df.fieldname) for df in columns})
+            elif changed := {
+                df.fieldname: row.get(df.fieldname)
+                for df in columns
+                if not _same(df, now[row.name].get(df.fieldname), row.get(df.fieldname))
+            }:
+                rows.append({"name": row.name, **changed})
+        if rows:
+            undo_values[fieldname] = rows
+        if added := [name for name in now if name not in {row.name for row in before.get(fieldname)}]:
+            undo_remove[fieldname] = added
+    return {"values": undo_values, "remove_rows": undo_remove or None}
+
+
 def record_version(doctype: str, name: str) -> str:
     """When the record was last changed, which a confirmation is checked against."""
     return cstr(frappe.db.get_value(doctype, name, "modified"))

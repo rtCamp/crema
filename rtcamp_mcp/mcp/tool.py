@@ -92,6 +92,22 @@ class MCPTool:
         and gets another."""
         return None
 
+    def undo_preview(self, **undo: Any) -> dict:
+        """For a tool whose execute() records how to undo its change (undo.remember_undo), the
+        preview of undoing it, from what it recorded. Like preview(), it runs read-only and should
+        check what undo() needs: raise, saying why, if the record has changed since or the user may
+        not, so the user is never asked to confirm an undo that would be refused."""
+        raise NotImplementedError
+
+    def undo(self, **undo: Any) -> dict:
+        """Revert one of the tool's changes, from what execute() recorded, once the user has
+        confirmed undo_preview(). It runs as the user, in a transaction of its own."""
+        raise NotImplementedError
+
+    def undo_version(self, **undo: Any) -> str | None:
+        """What version() is to preview(), for undo_preview()."""
+        return None
+
     @property
     def writes(self) -> bool:
         return self.kind != READ

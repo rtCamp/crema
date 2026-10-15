@@ -131,7 +131,7 @@ Only users with the MCP Write User role get these tools. Each call checks that r
 
 Nothing changes until the user confirms. Called without a `confirmation_token`, a tool returns a preview of the change (what it will do, the record, and the values) and a token. The AI shows the user the preview and, only once they agree, calls the tool again with the same arguments and the token. A token works once, for the same user, tool and arguments, within 5 minutes (**Confirmation Lifetime** in MCP Settings). When the user asks for something different, the AI previews again, and the newer preview replaces the older one, whose token then can't be used. Each preview checks the same permission as the tool, so the user is never asked to confirm a change that would be refused. Once it runs, the tool returns the ERP link to what changed.
 
-In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, the preview appears in the chat as an **approval card** (`ui://rtcamp/record-approval`): the record, the values and any child rows, with Confirm and Decline and the time left to confirm. Confirm makes the change and shows the link to it; Decline discards the token. (Not "Cancel", since the change may itself be to cancel a record.) Either way the card tells the AI what the user chose. The card takes the client's colours and fonts, and its text is in the user's language. In other clients, the AI shows the preview as text and the user replies in the chat.
+In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, the preview appears in the chat as an **approval card** (`ui://rtcamp/record-approval`): the record, the values and any child rows, with Confirm and Decline and the time left to confirm. Confirm makes the change and shows the link to it, with **Undo** when it can be undone; Decline discards the token. (Not "Cancel", since the change may itself be to cancel a record.) Either way the card tells the AI what the user chose. The card takes the client's colours and fonts, and its text is in the user's language. In other clients, the AI shows the preview as text and the user replies in the chat.
 
 | Tool | Does | Frappe checks |
 | --- | --- | --- |
@@ -144,7 +144,8 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `create_document` | Creates a record with its child rows, as a Draft if it can be submitted | The user can create it, with their user permissions on the records it links to |
 | `update_document` | Changes fields of a record, and adds, changes or removes child rows | The user can change the record. Once submitted, only fields allowed after submission; once cancelled, nothing |
 | `submit_document`, `cancel_document` | Submits a Draft, or cancels a submitted record | The user can submit or cancel it. Not for records with a workflow, which go through it in the ERP |
-| `delete_document` | Deletes a Draft, which a System Manager can restore from Deleted Documents | The user can delete it, and no other record links to it |
+| `delete_document` | Deletes a Draft, keeping a copy in Deleted Documents | The user can delete it, and no other record links to it |
+| `undo_change` | Undoes a change made through the AI, by the `change_id` in its result | Whatever undoing it does (below) |
 
 The record tools work on any DocType the user may change in the desk, with these exceptions:
 
@@ -153,6 +154,24 @@ The record tools work on any DocType the user may change in the desk, with these
 - They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once.
 
 Before the user confirms, the preview checks the values as the form would: their types, Select options, required fields and links to records that exist. It shows a new record's values, an update as each field's old and new value, and for submit, cancel and delete, what sums the record up and its child rows. A confirmation is refused if someone has changed the record since its preview.
+
+#### Undo
+
+Every change these tools make can be undone, when the user asks in the chat or clicks **Undo** on the approval card. The change's result has a `change_id` (its Confirmation ID in the action log), which `undo_change` takes. The undo is previewed and confirmed like any change, runs as the user, and is logged.
+
+| The change | Undoing it | Also needs |
+| --- | --- | --- |
+| `create_document` | Deletes the record | Delete permission, and no record linking to it |
+| `update_document` | Puts back the old values, and the child rows as they were | Write permission |
+| `submit_document` | Cancels the record | Cancel permission, and no submitted record linking to it |
+| `cancel_document` | Amends it into a new Draft copy, such as `-1` | Amend and create permission |
+| `delete_document` | Restores the Draft from Deleted Documents, under its own name | Create permission, and the name still free |
+| `add_comment` | Deletes the comment | Permission to delete comments, which most users don't have |
+| `assign_to`, `remove_assignment`, `complete_assignment` | Removes the new assignments, or reopens the to-do | Read permission on the record |
+| `add_tag`, `remove_tag` | Removes the tag, or adds it back | Write permission on the record |
+| `mark_notifications_read` | Marks them unread | Only the user's own |
+
+Only the user who made a change can undo it, once. Nothing is undone, and the user is told why, if what the change touched has changed since: the record was edited, the assignment or tag changed again, or the comment was edited. Emails and notifications a change sent stay sent. An undo can't itself be undone.
 
 ### Reports
 
@@ -223,6 +242,7 @@ class CompleteTask(MCPTool):
 - **Every other kind** also needs MCP Write User, and only those users are offered it. It runs only once the user has confirmed its preview. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.
 - **`preview()`** describes the change the user confirms. It takes `execute()`'s arguments, runs read-only, and should check the permission `execute()` will need, as `record_preview` does. Child rows go in `make_table()`. Without one, the user is shown the tool's arguments as they are.
 - **Return the ERP link** to what changed, as `form_url` for a record (`frappe.utils.get_url_to_form`).
+- **Make it undoable** by calling `remember_undo(...)` (`rtcamp_mcp.mcp.undo`) in `execute()` once the change is made, with what reverting it needs, and implementing `undo_preview()` and `undo()`, which take those arguments. `undo_preview()` should refuse, saying why, if the record has changed since. The result then gets a `change_id`, and the card an Undo button.
 - **Apply the user's permissions** with `frappe.get_list`, `doc.check_permission` and `doc.save()`. Don't use `frappe.get_all` or `ignore_permissions`.
 - Start tool names with the app's name. A tool can't replace an existing one: one that can't be used is skipped and logged in the Error Log.
 - A hook entry can also name one class (`"my_app.mcp.OpenTasks"`), or a plain function, for an app that doesn't import rtcamp_mcp. A function in `rtcamp_mcp_tools` is a read tool, and one in `rtcamp_mcp_write_tools` changes data (annotated as destructive), and its preview shows its arguments as they are. Its docstring and type hints describe it, as for `execute()`.
@@ -290,6 +310,7 @@ Log time daily, against the project's tasks.
 - Read tools run in a read-only database transaction, so any write fails.
 - Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
 - Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments, and only if the record hasn't changed since the preview.
+- Only the user who made a change can undo it, and only while what it touched is unchanged. The undo is previewed, confirmed and permission-checked like any change.
 - The AI never writes the Read-only DocTypes in MCP Settings, nor settings pages (see [Changing data](#changing-data)). Otherwise the user's own permissions decide what it may change.
 - The approval card loads nothing from outside and connects to nothing: it reaches the server only through the client. It shows every value as text, never as HTML.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
@@ -319,7 +340,7 @@ The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
@@ -347,6 +368,7 @@ rtcamp_mcp
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
 │   ├── access.py      # role checks, read-only and write transactions
 │   ├── confirm.py     # confirmation tokens for the tools that change data
+│   ├── undo.py        # undoing changes: what tools record, and finding the change to undo
 │   ├── preview.py     # the previews the user confirms
 │   ├── changes.py     # which DocTypes and fields the record tools may write, and checking values
 │   ├── card.py        # the approval card, an MCP Apps view (its HTML is in ui/)
@@ -361,7 +383,8 @@ rtcamp_mcp
 │       ├── analytics.py     # aggregation
 │       ├── reports.py       # saved reports
 │       ├── collaboration.py # comments, assignments, tags, notifications
-│       └── confirmation.py  # the approval card's Decline
+│       ├── confirmation.py  # the approval card's Decline
+│       └── undo.py          # undo_change
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes

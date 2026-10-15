@@ -6,7 +6,8 @@ Success; Preview, when a tool that changes data returned a preview to be confirm
 confirm.py); Denied, with the gate that refused the call; or Error, with its message. It also
 records how long the call took, how big the answer was, the arguments, with secrets masked and long
 text cut, and for the tools that change data, the ID of the confirmation, which the preview and the
-confirmed call share.
+confirmed call share. A change that can be undone also keeps what undoing it needs (see undo.py),
+and once it is undone, the Confirmation ID of the undo.
 
 The row is written once the call's own transaction has been committed or rolled back, so calls
 that fail or are refused are logged as well, and the request commits it. A row that can't be
@@ -64,6 +65,10 @@ class Call:
     previewed: bool = False
     # The ID of the confirmation it was given or used (see confirm.confirmation_id).
     confirmation: str | None = None
+    # What undoing the change needs, as the tool recorded it (see undo.remember_undo).
+    undo: dict | None = None
+    # The record the call was about, when its arguments don't name it, as with undo_change.
+    record: tuple[str | None, str | None] | None = None
 
     @property
     def result(self) -> str:
@@ -74,10 +79,15 @@ class Call:
         return ERROR
 
 
+def current_call() -> Call | None:
+    """The tool call being run, while it runs (see access.as_server_tool)."""
+    return frappe.flags.get("mcp_call")
+
+
 def log_call(call: Call) -> None:
     """Write the call's row."""
     try:
-        ref_doctype, ref_name = call_record(call.arguments)
+        ref_doctype, ref_name = call.record or call_record(call.arguments)
         client, client_id = call_client()
         row = frappe.get_doc(
             {
@@ -96,6 +106,7 @@ def log_call(call: Call) -> None:
                 "response_bytes": call.response_bytes,
                 "message": strip_html(str(call.error))[:MAX_MESSAGE] if call.error else None,
                 "arguments": arguments_json(call.arguments),
+                "undo": frappe.as_json(call.undo, indent=None) if call.undo and call.result == SUCCESS else None,
             }
         )
         # Every caller's calls are logged, though only System Managers may read the log and no one

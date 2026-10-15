@@ -32,7 +32,7 @@ from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, WRITE_ACCESS, Ca
 from rtcamp_mcp.mcp.server import Tool
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.mcp.tool import MCPTool
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
+from rtcamp_mcp.utils.contants import CHANGE_ID, MCP_USER_ROLE, MCP_WRITE_ROLE
 
 
 def check_mcp_access(user: str | None = None) -> None:
@@ -188,7 +188,8 @@ def as_server_tool(tool: MCPTool) -> Tool:
     A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
     changes nothing: it returns the tool's preview, made in a read-only transaction, and a new
     token. With one, the token is checked and used up, and the tool runs in `write_transaction`, so a
-    call that fails leaves nothing behind. Clients that support MCP Apps show its results in the
+    call that fails leaves nothing behind. A change the tool recorded how to undo gets a change_id
+    in its result, to undo it by (see undo.py). Clients that support MCP Apps show its results in the
     approval card (see card.py). The result is converted to plain JSON types, so dates and decimals
     reach the client as strings and numbers.
     """
@@ -201,6 +202,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
 
     def guarded(**arguments):
         call = Call(tool, arguments)
+        outer_call, frappe.flags.mcp_call = frappe.flags.get("mcp_call"), call
         try:
             check_mcp_access()
             if tool.writes:
@@ -233,6 +235,8 @@ def as_server_tool(tool: MCPTool) -> Tool:
                 call.gate = FRAPPE_PERMISSION
                 with write_transaction():
                     result = tool.execute(**values)
+                if call.undo and isinstance(result, dict):
+                    result = {**result, CHANGE_ID: call.confirmation}
             else:
                 call.gate = FRAPPE_PERMISSION
                 result = _read_only(tool.execute, values)
@@ -250,6 +254,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
             call.error = e
             raise
         finally:
+            frappe.flags.mcp_call = outer_call
             log_call(call)
 
     return Tool(tool.name, description, input_schema, guarded, tool.get_annotations(), meta)

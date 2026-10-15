@@ -231,6 +231,59 @@ class TestWriteTools(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Notification Log", own, "read"), 1)
         self.assertEqual(frappe.db.get_value("Notification Log", readers, "read"), 0)
 
+    # Undo, through undo_change and the change's change_id
+
+    def undo(self, result: dict, as_user: str = WRITER) -> dict:
+        return self.call("undo_change", as_user, change_id=result["structuredContent"]["change_id"])
+
+    def test_undoing_a_comment_deletes_it_for_users_who_may_delete_comments(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        # Like most users, WRITER may add a comment but not delete one.
+        mine = self.call("add_comment", **record, comment="Posted by mistake")
+        self.assert_refused(self.undo(mine), "You are not allowed to delete comments.")
+        self.assertTrue(frappe.db.exists("Comment", mine["structuredContent"]["comment"]))
+
+        admins = self.call("add_comment", as_user="Administrator", **record, comment="Also a mistake")
+        self.assertFalse(self.undo(admins, "Administrator").get("isError"))
+        self.assertFalse(frappe.db.exists("Comment", admins["structuredContent"]["comment"]))
+
+    def test_undoing_assignments(self):
+        record = {"doctype": "ToDo", "name": self.admin_todo}
+        assigned = self.call("assign_to", as_user="Administrator", **record, users=[WRITER])
+        self.assertEqual(self.undo(assigned, "Administrator")["structuredContent"]["assigned_to"], [])
+
+        self.data("assign_to", as_user="Administrator", **record, users=[WRITER])
+        removed = self.call("remove_assignment", as_user="Administrator", **record, user=WRITER)
+        self.assertEqual(self.undo(removed, "Administrator")["structuredContent"]["assigned_to"], [WRITER])
+
+        # Assigning WRITER shared the ToDo with them, so they may complete their assignment.
+        completed = self.call("complete_assignment", **record)
+        self.assertEqual(self.undo(completed)["structuredContent"]["assigned_to"], [WRITER])
+
+        # Once the assignment has changed again, nothing is undone.
+        removed = self.call("remove_assignment", **record, user=WRITER)
+        self.data("assign_to", as_user="Administrator", **record, users=[WRITER])
+        self.assert_refused(self.undo(removed), "is assigned to it again, so nothing was undone.")
+        self.data("remove_assignment", as_user="Administrator", **record, user=WRITER)
+
+    def test_undoing_tags(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        added = self.call("add_tag", as_user="Administrator", **record, tag=TAG)
+        self.assertEqual(self.undo(added, "Administrator")["structuredContent"]["tags"], [])
+        self.data("add_tag", as_user="Administrator", **record, tag=TAG)
+        removed = self.call("remove_tag", as_user="Administrator", **record, tag=TAG)
+        self.assertEqual(self.undo(removed, "Administrator")["structuredContent"]["tags"], [TAG])
+        self.data("remove_tag", as_user="Administrator", **record, tag=TAG)
+
+    def test_undoing_marking_notifications_read(self):
+        log = frappe.get_doc(
+            {"doctype": "Notification Log", "for_user": WRITER, "subject": f"{TODO_PREFIX} undo", "type": "Alert"}
+        ).insert(ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+        marked = self.call("mark_notifications_read", notification=log.name)
+        self.assertEqual(self.undo(marked)["structuredContent"]["marked_unread"], 1)
+        self.assertEqual(frappe.db.get_value("Notification Log", log.name, "read"), 0)
+
 
 def make_todo(allocated_to: str) -> str:
     return (

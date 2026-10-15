@@ -316,9 +316,7 @@ class TestDocumentTools(IntegrationTestCase):
         self.refused("submit_document", "Only a Draft can be submitted.", doctype=ORDER, name=name)
         self.refused("delete_document", "Only a Draft can be deleted", doctype=ORDER, name=name)
 
-        self.assertIn(
-            "Cancelling can't be undone", self.ask("cancel_document", doctype=ORDER, name=name)["preview"]["note"]
-        )
+        self.assertIn("Undoing it amends it", self.ask("cancel_document", doctype=ORDER, name=name)["preview"]["note"])
         self.assertEqual(self.confirm("cancel_document", doctype=ORDER, name=name)["docstatus"], "Cancelled")
         self.refused(
             "update_document", "A cancelled record can't be changed.", doctype=ORDER, name=name, values={"remarks": "x"}
@@ -342,6 +340,92 @@ class TestDocumentTools(IntegrationTestCase):
         self.assertTrue(result["list_url"].endswith("/mcp-test-order"))
         self.assertFalse(frappe.db.exists(ORDER, name))
         self.assertTrue(frappe.db.exists("Deleted Document", {"deleted_doctype": ORDER, "deleted_name": name}))
+
+    # Undo
+
+    def undo(self, result: dict, as_user: str = CLERK) -> tuple[dict, dict]:
+        """Undo the change that returned `result`: the undo's preview, and what it returned."""
+        change = {"change_id": result["change_id"]}
+        return self.ask("undo_change", as_user, **change)["preview"], self.confirm("undo_change", as_user, **change)
+
+    def test_undoing_a_create_deletes_the_new_draft(self):
+        result = self.confirm("create_document", doctype=ORDER, values={"customer_name": "Oops", "amount": 3})
+        name = result["name"]
+        self.assertEqual(result["change_id"], last_call_log(CLERK)["confirmation"])
+
+        preview, undone = self.undo(result)
+        self.assertEqual((preview["action"], preview["record"]["name"]), (f"Delete {ORDER}", name))
+        self.assertEqual(preview["note"], "This undoes creating it.")
+        self.assertEqual((undone["deleted"], undone["undone"]), (True, True))
+        self.assertNotIn("change_id", undone)  # an undo isn't undone in turn
+        self.assertFalse(frappe.db.exists(ORDER, name))
+
+        # The change is marked undone by the undo, whose own row names the record.
+        undo_row = last_call_log(CLERK)
+        self.assertEqual(
+            (undo_row["tool"], undo_row["ref_doctype"], undo_row["ref_name"]), ("undo_change", ORDER, name)
+        )
+        undone_by = frappe.db.get_value(
+            ACTION_LOG_DOCTYPE, {"confirmation": result["change_id"], "result": "Success"}, "undone_by"
+        )
+        self.assertEqual(undone_by, undo_row["confirmation"])
+        self.refused("undo_change", "This change was undone already.", change_id=result["change_id"])
+
+    def test_undoing_an_update_puts_back_the_values_and_rows(self):
+        name = make_order("Before", items=[("Bolt", 4), ("Nut", 1)], amount=10)
+        bolt, nut = frappe.get_all(ORDER_ITEM, {"parent": name}, pluck="name", order_by="idx")
+        values = {"amount": 50, "items": [{"name": bolt, "qty": 9}, {"item": "Washer"}]}
+        result = self.confirm("update_document", doctype=ORDER, name=name, values=values, remove_rows={"items": [nut]})
+
+        preview, undone = self.undo(result)
+        self.assertEqual(preview["action"], f"Restore {ORDER}")
+        self.assertIn({"label": "Amount", "value": "50 → 10"}, preview["details"])
+        self.assertEqual(undone["name"], name)
+        doc = frappe.get_doc(ORDER, name)
+        self.assertEqual(doc.amount, 10)
+        self.assertEqual(sorted((row.item, row.qty) for row in doc.items), [("Bolt", 4), ("Nut", 1)])
+
+    def test_nothing_is_undone_once_the_record_has_changed(self):
+        name = make_order("Edited")
+        result = self.confirm("update_document", doctype=ORDER, name=name, values={"amount": 5})
+        frappe.db.set_value(ORDER, name, "remarks", "Edited by hand")  # updates modified
+        frappe.db.commit()  # nosemgrep
+        message = f"{ORDER} {name} has changed since, so nothing was undone."
+        self.refused("undo_change", message, change_id=result["change_id"])
+        self.assertEqual(frappe.db.get_value(ORDER, name, "amount"), 5)
+
+    def test_undoing_a_submit_cancels_and_undoing_a_cancel_amends(self):
+        name = make_order("Lifecycle")
+        preview, undone = self.undo(self.confirm("submit_document", doctype=ORDER, name=name))
+        self.assertEqual(preview["action"], f"Cancel {ORDER}")
+        self.assertEqual(undone["docstatus"], "Cancelled")
+
+        submitted = make_order("Cancelled by mistake", docstatus=1)
+        preview, undone = self.undo(self.confirm("cancel_document", doctype=ORDER, name=submitted))
+        self.assertEqual(preview["action"], f"Amend {ORDER}")
+        self.assertEqual((undone["name"], undone["docstatus"]), (f"{submitted}-1", "Draft"))
+        self.assertEqual(frappe.db.get_value(ORDER, undone["name"], "amended_from"), submitted)
+
+    def test_undoing_a_delete_restores_the_draft(self):
+        name = make_order("Deleted by mistake", items=[("Bolt", 2)])
+        preview, undone = self.undo(self.confirm("delete_document", doctype=ORDER, name=name))
+        self.assertEqual((preview["action"], preview["record"]["name"]), (f"Restore {ORDER}", name))
+        self.assertEqual(undone["name"], name)
+        doc = frappe.get_doc(ORDER, name)
+        self.assertEqual((doc.customer_name, [row.item for row in doc.items]), ("Deleted by mistake", ["Bolt"]))
+        self.assertEqual(
+            frappe.db.get_value("Deleted Document", {"deleted_doctype": ORDER, "deleted_name": name}, "restored"), 1
+        )
+
+    def test_only_the_users_own_undoable_changes_are_undone(self):
+        result = self.confirm("create_document", doctype=ORDER, values={"customer_name": "Mine to undo"})
+        self.refused("undo_change", "There is no change", as_user=RESTRICTED, change_id=result["change_id"])
+        self.refused("undo_change", "There is no change", change_id="0123456789ab")
+        self.assertTrue(frappe.db.exists(ORDER, result["name"]))
+        # A change that recorded nothing to undo, such as an undo.
+        self.undo(result)
+        undo_id = last_call_log(CLERK)["confirmation"]
+        self.refused("undo_change", "This change can't be undone through the AI assistant.", change_id=undo_id)
 
     def test_settings_pages_and_child_tables_are_never_written(self):
         self.refused(
@@ -454,7 +538,7 @@ def make_doctypes() -> None:
             ],
         }
     ).insert(ignore_permissions=True)
-    clerk = {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "submit": 1, "cancel": 1, "delete": 1}
+    clerk = {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "submit": 1, "cancel": 1, "amend": 1, "delete": 1}
     frappe.get_doc(
         {
             "doctype": "DocType",

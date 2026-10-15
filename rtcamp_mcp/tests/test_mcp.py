@@ -78,6 +78,7 @@ WRITE_TOOLS = {
     "submit_document",
     "cancel_document",
     "delete_document",
+    "undo_change",
 }
 
 

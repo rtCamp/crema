@@ -6,7 +6,9 @@ Apps, such as Claude, show the tool's result in it: the preview with Confirm and
 came of the change, with its ERP link. The card gets the tool's arguments and result from the
 client. When the user confirms, it calls the tool again with the confirmation_token itself; when
 they decline, it calls discard_confirmation. Either way it tells the AI what the user chose. Other
-clients ignore the card, and the AI shows the user the preview as text (see confirm.py).
+clients ignore the card, and the AI shows the user the preview as text (see confirm.py). Once a
+change that can be undone is done, the card offers Undo, which shows undo_change's preview to
+confirm in the same way (see undo.py).
 
 The card is one HTML file, ui/approval_card.html, with no outside scripts, styles or fonts. The
 client's colours and fonts replace its defaults, and its text is put in, in the user's language,
@@ -64,14 +66,19 @@ def card_labels() -> dict[str, str]:
         "pending": _("Needs your confirmation"),
         "working": _("Working"),
         "done": _("Done"),
+        "undone": _("Undone"),
         "cancelled": _("Declined"),
         "failed": _("Not done"),
         "expired": _("Expired"),
         "preparing": _("Preparing the preview…"),
         "working_note": _("Making the change…"),
         "done_note": _("Done as {0}."),
+        "undone_note": _("Undone as {0}."),
         "cancelled_note": _("Nothing changed."),
         "expired_note": _("This preview has expired, so nothing changed. Ask in the chat for a new one."),
+        "undo": _("Undo"),
+        "undo_preparing": _("Preparing the undo…"),
+        "undo_expired": _("The undo wasn't confirmed in time, so nothing was undone."),
         "stopped": _("The call was stopped before it finished."),
         "call_failed": _("The change couldn't be sent: {0}"),
         "no_client": _("This card couldn't connect to the AI client: {0}"),
@@ -93,4 +100,6 @@ def card_labels() -> dict[str, str]:
             "The user declined “{0}” in the approval card. Nothing changed, and its confirmation_token can't be used."
         ),
         "told_failed": _("The user confirmed “{0}” in the approval card, but it was not done: {1}"),
+        "told_undone": _("The user undid “{0}” in the approval card: {1}. Don't call undo_change for it again."),
+        "told_not_undone": _("The user asked in the approval card to undo “{0}”, but it was not undone: {1}"),
     }

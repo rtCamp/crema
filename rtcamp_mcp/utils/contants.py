@@ -63,6 +63,10 @@ ACTION_LOG_RETENTION_DAYS = 90
 APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
 
+# The key, in a change's result, of the ID it is undone by: the Confirmation ID it was made with
+# (see rtcamp_mcp/mcp/undo.py).
+CHANGE_ID = "change_id"
+
 # MCP Settings, the Single DocType holding the limits and lists below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"
 

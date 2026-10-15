@@ -9,6 +9,8 @@ records do it through Frappe, as the desk does, once the user has confirmed thei
 never on the DocTypes and fields rtcamp_mcp/mcp/changes.py keeps from the AI.
 """
 
+import json
+
 import frappe
 from frappe import _
 from frappe.model import table_fields
@@ -23,6 +25,7 @@ from rtcamp_mcp.mcp.changes import (
     get_writable_meta,
     new_document,
     record_version,
+    update_undone,
     values_preview,
     writable_document,
 )
@@ -40,6 +43,7 @@ from rtcamp_mcp.mcp.query import (
 )
 from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields
 from rtcamp_mcp.mcp.tool import MCPTool, register
+from rtcamp_mcp.mcp.undo import check_unchanged, remember_undo
 
 
 @register
@@ -290,6 +294,7 @@ class CreateDocument(MCPTool):
         """
         doc = new_document(doctype, values)
         doc.insert()
+        remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
     def preview(self, doctype: str, values: dict) -> dict:
@@ -297,6 +302,18 @@ class CreateDocument(MCPTool):
         details, tables = values_preview(doc.meta, values)
         note = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
         return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables)
+
+    def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
+        doc = _created_draft(doctype, name, modified)
+        return _record_preview(_("Delete {0}").format(_(doctype)), doc, _("This undoes creating it."))
+
+    def undo(self, doctype: str, name: str, modified: str) -> dict:
+        doc = _created_draft(doctype, name, modified)
+        frappe.delete_doc(doc.doctype, doc.name)
+        return _deleted(doc)
+
+    def undo_version(self, doctype: str, name: str, **undo) -> str:
+        return record_version(doctype, name)
 
 
 @register
@@ -320,8 +337,15 @@ class UpdateDocument(MCPTool):
             values: The fields to change by fieldname, e.g. {"status": "Completed"}.
             remove_rows: Child table rows to delete, by table fieldname: the rows' names, e.g. {"items": ["a1b2c3"]}.
         """
+        before = frappe.get_doc(doctype, name)
         doc = changed_document(doctype, name, values, remove_rows)[0]
         doc.save()
+        remember_undo(
+            doctype=doc.doctype,
+            name=doc.name,
+            modified=record_version(doc.doctype, doc.name),
+            **update_undone(before, doc, values, remove_rows),
+        )
         return _result(doc)
 
     def preview(self, doctype: str, name: str, values: dict, remove_rows: dict[str, list[str]] | None = None) -> dict:
@@ -329,6 +353,21 @@ class UpdateDocument(MCPTool):
         return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, None, tables)
 
     def version(self, doctype: str, name: str, **arguments) -> str:
+        return record_version(doctype, name)
+
+    def undo_preview(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
+        check_unchanged(doctype, name, modified)
+        doc, details, tables = changed_document(doctype, name, values, remove_rows)
+        note = _("This undoes the update: it puts back the values it had before.")
+        return make_preview(_("Restore {0}").format(_(doctype)), record_of(doc), details, note, tables)
+
+    def undo(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
+        check_unchanged(doctype, name, modified)
+        doc = changed_document(doctype, name, values, remove_rows)[0]
+        doc.save()
+        return _result(doc)
+
+    def undo_version(self, doctype: str, name: str, **undo) -> str:
         return record_version(doctype, name)
 
 
@@ -348,6 +387,7 @@ class SubmitDocument(MCPTool):
         """
         doc = _lifecycle_document(doctype, name, "submit")
         doc.submit()
+        remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
     def preview(self, doctype: str, name: str) -> dict:
@@ -356,6 +396,19 @@ class SubmitDocument(MCPTool):
         return _record_preview(_("Submit {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
+        return record_version(doctype, name)
+
+    def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
+        doc = _submitted_to_cancel(doctype, name, modified)
+        note = _("This undoes submitting it. The record stays, marked Cancelled, and can then be amended.")
+        return _record_preview(_("Cancel {0}").format(_(doctype)), doc, note)
+
+    def undo(self, doctype: str, name: str, modified: str) -> dict:
+        doc = _submitted_to_cancel(doctype, name, modified)
+        doc.cancel()
+        return _result(doc)
+
+    def undo_version(self, doctype: str, name: str, **undo) -> str:
         return record_version(doctype, name)
 
 
@@ -376,15 +429,32 @@ class CancelDocument(MCPTool):
         """
         doc = _lifecycle_document(doctype, name, "cancel")
         doc.cancel()
+        remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _lifecycle_document(doctype, name, "cancel")
         doc.check_no_back_links_exist()
-        note = _("Cancelling can't be undone. The record stays, marked Cancelled, and can then be amended.")
+        note = _("The record stays, marked Cancelled. Undoing it amends it into a new Draft copy.")
         return _record_preview(_("Cancel {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
+        return record_version(doctype, name)
+
+    def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
+        doc = _cancelled_to_amend(doctype, name, modified)
+        note = _("This undoes cancelling it: a new Draft copy is made from it, to be submitted when it's ready.")
+        return _record_preview(_("Amend {0}").format(_(doctype)), doc, note)
+
+    def undo(self, doctype: str, name: str, modified: str) -> dict:
+        doc = _cancelled_to_amend(doctype, name, modified)
+        amended = frappe.copy_doc(doc)
+        amended.amended_from = doc.name
+        amended.docstatus = 0
+        amended.insert()
+        return _result(amended)
+
+    def undo_version(self, doctype: str, name: str, **undo) -> str:
         return record_version(doctype, name)
 
 
@@ -404,17 +474,45 @@ class DeleteDocument(MCPTool):
         """
         doc = _draft_document(doctype, name)
         frappe.delete_doc(doc.doctype, doc.name)
-        return {"doctype": doc.doctype, "name": doc.name, "deleted": True, "list_url": get_url_to_list(doc.doctype)}
+        # Frappe keeps a copy of every deleted record, which undoing it restores.
+        deleted = frappe.db.get_value(
+            "Deleted Document",
+            {"deleted_doctype": doc.doctype, "deleted_name": doc.name, "restored": 0},
+            "name",
+            order_by="creation desc",
+        )
+        if deleted:
+            remember_undo(doctype=doc.doctype, name=doc.name, deleted_document=deleted)
+        return _deleted(doc)
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _draft_document(doctype, name)
         check_if_doc_is_linked(doc)
         check_if_doc_is_dynamically_linked(doc)
-        note = _("Deleting it can't be undone here, though a System Manager can restore it from Deleted Documents.")
+        note = _("A copy is kept in Deleted Documents, which undoing it restores.")
         return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
+
+    def undo_preview(self, doctype: str, name: str, deleted_document: str) -> dict:
+        doc = _deleted_draft(doctype, name, deleted_document)
+        note = _("This undoes deleting it: it comes back from Deleted Documents as it was.")
+        return _record_preview(_("Restore {0}").format(_(doctype)), doc, note)
+
+    def undo(self, doctype: str, name: str, deleted_document: str) -> dict:
+        doc = _deleted_draft(doctype, name, deleted_document)
+        original = {field: doc.get(field) for field in ("owner", "creation", "modified", "modified_by")}
+        doc.flags.from_restore = True
+        # Under its own name and its rows', which are free again: Frappe would name it anew.
+        doc.insert(set_name=name, set_child_names=False)
+        # As Deleted Documents' own Restore does: it keeps who made the record and when, and is
+        # marked restored. Only System Managers may change Deleted Documents, and its Restore is
+        # theirs too, so the user's own deletion is restored here, with their create permission.
+        frappe.db.set_value(doc.doctype, doc.name, original, update_modified=False)
+        doc.add_comment("Edit", _("restored {0} as {1}").format(name, doc.name))
+        frappe.db.set_value("Deleted Document", deleted_document, {"restored": 1, "new_name": doc.name})
+        return _result(doc)
 
 
 def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
@@ -438,6 +536,56 @@ def _draft_document(doctype: str, name: str) -> Document:
     if not doc.docstatus.is_draft():
         frappe.throw(_("Only a Draft can be deleted through the AI assistant."))
     return doc
+
+
+def _created_draft(doctype: str, name: str, modified: str) -> Document:
+    """The record the AI created, to delete it, once nothing has changed it or links to it since."""
+    check_unchanged(doctype, name, modified)
+    doc = _draft_document(doctype, name)
+    check_if_doc_is_linked(doc)
+    check_if_doc_is_dynamically_linked(doc)
+    return doc
+
+
+def _submitted_to_cancel(doctype: str, name: str, modified: str) -> Document:
+    """The record the AI submitted, to cancel it, once nothing has changed it since."""
+    check_unchanged(doctype, name, modified)
+    doc = _lifecycle_document(doctype, name, "cancel")
+    doc.check_no_back_links_exist()
+    return doc
+
+
+def _cancelled_to_amend(doctype: str, name: str, modified: str) -> Document:
+    """The record the AI cancelled, to amend it, once nothing has changed or amended it since and
+    the user may amend it, which also takes create permission."""
+    check_unchanged(doctype, name, modified)
+    doc = writable_document(doctype, name, "amend")
+    if not frappe.has_permission(doctype, "create"):
+        frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
+    if amended := frappe.db.get_value(doctype, {"amended_from": name}, "name"):
+        frappe.throw(_("{0} {1} was amended already, as {2}.").format(_(doctype), name, amended))
+    return doc
+
+
+def _deleted_draft(doctype: str, name: str, deleted_document: str) -> Document:
+    """The Draft the AI deleted, from its copy in Deleted Documents, once it hasn't been restored
+    since, its name is free and the user may create it."""
+    get_writable_meta(doctype)
+    # The copy this user's own deletion left: Deleted Documents are otherwise System Managers' only.
+    data, restored = frappe.db.get_value("Deleted Document", deleted_document, ["data", "restored"]) or (None, 1)
+    if restored:
+        frappe.throw(_("{0} {1} was restored already, so nothing was undone.").format(_(doctype), name))
+    if frappe.db.exists(doctype, name):
+        frappe.throw(_("There is a {0} {1} again, so the deleted one can't be restored.").format(_(doctype), name))
+    doc = frappe.get_doc(json.loads(data))
+    if not (frappe.has_permission(doctype, "create") and frappe.has_permission(doctype, "read", doc=doc)):
+        frappe.throw(_("You are not allowed to restore {0} {1}.").format(_(doctype), name), frappe.PermissionError)
+    return doc
+
+
+def _deleted(doc: Document) -> dict:
+    """What a tool that deleted a record returns."""
+    return {"doctype": doc.doctype, "name": doc.name, "deleted": True, "list_url": get_url_to_list(doc.doctype)}
 
 
 def _record_preview(action: str, doc: Document, note: str) -> dict:

@@ -198,6 +198,13 @@ Action Log (`mcp/log.py`).
   Frappe, as the user, so its permissions, validations and workflows apply. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it.
+- **Every change a tool makes should be undoable.** In `execute()`, once the change is made, call
+  `remember_undo(...)` (`mcp/undo.py`) with what reverting it needs, such as the record's
+  `modified` and its old values, and implement `undo_preview()` and `undo()`, which take those
+  arguments. The log keeps them on the change's row and the server adds a `change_id` to the
+  result; `undo_change` (`mcp/tools/undo.py`) finds the change and hands over to the tool.
+  `undo_preview()` refuses, saying why, when what the change touched has changed since, and the
+  undo goes through Frappe as the user, so it needs the permissions the reverse action needs.
 - **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
   `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
   Confirm it calls the tool again with the token; on Decline, `discard_confirmation`. Put any text it
@@ -305,6 +312,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/log.py` | The MCP Action Log: one row per tool call |
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
+| `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
 | `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |

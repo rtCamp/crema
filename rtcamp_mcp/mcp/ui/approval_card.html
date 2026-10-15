@@ -102,6 +102,9 @@
     <button type="button" id="confirm"></button>
     <button type="button" id="cancel"></button>
   </div>
+  <div class="buttons" id="undo-buttons" hidden>
+    <button type="button" id="undo"></button>
+  </div>
   <p class="small" id="link" hidden></p>
   <p class="small" id="footer" hidden></p>
 </main>
@@ -114,6 +117,9 @@
   // What the card shows. It waits for the tool's result, which is either a preview to confirm
   // (pending) or what the tool did (done). Confirming makes it working, then done or failed;
   // otherwise it ends cancelled (the user declined), or expired once the confirmation runs out.
+  // A done change with a change_id can be undone: Undo shows the undo's preview in the card, as
+  // undo_change returns it, to confirm in turn. Declined, refused or expired, the card goes back
+  // to the change, saying why when the undo was refused.
   const card = {
     state: "waiting",
     input: null, // the tool's arguments
@@ -123,7 +129,10 @@
     user: "",
     result: null, // what the tool returned once it ran
     message: "", // why it wasn't done
+    previous: null, // while an undo is shown, the change's card to go back to
+    notice: "", // why the change couldn't be undone
   };
+  const UNDO_TOOL = "undo_change";
   let host = {}; // the client's capabilities
   const hostContext = {};
   let timer = null;
@@ -196,22 +205,30 @@
     const data = resultData(result);
     if (result.isError) return fail(errorText(result));
 
-    if (data && data.status === "awaiting_confirmation" && data.preview) {
-      card.confirmation = data;
-      card.tool = data.tool;
-      card.user = data.user || "";
-      // The earlier of the two, so a card shown again later, or on a clock that is ahead, never
-      // offers a confirmation the server no longer takes.
-      const deadline = Date.now() + (data.expires_in || 0) * 1000;
-      card.deadline = data.expires_at ? Math.min(deadline, data.expires_at * 1000) : deadline;
-      card.state = card.deadline > Date.now() ? "pending" : "expired";
-      if (card.state === "pending") startTimer();
+    if (isConfirmation(data)) {
+      showConfirmation(data);
     } else {
       // The tool ran: the AI called it with the token after the user confirmed in the chat.
       card.result = data || {};
       card.state = "done";
     }
     render();
+  }
+
+  function isConfirmation(data) {
+    return Boolean(data && data.status === "awaiting_confirmation" && data.preview);
+  }
+
+  function showConfirmation(data) {
+    card.confirmation = data;
+    card.tool = data.tool;
+    card.user = data.user || card.user;
+    // The earlier of the two, so a card shown again later, or on a clock that is ahead, never
+    // offers a confirmation the server no longer takes.
+    const deadline = Date.now() + (data.expires_in || 0) * 1000;
+    card.deadline = data.expires_at ? Math.min(deadline, data.expires_at * 1000) : deadline;
+    card.state = card.deadline > Date.now() ? "pending" : "expired";
+    if (card.state === "pending") startTimer();
   }
 
   async function confirm() {
@@ -223,33 +240,78 @@
     const args = { ...card.input, confirmation_token: card.confirmation.confirmation_token };
     try {
       const result = await request("tools/call", { name: card.tool, arguments: args });
-      if (result.isError) {
-        fail(errorText(result));
-        tellModel(format(L.told_failed, action, card.message));
-        return;
-      }
+      if (result.isError) return notDone(errorText(result), action);
       card.result = resultData(result) || {};
       card.state = "done";
       render();
-      tellModel(format(L.told_done, action, JSON.stringify(card.result)));
+      if (card.previous) tellModel(format(L.told_undone, changeAction(), JSON.stringify(card.result)));
+      else tellModel(format(L.told_done, action, JSON.stringify(card.result)));
     } catch (error) {
-      fail(format(L.call_failed, error.message));
-      tellModel(format(L.told_failed, action, card.message));
+      notDone(format(L.call_failed, error.message), action);
     }
+  }
+
+  // The change, or its undo, failed when confirmed: an undo goes back to the change.
+  function notDone(message, action) {
+    if (card.previous) return undoRefused(message);
+    fail(message);
+    tellModel(format(L.told_failed, action, card.message));
   }
 
   async function cancel() {
     if (card.state !== "pending") return;
     stopTimer();
-    card.state = "cancelled";
-    render();
-    tellModel(format(L.told_cancelled, card.confirmation.preview.action));
+    const token = card.confirmation.confirmation_token;
+    if (card.previous) {
+      // Declining an undo leaves the change as it was.
+      backToChange("");
+    } else {
+      card.state = "cancelled";
+      render();
+      tellModel(format(L.told_cancelled, card.confirmation.preview.action));
+    }
     try {
-      const args = { confirmation_token: card.confirmation.confirmation_token };
-      await request("tools/call", { name: "discard_confirmation", arguments: args });
+      await request("tools/call", { name: "discard_confirmation", arguments: { confirmation_token: token } });
     } catch (error) {
       // The token expires on its own.
     }
+  }
+
+  async function undo() {
+    const changeId = card.result && card.result.change_id;
+    if (card.state !== "done" || card.previous || !changeId || !host.serverTools) return;
+    card.previous = { ...card };
+    Object.assign(card, { state: "waiting", tool: UNDO_TOOL, input: { change_id: changeId }, confirmation: null });
+    Object.assign(card, { result: null, message: "", notice: "" });
+    render();
+    try {
+      const result = await request("tools/call", { name: UNDO_TOOL, arguments: card.input });
+      const data = resultData(result);
+      if (result.isError || !isConfirmation(data)) return undoRefused(errorText(result));
+      showConfirmation(data);
+      render();
+    } catch (error) {
+      undoRefused(format(L.call_failed, error.message));
+    }
+  }
+
+  function undoRefused(message) {
+    const action = changeAction();
+    backToChange(message);
+    tellModel(format(L.told_not_undone, action, message));
+  }
+
+  // Show the change again, as it was before Undo was clicked, with why it wasn't undone.
+  function backToChange(notice) {
+    stopTimer();
+    Object.assign(card, card.previous, { previous: null, notice });
+    render();
+  }
+
+  // What the change the card is undoing did, e.g. "Create Task".
+  function changeAction() {
+    const change = card.previous || card;
+    return (change.confirmation && change.confirmation.preview.action) || toolTitle();
   }
 
   function fail(message) {
@@ -276,11 +338,22 @@
     return Boolean(host.serverTools && card.input && card.tool && card.confirmation);
   }
 
+  function canUndo() {
+    return Boolean(host.serverTools && card.result && card.result.change_id);
+  }
+
+  // Whether the card is of an undo, made here or by the AI calling undo_change.
+  function isUndo() {
+    const tool = hostContext.toolInfo && hostContext.toolInfo.tool;
+    return (card.tool || (tool && tool.name)) === UNDO_TOOL;
+  }
+
   function startTimer() {
     stopTimer();
     timer = setInterval(() => {
       if (card.deadline > Date.now()) return renderFooter();
       stopTimer();
+      if (card.previous) return backToChange(L.undo_expired);
       card.state = "expired";
       render();
     }, 1000);
@@ -301,7 +374,7 @@
 
     $("mark").textContent = L.mark || "";
     $("who").textContent = card.user ? L.site + " · " + card.user : L.site || "";
-    $("badge").textContent = L[state] || "";
+    $("badge").textContent = (state === "done" && isUndo() ? L.undone : L[state]) || "";
     $("badge").className = "badge " + state;
     // The DocType, unless the action already names it, as "Submit Timesheet" does.
     const doctype = record && record.doctype && !action.includes(record.doctype) ? record.doctype : "";
@@ -323,6 +396,8 @@
     $("confirm").textContent = action;
     $("cancel").textContent = L.cancel || "";
     $("confirm").disabled = $("cancel").disabled = state !== "pending";
+    $("undo-buttons").hidden = !(state === "done" && !card.previous && canUndo());
+    $("undo").textContent = L.undo || "";
 
     renderLink(record);
     renderFooter();
@@ -331,13 +406,15 @@
   function noteFor(state, preview) {
     switch (state) {
       case "waiting":
+        if (card.previous) return [L.undo_preparing, "working"];
         return card.input && card.input.confirmation_token ? [L.working_note, "working"] : [L.preparing, ""];
       case "pending":
         return [preview.note || "", "pending"];
       case "working":
         return [L.working_note, "working"];
       case "done":
-        return [card.user ? format(L.done_note, card.user) : "", "done"];
+        if (card.notice) return [card.notice, "failed"];
+        return [card.user ? format(isUndo() ? L.undone_note : L.done_note, card.user) : "", "done"];
       case "cancelled":
         return [L.cancelled_note, ""];
       case "expired":
@@ -490,6 +567,7 @@
   document.documentElement.lang = L.lang || "en";
   $("confirm").addEventListener("click", confirm);
   $("cancel").addEventListener("click", cancel);
+  $("undo").addEventListener("click", undo);
   new ResizeObserver(() => requestAnimationFrame(reportSize)).observe(document.body);
   render();
 
