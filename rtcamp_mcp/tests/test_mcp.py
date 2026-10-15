@@ -73,6 +73,11 @@ WRITE_TOOLS = {
     "add_tag",
     "remove_tag",
     "mark_notifications_read",
+    "create_document",
+    "update_document",
+    "submit_document",
+    "cancel_document",
+    "delete_document",
 }
 
 
@@ -413,12 +418,30 @@ class TestMCP(IntegrationTestCase):
             self.assertNotIn("api_key", fields)
             self.assertIn("email", fields)
 
-    def test_credential_doctypes_and_fields_are_blocked_for_everyone(self):
+    def test_credential_doctypes_and_fields_are_hidden_as_new_sites_start(self):
         self.assertIn("not available", self.tool_error("list_documents", doctype="OAuth Bearer Token"))
         self.assertNotIn(
             "reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator")["data"]
         )
         self.tool_error("list_documents", doctype="User", fields=["reset_password_key"])
+
+    def test_admins_choose_the_doctypes_and_fields_hidden(self):
+        with mcp_lists(
+            hidden_doctypes=[{"document_type": "ToDo"}], hidden_fields=[{"document_type": "User", "fieldname": "bio"}]
+        ):
+            self.assertIn("not available", self.tool_error("list_documents", doctype="ToDo"))
+            doctypes = self.tool_data("list_doctypes", search="ToDo")["doctypes"]
+            self.assertNotIn("ToDo", [doctype["name"] for doctype in doctypes])
+            self.assertNotIn("bio", self.tool_data("get_document", doctype="User", name="Administrator")["data"])
+            self.tool_error("list_documents", doctype="User", fields=["bio"])
+        # Only what the lists hold: nothing is hidden in code.
+        with mcp_lists():
+            self.assertIn(
+                "OAuth Bearer Token", [d["name"] for d in self.tool_data("list_doctypes", search="OAuth")["doctypes"]]
+            )
+            self.assertIn(
+                "reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator")["data"]
+            )
 
     def test_sql_in_arguments_is_refused(self):
         self.tool_error("list_documents", doctype="ToDo", fields=["count(*)"])
@@ -760,6 +783,14 @@ def background_report(stored):
 def mcp_settings(**values):
     """Temporarily use these MCP Settings values (without saving them)."""
     return patch("rtcamp_mcp.mcp.settings.stored_settings", return_value=values)
+
+
+def mcp_lists(**lists: list[dict]):
+    """Temporarily use these lists in MCP Settings, as rows by field, and leave the others empty."""
+    return patch(
+        "rtcamp_mcp.mcp.settings.listed",
+        side_effect=lambda fieldname: [frappe._dict(row) for row in lists.get(fieldname, ())],
+    )
 
 
 def make_user(email: str, roles: list[str]) -> None:

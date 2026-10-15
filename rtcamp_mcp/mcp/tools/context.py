@@ -20,8 +20,8 @@ from rtcamp_mcp.mcp.query import (
     get_readable_table_fields,
     parse_page,
 )
+from rtcamp_mcp.mcp.settings import hidden_doctypes
 from rtcamp_mcp.mcp.tool import MCPTool, register
-from rtcamp_mcp.utils.contants import BLOCKED_DOCTYPES, BLOCKED_FIELDS
 
 MAX_LINK_COUNT = 100
 MAX_TREE_DEPTH = 3
@@ -78,7 +78,7 @@ class GetDocumentHistory(MCPTool):
         """
         doc = get_readable_doc(doctype, name)
         limit, _offset = parse_page(limit, 0)
-        readable = set(get_readable_fieldnames(doc.meta)) - BLOCKED_FIELDS.get(doctype, frozenset())
+        readable = set(get_readable_fieldnames(doc.meta))
         tables = set(get_readable_table_fields(doc.meta))
 
         changes = []
@@ -155,6 +155,7 @@ class GlobalSearch(MCPTool):
         # Frappe's own global search, which leaves out records the user can't read.
         results = search(text, limit=limit + 1, doctype=doctype or "")
         has_more = len(results) > limit
+        hidden = hidden_doctypes()
 
         return {
             "text": text,
@@ -166,7 +167,7 @@ class GlobalSearch(MCPTool):
                     "match": _text(r.get("content"), 300),
                 }
                 for r in results[:limit]
-                if r.get("doctype") not in BLOCKED_DOCTYPES
+                if r.get("doctype") not in hidden
             ],
             "has_more": bool(has_more),
         }
@@ -228,7 +229,7 @@ class GetTree(MCPTool):
 
 def _connection(doc, links: dict, linked_doctype: str, limit: int) -> dict | None:
     """Count and list the readable records of `linked_doctype` connected to `doc`."""
-    if linked_doctype in BLOCKED_DOCTYPES or not frappe.db.exists("DocType", linked_doctype):
+    if linked_doctype in hidden_doctypes() or not frappe.db.exists("DocType", linked_doctype):
         return None
     if not frappe.has_permission(linked_doctype, "select"):
         return None

@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for the rtCamp ERP. MCP clients such as Claude, VS Code and Cursor use it to work with ERP data as the signed-in user, with that user's permissions.
 
-- Most tools only read. A few change data, once the user has confirmed a preview of the change: comments, assignments, tags and notifications (see [Changing data](#changing-data)).
+- Most tools only read. The others change data, once the user has confirmed a preview of the change: they create, update, submit, cancel and delete records, and add comments, assignments, tags and notifications (see [Changing data](#changing-data)).
 - Other apps can add their own tools (see [Tools from other apps](#tools-from-other-apps)).
 
 **Endpoint:** `https://<site>/mcp`
@@ -121,17 +121,17 @@ Every tool returns only what the user may see.
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
 | `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
-| `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user cancels a change. Clients that support MCP Apps hide it from the AI |
+| `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user declines a change. Clients that support MCP Apps hide it from the AI |
 
 **Server instructions** tell the AI how to use the tools. They are a standard [skill](#skills), `rtcamp_mcp/mcp_skills/erp-tools.md`, which admins can edit in Desk. For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
 ### Changing data
 
-Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks apply exactly as on the desk.
+Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks, validations and workflows apply exactly as on the desk.
 
 Nothing changes until the user confirms. Called without a `confirmation_token`, a tool returns a preview of the change (what it will do, the record, and the values) and a token. The AI shows the user the preview and, only once they agree, calls the tool again with the same arguments and the token. A token works once, for the same user, tool and arguments, within 5 minutes (**Confirmation Lifetime** in MCP Settings). When the user asks for something different, the AI previews again, and the newer preview replaces the older one, whose token then can't be used. Each preview checks the same permission as the tool, so the user is never asked to confirm a change that would be refused. Once it runs, the tool returns the ERP link to what changed.
 
-In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, the preview appears in the chat as an **approval card** (`ui://rtcamp/record-approval`): the record, the values and any child rows, with Confirm and Cancel and the time left to confirm. Confirm makes the change and shows the link to it; Cancel discards the token. Either way the card tells the AI what the user chose. The card takes the client's colours and fonts, and its text is in the user's language. In other clients, the AI shows the preview as text and the user replies in the chat.
+In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, the preview appears in the chat as an **approval card** (`ui://rtcamp/record-approval`): the record, the values and any child rows, with Confirm and Decline and the time left to confirm. Confirm makes the change and shows the link to it; Decline discards the token. (Not "Cancel", since the change may itself be to cancel a record.) Either way the card tells the AI what the user chose. The card takes the client's colours and fonts, and its text is in the user's language. In other clients, the AI shows the preview as text and the user replies in the chat.
 
 | Tool | Does | Frappe checks |
 | --- | --- | --- |
@@ -141,6 +141,18 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `complete_assignment` | Closes the user's own assignment | The user is the assignee and can read the record |
 | `add_tag`, `remove_tag` | Adds or removes a tag | The user can change the record |
 | `mark_notifications_read` | Marks one or all of the user's notifications read | Only the user's own |
+| `create_document` | Creates a record with its child rows, as a Draft if it can be submitted | The user can create it, with their user permissions on the records it links to |
+| `update_document` | Changes fields of a record, and adds, changes or removes child rows | The user can change the record. Once submitted, only fields allowed after submission; once cancelled, nothing |
+| `submit_document`, `cancel_document` | Submits a Draft, or cancels a submitted record | The user can submit or cancel it. Not for records with a workflow, which go through it in the ERP |
+| `delete_document` | Deletes a Draft, which a System Manager can restore from Deleted Documents | The user can delete it, and no other record links to it |
+
+The record tools work on any DocType the user may change in the desk, with these exceptions:
+
+- Never the **Read-only DocTypes** in MCP Settings (see [Configuration](#configuration)). New sites start with Salary Slip, Payroll Entry and Journal Entry, where the site has them.
+- Nor the **Hidden DocTypes**, which no tool reads, nor Single DocTypes, which are settings.
+- They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once.
+
+Before the user confirms, the preview checks the values as the form would: their types, Select options, required fields and links to records that exist. It shows a new record's values, an update as each field's old and new value, and for submit, cancel and delete, what sums the record up and its child rows. A confirmation is refused if someone has changed the record since its preview.
 
 ### Reports
 
@@ -240,7 +252,8 @@ This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
 | `search-records` | Resource | Finding a record's ID (`search_documents`, `global_search`, `get_tree`) |
 | `read-a-record` | Resource | A record, its history and its links |
 | `run-reports` | Resource | Saved reports, including background ones |
-| `comments-assignments-tags` | Resource | The tools that change data (MCP Write User only) |
+| `comments-assignments-tags` | Resource | Comments, assignments, tags and notifications (MCP Write User only) |
+| `create-and-change-records` | Resource | Creating, updating, submitting, cancelling and deleting records (MCP Write User only) |
 | `explain-record` | Prompt | What a record is and where it stands |
 - Content is Markdown, up to 32 KB. Each change to what the AI reads raises the skill's version, and the form's history shows who changed what.
 
@@ -276,18 +289,19 @@ Log time daily, against the project's tasks.
 
 - Read tools run in a read-only database transaction, so any write fails.
 - Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
-- Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments.
+- Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments, and only if the record hasn't changed since the preview.
+- The AI never writes the Read-only DocTypes in MCP Settings, nor settings pages (see [Changing data](#changing-data)). Otherwise the user's own permissions decide what it may change.
 - The approval card loads nothing from outside and connects to nothing: it reaches the server only through the client. It shows every value as text, never as HTML.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
-- OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
+- No tool returns the Hidden DocTypes and Fields in MCP Settings, even to users who can read them. New sites start with OAuth tokens, authorization codes and clients, and password reset keys.
 - Every endpoint the app adds needs a role, except OAuth client registration, which is rate-limited.
 - Every tool call is recorded in the MCP Action Log, refused and failed calls included (see [Action log](#action-log)).
 - Skills are text. A prompt's arguments are filled in by plain text replacement: no template code runs.
 
 ## Configuration
 
-System Managers set the limits in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call.
+System Managers set the limits, and what the AI may change or read, in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call. Nothing about which DocTypes or fields are kept from the AI is fixed in code: installing the app fills in the lists below, and admins may change or clear them.
 
 | Setting | Default | Controls |
 | --- | --- | --- |
@@ -297,12 +311,15 @@ System Managers set the limits in **MCP Settings** (`/app/mcp-settings`). Change
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client registrations allowed from one IP |
 | Confirmation Lifetime (Seconds) | 300 | How long the user has to confirm a change the AI has previewed |
+| Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | DocTypes the AI may read but never create, change, submit, cancel or delete |
+| Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | DocTypes no tool reads, lists or searches, even for users who may read them |
+| Hidden Fields | User: reset_password_key | Fields no tool returns, filters or sorts on, even for users who may read them |
 
 The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. Arguments named like passwords, secrets, tokens or keys are masked, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
@@ -331,6 +348,7 @@ rtcamp_mcp
 │   ├── access.py      # role checks, read-only and write transactions
 │   ├── confirm.py     # confirmation tokens for the tools that change data
 │   ├── preview.py     # the previews the user confirms
+│   ├── changes.py     # which DocTypes and fields the record tools may write, and checking values
 │   ├── card.py        # the approval card, an MCP Apps view (its HTML is in ui/)
 │   ├── log.py         # the MCP Action Log
 │   ├── query.py       # validation of untrusted fields, filters and ordering
@@ -338,12 +356,12 @@ rtcamp_mcp
 │   ├── ...            # other helpers
 │   └── tools          # the tools, one module per topic
 │       ├── user.py          # the current user and their defaults
-│       ├── documents.py     # DocTypes and records
+│       ├── documents.py     # DocTypes and records: reading, creating, updating, submitting, cancelling, deleting
 │       ├── context.py       # linked records, history, search, trees
 │       ├── analytics.py     # aggregation
 │       ├── reports.py       # saved reports
 │       ├── collaboration.py # comments, assignments, tags, notifications
-│       └── confirmation.py  # the approval card's Cancel
+│       └── confirmation.py  # the approval card's Decline
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes

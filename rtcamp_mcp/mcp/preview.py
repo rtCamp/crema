@@ -23,12 +23,19 @@ from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import get_url_to_form
+from frappe.model import no_value_fields
+from frappe.model.document import Document
+from frappe.utils import cint, format_datetime, formatdate, get_url_to_form, strip_html
+
+from rtcamp_mcp.mcp.query import get_readable_fieldnames, get_readable_table_fields
 
 # Characters of a record's title shown in a preview.
 MAX_TITLE = 140
 # Rows of a table listed in a preview; total_rows says how many there are.
 MAX_TABLE_ROWS = 20
+# Fields of a record, and columns of its child tables, shown in a preview of an action on all of it.
+MAX_DETAILS = 10
+MAX_COLUMNS = 5
 
 
 def make_preview(
@@ -73,13 +80,60 @@ def record_preview(doctype: str, name: str, ptype: str = "read") -> dict:
     permission the tool itself will need."""
     doc = frappe.get_doc(doctype, name)
     doc.check_permission(ptype)
+    return record_of(doc)
+
+
+def record_of(doc: Document) -> dict:
+    """A preview's record: `doc`, which the tool has already checked the user may act on."""
     title = str(doc.get_title() or doc.name)
     return {
-        "doctype": doctype,
+        "doctype": doc.doctype,
         "name": str(doc.name),
         "title": title if len(title) <= MAX_TITLE else title[:MAX_TITLE] + "…",
-        "url": get_url_to_form(doctype, doc.name),
+        "url": get_url_to_form(doc.doctype, doc.name),
     }
+
+
+def record_details(doc: Document) -> list[tuple[str, str]]:
+    """What sums a record up, for a preview of an action on all of it, such as submitting it: its
+    status, and the fields its list view shows, its form shows in bold, or it requires, that the
+    user may read and that have a value."""
+    meta = doc.meta
+    readable = set(get_readable_fieldnames(meta))
+    fields = [
+        df
+        for df in meta.fields
+        if df.fieldname in readable
+        and df.fieldtype not in no_value_fields
+        and not df.hidden
+        and df.fieldname != meta.title_field
+        and (df.fieldname == "status" or df.in_list_view or df.bold or df.reqd)
+        and doc.get(df.fieldname) not in (None, "")
+    ]
+    return [(_(df.label), display_value(df, doc.get(df.fieldname))) for df in fields[:MAX_DETAILS]]
+
+
+def record_tables(doc: Document) -> list[dict]:
+    """A record's child tables that the user may read and that have rows, with the columns their
+    list view shows."""
+    tables = []
+    for fieldname in get_readable_table_fields(doc.meta):
+        rows = doc.get(fieldname)
+        if not rows:
+            continue
+        df = doc.meta.get_field(fieldname)
+        child = frappe.get_meta(df.options)
+        readable = set(get_readable_fieldnames(child, parenttype=doc.doctype))
+        fields = [d for d in child.fields if d.fieldname in readable and d.fieldtype not in no_value_fields]
+        columns = ([d for d in fields if d.in_list_view] or [d for d in fields if d.reqd] or fields)[:MAX_COLUMNS]
+        tables.append(
+            make_table(
+                _(df.label),
+                [_(column.label) for column in columns],
+                [[display_value(column, row.get(column.fieldname)) for column in columns] for row in rows],
+            )
+        )
+    return tables
 
 
 def arguments_preview(title: str, kind: str, arguments: dict) -> dict:
@@ -94,6 +148,21 @@ def arguments_preview(title: str, kind: str, arguments: dict) -> dict:
     ]
     notes = {"irreversible": _("This can't be undone."), "destructive": _("This may delete or remove data.")}
     return make_preview(title, record, details, notes.get(kind))
+
+
+def display_value(df, value: Any) -> str:
+    """A field's value as the user reads it on the form."""
+    if value in (None, ""):
+        return ""
+    if df.fieldtype == "Check":
+        return _("Yes") if cint(value) else _("No")
+    if df.fieldtype == "Date":
+        return formatdate(value)
+    if df.fieldtype == "Datetime":
+        return format_datetime(value)
+    if df.fieldtype in ("Text Editor", "HTML Editor"):
+        return strip_html(str(value)).strip()
+    return as_text(value)
 
 
 def as_text(value: Any) -> str:

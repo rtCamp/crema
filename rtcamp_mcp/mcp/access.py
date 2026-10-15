@@ -224,7 +224,8 @@ def as_server_tool(tool: MCPTool) -> Tool:
             if tool.writes and token is None:
                 # Nothing changes until the user confirms the preview.
                 call.gate = FRAPPE_PERMISSION
-                result = request_confirmation(tool, values, _read_only(tool.preview, values))
+                preview, version = _read_only(lambda **v: (tool.preview(**v), tool.version(**v)), values)
+                result = request_confirmation(tool, values, preview, version)
                 call.previewed, call.confirmation = True, confirmation_id(result[TOKEN_ARGUMENT])
             elif tool.writes:
                 call.gate = CONFIRMATION
@@ -267,11 +268,16 @@ def _read_only(method: Callable, arguments: dict):
 def _with_message(error: Exception) -> Exception:
     """`error`, or, for a permission error raised without a message, one carrying the message
     Frappe left for the desk to show, e.g. "You need the 'write' permission on ToDo ...". Frappe's
-    document permission checks raise that way, which would leave the AI no reason to give."""
+    document permission checks raise that way, which would leave the AI no reason to give.
+
+    A validation error's message loses the HTML Frappe writes for the desk, such as links to the
+    records that stop a record being cancelled: the AI and the approval card show it as text."""
     if isinstance(error, frappe.PermissionError) and not str(error) and frappe.flags.error_message:
         message = strip_html(frappe.flags.error_message)
         frappe.flags.error_message = None
         return frappe.PermissionError(message)
+    if isinstance(error, frappe.ValidationError) and "<" in str(error):
+        return type(error)(strip_html(str(error)))
     return error
 
 

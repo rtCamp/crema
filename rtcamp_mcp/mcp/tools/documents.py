@@ -1,32 +1,45 @@
 """
-Document tools: the DocTypes the user can read, what fields they have, and the records in them.
+Document tools: the DocTypes the user can read, what fields they have, and the records in them,
+and the tools that create, update, submit, cancel and delete those records.
 
 Every tool runs as the authenticated user, so results are limited to what their roles, user
 permissions, shared documents and field permission levels allow. Each is an MCPTool class
-(see rtcamp_mcp/mcp/tool.py), run as `rtcamp_mcp.mcp.access` describes.
+(see rtcamp_mcp/mcp/tool.py), run as `rtcamp_mcp.mcp.access` describes. The tools that change
+records do it through Frappe, as the desk does, once the user has confirmed their preview, and
+never on the DocTypes and fields rtcamp_mcp/mcp/changes.py keeps from the AI.
 """
 
 import frappe
 from frappe import _
 from frappe.model import table_fields
+from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
+from frappe.model.document import Document
+from frappe.model.workflow import get_workflow_name
 from frappe.query_builder.functions import Count
-from frappe.utils import get_url_to_form
+from frappe.utils import get_url_to_form, get_url_to_list
 
+from rtcamp_mcp.mcp.changes import (
+    changed_document,
+    get_writable_meta,
+    new_document,
+    record_version,
+    values_preview,
+    writable_document,
+)
+from rtcamp_mcp.mcp.preview import make_preview, record_details, record_of, record_tables
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
     get_meta_for_mcp,
     get_readable_doc,
     get_readable_fieldnames,
+    get_readable_table_fields,
     parse_fields,
     parse_filters,
     parse_order_by,
     parse_page,
 )
+from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields
 from rtcamp_mcp.mcp.tool import MCPTool, register
-from rtcamp_mcp.utils.contants import (
-    BLOCKED_DOCTYPES,
-    BLOCKED_FIELDS,
-)
 
 
 @register
@@ -51,7 +64,8 @@ class ListDoctypes(MCPTool):
             offset: Number of DocTypes to skip, for paging.
         """
         limit, offset = parse_page(limit, offset)
-        readable = [dt for dt in frappe.get_user().get_can_read() if dt not in BLOCKED_DOCTYPES]
+        hidden = hidden_doctypes()
+        readable = [dt for dt in frappe.get_user().get_can_read() if dt not in hidden]
         if not readable:
             return {"doctypes": [], "has_more": False}
 
@@ -93,13 +107,12 @@ class DescribeDoctype(MCPTool):
             frappe.throw(_("You do not have permission to read {0}").format(doctype), frappe.PermissionError)
 
         readable = set(get_readable_fieldnames(meta))
-        can_read_tables = not frappe.only_has_select_perm(doctype)
-        permlevels = meta.get_permlevel_access("read")
+        tables = set() if frappe.only_has_select_perm(doctype) else set(get_readable_table_fields(meta))
 
         fields = []
         for df in meta.fields:
             if df.fieldtype in table_fields:
-                if can_read_tables and df.permlevel in permlevels:
+                if df.fieldname in tables:
                     child_meta = frappe.get_meta(df.options)
                     child_readable = set(get_readable_fieldnames(child_meta, parenttype=doctype))
                     child_fields = [_describe_field(d) for d in child_meta.fields if d.fieldname in child_readable]
@@ -241,14 +254,204 @@ class GetDocument(MCPTool):
         doc.apply_fieldlevel_read_permissions()
 
         data = doc.as_dict()
-        for fieldname in BLOCKED_FIELDS.get(doctype, ()):
-            data.pop(fieldname, None)
+        hidden = hidden_doctypes()
+        _drop_hidden(doc.doctype, data)
+        for df in doc.meta.get_table_fields():
+            if df.options in hidden:
+                data.pop(df.fieldname, None)
+            for row in data.get(df.fieldname) or []:
+                _drop_hidden(df.options, row)
         return {
             "doctype": doc.doctype,
             "name": doc.name,
             "form_url": get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name),
             "data": data,
         }
+
+
+@register
+class CreateDocument(MCPTool):
+    """Create a record, with its child table rows. A record that can be submitted is saved as a
+    Draft: submit it with submit_document only when the user asks.
+
+    Call describe_doctype first. Give only fields the user can fill in, not those marked read_only,
+    fetched_from or hidden, and a value for every required one. A Link field takes the linked
+    record's name (ID); a child table takes a list of rows, each an object of its fields.
+    """
+
+    name = "create_document"
+    kind = "write"
+
+    def execute(self, doctype: str, values: dict) -> dict:
+        """
+        Args:
+            doctype: The DocType, e.g. "Task".
+            values: The record's fields by fieldname, e.g. {"subject": "Fix the build", "priority": "High"}.
+        """
+        doc = new_document(doctype, values)
+        doc.insert()
+        return _result(doc)
+
+    def preview(self, doctype: str, values: dict) -> dict:
+        doc = new_document(doctype, values)
+        details, tables = values_preview(doc.meta, values)
+        note = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
+        return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables)
+
+
+@register
+class UpdateDocument(MCPTool):
+    """Change fields of a record, and rows of its child tables.
+
+    Give only the fields to change, not those describe_doctype marks read_only, fetched_from or
+    hidden. A child table takes a list of rows: a row with its name (from get_document) changes
+    only the fields given, and a row without one is added. A submitted record can only change the
+    fields allowed after submission, and a cancelled one can't change.
+    """
+
+    name = "update_document"
+    kind = "write"
+
+    def execute(self, doctype: str, name: str, values: dict, remove_rows: dict[str, list[str]] | None = None) -> dict:
+        """
+        Args:
+            doctype: The record's DocType, e.g. "Task".
+            name: The record's name (ID).
+            values: The fields to change by fieldname, e.g. {"status": "Completed"}.
+            remove_rows: Child table rows to delete, by table fieldname: the rows' names, e.g. {"items": ["a1b2c3"]}.
+        """
+        doc = changed_document(doctype, name, values, remove_rows)[0]
+        doc.save()
+        return _result(doc)
+
+    def preview(self, doctype: str, name: str, values: dict, remove_rows: dict[str, list[str]] | None = None) -> dict:
+        doc, details, tables = changed_document(doctype, name, values, remove_rows)
+        return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, None, tables)
+
+    def version(self, doctype: str, name: str, **arguments) -> str:
+        return record_version(doctype, name)
+
+
+@register
+class SubmitDocument(MCPTool):
+    """Submit a Draft record, which makes it final: to change it later, it must be cancelled and
+    amended. Records with a workflow are submitted through the workflow, in the ERP."""
+
+    name = "submit_document"
+    kind = "irreversible"
+
+    def execute(self, doctype: str, name: str) -> dict:
+        """
+        Args:
+            doctype: The record's DocType, e.g. "Timesheet".
+            name: The record's name (ID).
+        """
+        doc = _lifecycle_document(doctype, name, "submit")
+        doc.submit()
+        return _result(doc)
+
+    def preview(self, doctype: str, name: str) -> dict:
+        doc = _lifecycle_document(doctype, name, "submit")
+        note = _("Submitting makes it final: to change it later, it must be cancelled and amended.")
+        return _record_preview(_("Submit {0}").format(_(doctype)), doc, note)
+
+    def version(self, doctype: str, name: str) -> str:
+        return record_version(doctype, name)
+
+
+@register
+class CancelDocument(MCPTool):
+    """Cancel a submitted record. It stays, marked Cancelled, and can then be amended. It can't be
+    cancelled while submitted records link to it. Records with a workflow are cancelled through the
+    workflow, in the ERP."""
+
+    name = "cancel_document"
+    kind = "destructive"
+
+    def execute(self, doctype: str, name: str) -> dict:
+        """
+        Args:
+            doctype: The record's DocType, e.g. "Timesheet".
+            name: The record's name (ID).
+        """
+        doc = _lifecycle_document(doctype, name, "cancel")
+        doc.cancel()
+        return _result(doc)
+
+    def preview(self, doctype: str, name: str) -> dict:
+        doc = _lifecycle_document(doctype, name, "cancel")
+        doc.check_no_back_links_exist()
+        note = _("Cancelling can't be undone. The record stays, marked Cancelled, and can then be amended.")
+        return _record_preview(_("Cancel {0}").format(_(doctype)), doc, note)
+
+    def version(self, doctype: str, name: str) -> str:
+        return record_version(doctype, name)
+
+
+@register
+class DeleteDocument(MCPTool):
+    """Delete a Draft record. A submitted record is cancelled instead, and a record other records
+    link to can't be deleted."""
+
+    name = "delete_document"
+    kind = "destructive"
+
+    def execute(self, doctype: str, name: str) -> dict:
+        """
+        Args:
+            doctype: The record's DocType, e.g. "Task".
+            name: The record's name (ID).
+        """
+        doc = _draft_document(doctype, name)
+        frappe.delete_doc(doc.doctype, doc.name)
+        return {"doctype": doc.doctype, "name": doc.name, "deleted": True, "list_url": get_url_to_list(doc.doctype)}
+
+    def preview(self, doctype: str, name: str) -> dict:
+        doc = _draft_document(doctype, name)
+        check_if_doc_is_linked(doc)
+        check_if_doc_is_dynamically_linked(doc)
+        note = _("Deleting it can't be undone here, though a System Manager can restore it from Deleted Documents.")
+        return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
+
+    def version(self, doctype: str, name: str) -> str:
+        return record_version(doctype, name)
+
+
+def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
+    """The record to submit or cancel, once the user may and it is in the state to be."""
+    if not get_writable_meta(doctype).is_submittable:
+        frappe.throw(_("{0} records are not submitted or cancelled.").format(_(doctype)))
+    if get_workflow_name(doctype):
+        frappe.throw(
+            _("{0} records are submitted and cancelled through their workflow, in the ERP.").format(_(doctype))
+        )
+    doc = writable_document(doctype, name, action)
+    if action == "submit" and not doc.docstatus.is_draft():
+        frappe.throw(_("Only a Draft can be submitted."))
+    if action == "cancel" and not doc.docstatus.is_submitted():
+        frappe.throw(_("Only a submitted record can be cancelled."))
+    return doc
+
+
+def _draft_document(doctype: str, name: str) -> Document:
+    doc = writable_document(doctype, name, "delete")
+    if not doc.docstatus.is_draft():
+        frappe.throw(_("Only a Draft can be deleted through the AI assistant."))
+    return doc
+
+
+def _record_preview(action: str, doc: Document, note: str) -> dict:
+    """The preview of an action on a whole record: what sums it up, and its child tables."""
+    return make_preview(action, record_of(doc), record_details(doc), note, record_tables(doc))
+
+
+def _result(doc: Document) -> dict:
+    """What a tool that changed a record returns: the record, its link, and for one that can be
+    submitted, whether it is a Draft, Submitted or Cancelled."""
+    result = {"doctype": doc.doctype, "name": doc.name, "form_url": get_url_to_form(doc.doctype, doc.name)}
+    if doc.meta.is_submittable:
+        result["docstatus"] = {0: "Draft", 1: "Submitted", 2: "Cancelled"}[int(doc.docstatus)]
+    return result
 
 
 def _describe_field(df) -> dict:
@@ -265,3 +468,9 @@ def _describe_field(df) -> dict:
     if df.hidden:
         field["hidden"] = True
     return field
+
+
+def _drop_hidden(doctype: str, data: dict) -> None:
+    """Take the Hidden Fields of `doctype` in MCP Settings out of a record's or a row's data."""
+    for fieldname in hidden_fields(doctype):
+        data.pop(fieldname, None)

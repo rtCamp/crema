@@ -1,11 +1,11 @@
 """
-The approval card: the MCP Apps view in which the user confirms or cancels a change in the chat.
+The approval card: the MCP Apps view in which the user confirms or declines a change in the chat.
 
 Every tool that changes data names the card in its _meta (TOOL_META), so clients that support MCP
-Apps, such as Claude, show the tool's result in it: the preview with Confirm and Cancel, then what
+Apps, such as Claude, show the tool's result in it: the preview with Confirm and Decline, then what
 came of the change, with its ERP link. The card gets the tool's arguments and result from the
 client. When the user confirms, it calls the tool again with the confirmation_token itself; when
-they cancel, it calls discard_confirmation. Either way it tells the AI what the user chose. Other
+they decline, it calls discard_confirmation. Either way it tells the AI what the user chose. Other
 clients ignore the card, and the AI shows the user the preview as text (see confirm.py).
 
 The card is one HTML file, ui/approval_card.html, with no outside scripts, styles or fonts. The
@@ -64,7 +64,7 @@ def card_labels() -> dict[str, str]:
         "pending": _("Needs your confirmation"),
         "working": _("Working"),
         "done": _("Done"),
-        "cancelled": _("Cancelled"),
+        "cancelled": _("Declined"),
         "failed": _("Not done"),
         "expired": _("Expired"),
         "preparing": _("Preparing the preview…"),
@@ -75,7 +75,8 @@ def card_labels() -> dict[str, str]:
         "stopped": _("The call was stopped before it finished."),
         "call_failed": _("The change couldn't be sent: {0}"),
         "no_client": _("This card couldn't connect to the AI client: {0}"),
-        "cancel": _("Cancel"),
+        # Not "Cancel": the change itself may be to cancel a record.
+        "cancel": _("Decline"),
         "expires_in": _("Confirmation expires in {0} · single use"),
         "confirm_in_chat": _("Reply in the chat to confirm or cancel."),
         "more_rows": _("{0} more rows"),
@@ -89,7 +90,7 @@ def card_labels() -> dict[str, str]:
             "with its confirmation_token."
         ),
         "told_cancelled": _(
-            "The user cancelled “{0}” in the approval card. Nothing changed, and its confirmation_token can't be used."
+            "The user declined “{0}” in the approval card. Nothing changed, and its confirmation_token can't be used."
         ),
         "told_failed": _("The user confirmed “{0}” in the approval card, but it was not done: {1}"),
     }

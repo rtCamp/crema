@@ -1,5 +1,5 @@
-"""The approval card: the MCP Apps view in which the user confirms or cancels a change, which every
-tool that changes data names, and discard_confirmation, which the card calls on Cancel.
+"""The approval card: the MCP Apps view in which the user confirms or declines a change, which every
+tool that changes data names, and discard_confirmation, which the card calls on Decline.
 
 What the card does in the browser is tested by hand in an MCP Apps client; these tests cover what
 the server sends it. Each call commits, so the fixtures are committed in setUpClass and deleted by a
@@ -104,7 +104,7 @@ class TestApprovalCard(IntegrationTestCase):
         tools = rpc(self.server(READER), "tools/list")["result"]["tools"]
         self.assertFalse([tool["name"] for tool in tools if "resourceUri" in tool.get("_meta", {}).get("ui", {})])
 
-    def test_cancel_drops_the_users_own_token_only(self):
+    def test_decline_drops_the_users_own_token_only(self):
         record = {"doctype": "ToDo", "name": self.todo, "comment": "Cancelled"}
         frappe.set_user(WRITER)
         token = call_tool("add_comment", server=get_server(), **record)["structuredContent"]["confirmation_token"]

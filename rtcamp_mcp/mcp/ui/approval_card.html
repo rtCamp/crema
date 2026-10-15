@@ -113,7 +113,7 @@
 
   // What the card shows. It waits for the tool's result, which is either a preview to confirm
   // (pending) or what the tool did (done). Confirming makes it working, then done or failed;
-  // otherwise it ends cancelled, or expired once the confirmation runs out.
+  // otherwise it ends cancelled (the user declined), or expired once the confirmation runs out.
   const card = {
     state: "waiting",
     input: null, // the tool's arguments
@@ -303,7 +303,9 @@
     $("who").textContent = card.user ? L.site + " · " + card.user : L.site || "";
     $("badge").textContent = L[state] || "";
     $("badge").className = "badge " + state;
-    show($("action"), record ? [action, record.doctype].filter(Boolean).join(" · ") : "");
+    // The DocType, unless the action already names it, as "Submit Timesheet" does.
+    const doctype = record && record.doctype && !action.includes(record.doctype) ? record.doctype : "";
+    show($("action"), record ? [action, doctype].filter(Boolean).join(" · ") : "");
     show($("title"), record ? recordTitle(record) : action);
 
     const details = (preview && preview.details) || [];

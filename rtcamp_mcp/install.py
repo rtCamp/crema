@@ -15,6 +15,7 @@ from rtcamp_mcp.utils.contants import (
     MCP_WRITE_ROLE,
     SETTINGS_DEFAULTS,
     SETTINGS_DOCTYPE,
+    SETTINGS_LIST_DEFAULTS,
 )
 
 # Each role, and whether it gives Desk access: MCP Manager edits skills in Desk.
@@ -24,6 +25,7 @@ MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1}
 def after_install():
     create_mcp_roles()
     create_mcp_settings()
+    set_settings_lists_default()
     sync_standard_skills()
 
 
@@ -57,3 +59,30 @@ def create_mcp_settings():
     settings = frappe.get_single(SETTINGS_DOCTYPE)
     settings.update(missing)
     settings.save(ignore_permissions=True)
+
+
+def set_settings_lists_default():
+    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has.
+
+    Runs once, on install: an admin may change or clear these lists, and they must stay that way.
+    """
+    settings = frappe.get_single(SETTINGS_DOCTYPE)
+    added = False
+    for fieldname, rows in SETTINGS_LIST_DEFAULTS.items():
+        for row in rows:
+            listed = any(
+                all(entry.get(key) == value for key, value in row.items()) for entry in settings.get(fieldname)
+            )
+            if not listed and _site_has(row):
+                settings.append(fieldname, row)
+                added = True
+    if added:
+        # Install sets the app up, for no user in particular.
+        settings.save(ignore_permissions=True)
+
+
+def _site_has(row: dict) -> bool:
+    """Whether the DocType, or the field, a row of the lists names exists on this site."""
+    if not frappe.db.exists("DocType", row["document_type"]):
+        return False
+    return "fieldname" not in row or frappe.get_meta(row["document_type"]).has_field(row["fieldname"])

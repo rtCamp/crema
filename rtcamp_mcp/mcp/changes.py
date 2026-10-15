@@ -1,0 +1,361 @@
+"""
+How the document tools change records (see tools/documents.py): which DocTypes the AI may write,
+which fields it may set, and checking the values it gives before the user is asked to confirm them.
+
+These only narrow what Frappe allows. The tools then insert, save, submit, cancel and delete through
+Frappe, as the user, so its permission checks, validations and workflows all apply. The AI never
+writes:
+
+- the Read-only DocTypes in MCP Settings, nor its Hidden DocTypes and Fields, which no tool reads;
+- Single DocTypes, which are settings;
+- a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
+  permission level they can't write, or a password. On a saved record, nor a field set only once;
+  on a submitted one, any field not allowed on submit; and on a cancelled one, nothing.
+
+The preview checks the values as the form would before saving: their types, Select options,
+required fields and links to records that exist. Frappe checks the rest when the change is made.
+"""
+
+from typing import Any
+
+import frappe
+from frappe import _
+from frappe.model import default_fields, no_value_fields, table_fields
+from frappe.model.document import Document
+from frappe.model.meta import Meta
+from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
+
+from rtcamp_mcp.mcp.preview import display_value, make_table
+from rtcamp_mcp.mcp.query import get_meta_for_mcp
+from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields, read_only_doctypes
+
+# What a preview shows for a field with no value, before or after a change.
+EMPTY = "—"
+NUMBER_TYPES = ("Int", "Float", "Currency", "Percent")
+SCALAR_TYPES = (str, int, float, bool, type(None))
+
+
+def get_writable_meta(doctype: str) -> Meta:
+    """The meta of `doctype`, or raise unless the AI may write its records."""
+    meta = get_meta_for_mcp(doctype)
+    if meta.issingle or meta.name in read_only_doctypes():
+        frappe.throw(_("{0} can't be changed through the AI assistant.").format(_(doctype)), frappe.PermissionError)
+    return meta
+
+
+def new_document(doctype: str, values: dict) -> Document:
+    """A new record of `doctype` with `values`, not saved, once the values are found fit and the
+    user may create it."""
+    meta = get_writable_meta(doctype)
+    if meta.in_create or not frappe.has_permission(doctype, "create"):
+        frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
+    if (meta.autoname or "").lower() == "prompt":
+        frappe.throw(_("{0} records are named by hand, so they are created in the ERP.").format(_(doctype)))
+    check_values(meta, values)
+    doc = frappe.new_doc(doctype)
+    set_values(doc, values)
+    # Again with the values, for the user permissions on the records it links to.
+    if not frappe.has_permission(doctype, "create", doc):
+        frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
+    check_complete(doc)
+    return doc
+
+
+def changed_document(
+    doctype: str, name: str, values: dict, remove_rows: dict | None = None
+) -> tuple[Document, list[tuple[str, str]], list[dict]]:
+    """The record with `values` set and `remove_rows` removed, not saved, once they are found fit
+    and the user may change it, with what changes as a preview's details and tables."""
+    doc = writable_document(doctype, name, "write")
+    check_values(doc.meta, values, doc, remove_rows)
+    details, tables = changes_preview(doc, values, remove_rows)
+    set_values(doc, values, remove_rows)
+    check_complete(doc)
+    return doc, details, tables
+
+
+def writable_document(doctype: str, name: str, ptype: str) -> Document:
+    """The record, once the user is found to have `ptype` permission on it."""
+    get_writable_meta(doctype)
+    doc = frappe.get_doc(doctype, name)
+    doc.check_permission(ptype)
+    return doc
+
+
+def record_version(doctype: str, name: str) -> str:
+    """When the record was last changed, which a confirmation is checked against."""
+    return cstr(frappe.db.get_value(doctype, name, "modified"))
+
+
+def settable_fields(meta: Meta, parenttype: str | None = None) -> dict:
+    """The fields of `meta` the user could fill in on the form, child tables included, by fieldname.
+    None that MCP Settings hides, nor tables of hidden DocTypes."""
+    permlevels = meta.get_permlevel_access("write", parenttype=parenttype)
+    hidden, hidden_tables = hidden_fields(meta.name), hidden_doctypes()
+    return {
+        df.fieldname: df
+        for df in meta.fields
+        if (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)
+        and df.fieldtype != "Password"
+        and not (df.read_only or df.hidden or df.is_virtual)
+        and not (df.fetch_from and not df.fetch_if_empty)
+        and df.permlevel in permlevels
+        and df.fieldname not in hidden
+        and not (df.fieldtype in table_fields and df.options in hidden_tables)
+    }
+
+
+def check_values(meta: Meta, values: dict, doc: Document | None = None, remove_rows: dict | None = None) -> None:
+    """Raise, listing every problem, unless the user may set `values` on a new record of `meta` or
+    on `doc`, and remove `remove_rows` from it."""
+    if doc and doc.docstatus.is_cancelled():
+        frappe.throw(_("A cancelled record can't be changed."))
+    submitted = bool(doc and doc.docstatus.is_submitted())
+    fields = settable_fields(meta)
+    problems = []
+
+    for fieldname, value in values.items():
+        df = fields.get(fieldname)
+        if not df:
+            problems.append(_cant_set(meta, fieldname))
+        elif submitted and not df.allow_on_submit:
+            problems.append(_("{0} can't be changed once the record is submitted.").format(_(df.label)))
+        elif df.fieldtype in table_fields:
+            problems.extend(_check_rows(meta, df, value, doc, submitted))
+        else:
+            problems.extend(_check_value(df, value))
+            if (
+                doc
+                and df.set_only_once
+                and doc.get(fieldname) not in (None, "")
+                and not _same(df, doc.get(fieldname), value)
+            ):
+                problems.append(_("{0} can only be set when the record is created.").format(_(df.label)))
+
+    for fieldname, names in (remove_rows or {}).items():
+        df = fields.get(fieldname)
+        if not df or df.fieldtype not in table_fields:
+            problems.append(_("{0} is not a child table the user can change.").format(fieldname))
+        elif submitted and not df.allow_on_submit:
+            problems.append(_("{0} can't be changed once the record is submitted.").format(_(df.label)))
+        else:
+            rows = {row.name for row in doc.get(fieldname)} if doc else set()
+            problems.extend(_("{0} has no row {1}.").format(_(df.label), name) for name in names if name not in rows)
+
+    if problems:
+        frappe.throw("\n".join(problems))
+
+
+def set_values(doc: Document, values: dict, remove_rows: dict | None = None) -> None:
+    """Set checked `values` on `doc`. In a child table, a row with a name changes the fields given
+    of that row, and one without is added. `remove_rows` deletes rows by name."""
+    for fieldname, value in values.items():
+        if doc.meta.get_field(fieldname).fieldtype not in table_fields:
+            doc.set(fieldname, _stored(value))
+            continue
+        rows = {row.name: row for row in doc.get(fieldname)}
+        for row in value:
+            fields = {key: _stored(item) for key, item in row.items() if key != "name"}
+            if row.get("name"):
+                rows[row["name"]].update(fields)
+            else:
+                doc.append(fieldname, fields)
+
+    for fieldname, names in (remove_rows or {}).items():
+        doc.set(fieldname, [row for row in doc.get(fieldname) if row.name not in set(names)])
+        for idx, row in enumerate(doc.get(fieldname), 1):
+            row.idx = idx
+
+
+def check_complete(doc: Document) -> None:
+    """Raise unless every required field the user can fill in has a value, in the record and its
+    rows, and every link is to a record that exists."""
+    missing = []
+    for df in settable_fields(doc.meta).values():
+        if df.fieldtype not in table_fields:
+            if df.reqd and _is_empty(df, doc.get(df.fieldname)):
+                missing.append(_(df.label))
+            continue
+        rows = doc.get(df.fieldname)
+        if df.reqd and not rows:
+            missing.append(_(df.label))
+        child_fields = settable_fields(frappe.get_meta(df.options), parenttype=doc.doctype).values()
+        for row in rows:
+            missing.extend(
+                _("{0} row {1}: {2}").format(_(df.label), row.idx, _(child.label))
+                for child in child_fields
+                if child.reqd and child.fieldtype not in table_fields and _is_empty(child, row.get(child.fieldname))
+            )
+    if missing:
+        frappe.throw(_("These required values are missing: {0}.").format(", ".join(missing)), frappe.MandatoryError)
+
+    invalid, cancelled = doc.get_invalid_links()
+    for row in doc.get_all_children():
+        row_invalid, row_cancelled = row.get_invalid_links(is_submittable=doc.meta.is_submittable)
+        invalid.extend(row_invalid)
+        cancelled.extend(row_cancelled)
+    if invalid:
+        frappe.throw(_("Could not find {0}").format(", ".join(each[2] for each in invalid)), frappe.LinkValidationError)
+    if cancelled:
+        frappe.throw(
+            _("Cannot link cancelled document: {0}").format(", ".join(each[2] for each in cancelled)),
+            frappe.CancelledLinkError,
+        )
+
+
+def values_preview(meta: Meta, values: dict) -> tuple[list[tuple[str, str]], list[dict]]:
+    """A new record's values, as a preview's details and tables."""
+    details, tables = [], []
+    for fieldname, value in values.items():
+        df = meta.get_field(fieldname)
+        if df.fieldtype not in table_fields:
+            details.append((_(df.label), display_value(df, value)))
+            continue
+        child = frappe.get_meta(df.options)
+        columns = [child.get_field(key) for key in dict.fromkeys(key for row in value for key in row)]
+        rows = [[display_value(column, row.get(column.fieldname)) for column in columns] for row in value]
+        tables.append(make_table(_(df.label), [_(column.label) for column in columns], rows))
+    return details, tables
+
+
+def changes_preview(
+    doc: Document, values: dict, remove_rows: dict | None = None
+) -> tuple[list[tuple[str, str]], list[dict]]:
+    """What checked `values` and `remove_rows` would change on `doc`, before they are set, as a
+    preview's details ("Open → Closed") and tables. Raises if nothing would change."""
+    details, tables = [], []
+    for fieldname, value in values.items():
+        df = doc.meta.get_field(fieldname)
+        if df.fieldtype not in table_fields and not _same(df, doc.get(fieldname), value):
+            details.append((_(df.label), f"{_shown(df, doc.get(fieldname))} → {_shown(df, value)}"))
+
+    table_fieldnames = {df.fieldname for df in doc.meta.get_table_fields()}
+    for fieldname in dict.fromkeys([*(f for f in values if f in table_fieldnames), *(remove_rows or {})]):
+        if table := _rows_preview(doc, fieldname, values.get(fieldname) or [], (remove_rows or {}).get(fieldname, [])):
+            tables.append(table)
+
+    if not details and not tables:
+        frappe.throw(_("Nothing would change: the record already has these values."))
+    return details, tables
+
+
+def _rows_preview(doc: Document, fieldname: str, rows: list[dict], removed: list[str]) -> dict | None:
+    """The changes to one child table: rows changed, added and removed."""
+    child = frappe.get_meta(doc.meta.get_field(fieldname).options)
+    existing = {row.name: row for row in doc.get(fieldname)}
+    columns = [child.get_field(key) for key in dict.fromkeys(key for row in rows for key in row if key != "name")]
+    lines = []
+    for row in rows:
+        if not row.get("name"):
+            lines.append([_("New"), *(_shown(column, row.get(column.fieldname)) for column in columns)])
+            continue
+        before = existing[row["name"]]
+        cells = [
+            f"{_shown(column, before.get(column.fieldname))} → {_shown(column, row[column.fieldname])}"
+            if column.fieldname in row and not _same(column, before.get(column.fieldname), row[column.fieldname])
+            else ""
+            for column in columns
+        ]
+        if any(cells):
+            lines.append([f"#{before.idx}", *cells])
+    lines.extend([_("#{0} removed").format(existing[name].idx), *("" for _column in columns)] for name in removed)
+    if not lines:
+        return None
+    label = _(doc.meta.get_field(fieldname).label)
+    return make_table(label, [_("Row"), *(_(column.label) for column in columns)], lines)
+
+
+def _check_value(df, value: Any, prefix: str = "") -> list[str]:
+    """What is wrong with `value` for the field `df`, if anything."""
+    label = prefix + _(df.label)
+    if not isinstance(value, SCALAR_TYPES):
+        return [_("{0} takes a single value.").format(label)]
+    if value in (None, ""):
+        return []
+    if df.fieldtype == "Check" and value not in (0, 1, True, False):
+        return [_("{0} is a checkbox: give true or false.").format(label)]
+    if df.fieldtype in NUMBER_TYPES and not _is_number(value):
+        return [_("{0} takes a number.").format(label)]
+    if df.fieldtype == "Select":
+        options = [option for option in (df.options or "").split("\n") if option]
+        if options and cstr(value) not in options:
+            return [_("{0} must be one of: {1}.").format(label, ", ".join(options))]
+    if df.fieldtype in ("Date", "Datetime"):
+        try:
+            getdate(value) if df.fieldtype == "Date" else get_datetime(value)
+        except Exception:
+            return [_("{0} takes a date, such as 2026-10-15.").format(label)]
+    return []
+
+
+def _check_rows(meta: Meta, df, rows: Any, doc: Document | None, submitted: bool) -> list[str]:
+    """What is wrong with the rows given for the child table `df`, if anything."""
+    label = _(df.label)
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return [_("{0} takes a list of rows, each an object of its fields.").format(label)]
+    child = frappe.get_meta(df.options)
+    fields = settable_fields(child, parenttype=meta.name)
+    existing = {row.name for row in doc.get(df.fieldname)} if doc else set()
+    problems = []
+    for number, row in enumerate(rows, 1):
+        prefix = _("{0} row {1}:").format(label, number) + " "
+        if row.get("name") is not None and row["name"] not in existing:
+            problems.append(_("{0} has no row {1}.").format(label, row["name"]))
+            continue
+        for fieldname, value in row.items():
+            field = fields.get(fieldname)
+            if fieldname == "name":
+                continue
+            if not field or field.fieldtype in table_fields:
+                problems.append(prefix + _cant_set(child, fieldname))
+            elif submitted and not field.allow_on_submit:
+                problems.append(prefix + _("{0} can't be changed once the record is submitted.").format(_(field.label)))
+            else:
+                problems.extend(_check_value(field, value, prefix))
+    return problems
+
+
+def _cant_set(meta: Meta, fieldname: str) -> str:
+    df = meta.get_field(fieldname)
+    if (df and (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)) or fieldname in default_fields:
+        return _("{0} can't be set through the AI assistant.").format(fieldname)
+    return _("{0} has no field {1}.").format(meta.name, fieldname)
+
+
+def _same(df, before: Any, after: Any) -> bool:
+    """Whether a field's value would stay as it is."""
+    if before in (None, "") and after in (None, ""):
+        return True
+    if df.fieldtype in NUMBER_TYPES or df.fieldtype == "Check":
+        return _is_number(after) and flt(before) == flt(after)
+    if df.fieldtype in ("Date", "Datetime") and before and after:
+        try:
+            return get_datetime(before) == get_datetime(after)
+        except Exception:
+            return False
+    return cstr(before) == cstr(after)
+
+
+def _shown(df, value: Any) -> str:
+    return display_value(df, _stored(value)) or EMPTY
+
+
+def _stored(value: Any) -> Any:
+    """A value as Frappe stores it: a checkbox as 0 or 1."""
+    return cint(value) if isinstance(value, bool) else value
+
+
+def _is_number(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    try:
+        float(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _is_empty(df, value: Any) -> bool:
+    if df.fieldtype == "Check":
+        return False
+    return value in (None, "") or (isinstance(value, str) and not strip_html(value).strip())

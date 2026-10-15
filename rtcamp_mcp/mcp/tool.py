@@ -85,6 +85,13 @@ class MCPTool:
         """
         return arguments_preview(self.title or frappe.unscrub(self.name), self.kind, arguments)
 
+    def version(self, **arguments: Any) -> str | None:
+        """For a tool that changes data, the version of what its preview showed, such as the record's
+        modified timestamp, or None. It is taken with the preview and again before execute(), and
+        the confirmation is refused if it changed in between, so the user never confirms one thing
+        and gets another."""
+        return None
+
     @property
     def writes(self) -> bool:
         return self.kind != READ

@@ -1,12 +1,18 @@
-"""MCP limits: the values saved in MCP Settings, else the defaults."""
+"""MCP Settings: the limits saved there, else their defaults, and the lists that keep data from the AI."""
 
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase, UnitTestCase
 
-from rtcamp_mcp.install import create_mcp_settings
-from rtcamp_mcp.mcp.settings import DEFAULTS, get_setting
+from rtcamp_mcp.install import create_mcp_settings, set_settings_lists_default
+from rtcamp_mcp.mcp.settings import (
+    DEFAULTS,
+    get_setting,
+    hidden_doctypes,
+    hidden_fields,
+    read_only_doctypes,
+)
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 
@@ -39,6 +45,30 @@ class TestSettings(UnitTestCase):
         with saved({}):
             self.assertEqual(get_setting("max_report_rows"), DEFAULTS["max_report_rows"])
 
+    def test_lists_come_from_mcp_settings(self):
+        settings = frappe.get_doc(
+            {
+                "doctype": SETTINGS_DOCTYPE,
+                **DEFAULTS,
+                "read_only_doctypes": [{"document_type": "Note"}],
+                "hidden_doctypes": [{"document_type": "OAuth Client"}],
+                "hidden_fields": [
+                    {"document_type": "User", "fieldname": "bio"},
+                    {"document_type": "ToDo", "fieldname": "description"},
+                ],
+            }
+        )
+        with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings):
+            self.assertEqual(read_only_doctypes(), {"Note"})
+            self.assertEqual(hidden_doctypes(), {"OAuth Client"})
+            self.assertEqual(hidden_fields("User"), {"bio"})
+            self.assertEqual(hidden_fields("Note"), set())
+
+    def test_lists_are_empty_before_the_doctype_is_installed(self):
+        with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
+            self.assertEqual(hidden_doctypes(), set())
+            self.assertEqual(hidden_fields("User"), set())
+
 
 class TestCreateMCPSettings(IntegrationTestCase):
     def tearDown(self):
@@ -54,3 +84,28 @@ class TestCreateMCPSettings(IntegrationTestCase):
         frappe.db.set_single_value(SETTINGS_DOCTYPE, "max_page_length", 30)
         create_mcp_settings()
         self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_page_length"), 30)
+
+    def test_lists_start_with_their_defaults_and_keep_the_admins_rows(self):
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        for fieldname in ("hidden_doctypes", "hidden_fields"):
+            settings.set(fieldname, [])
+        settings.set("read_only_doctypes", [{"document_type": "Note"}])
+        settings.save(ignore_permissions=True)
+
+        set_settings_lists_default()
+        set_settings_lists_default()  # adds nothing twice
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        self.assertEqual(
+            [row.document_type for row in settings.hidden_doctypes],
+            ["OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client"],
+        )
+        self.assertEqual(
+            [(row.document_type, row.fieldname) for row in settings.hidden_fields], [("User", "reset_password_key")]
+        )
+        # The admin's own row is kept, and only the defaults the site has are added.
+        read_only = [row.document_type for row in settings.read_only_doctypes]
+        self.assertEqual(read_only[0], "Note")
+        self.assertEqual(
+            read_only[1:],
+            [d for d in ("Salary Slip", "Payroll Entry", "Journal Entry") if frappe.db.exists("DocType", d)],
+        )

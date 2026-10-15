@@ -1,0 +1,530 @@
+"""The tools that create, update, submit, cancel and delete records: what the user may set, what they
+are shown before they confirm, and that Frappe's own permissions still decide.
+
+They run on DocTypes of their own, made for the tests: an order that can be submitted, with a child
+table, and fields of each kind the tools treat differently. Each call commits, so the fixtures are
+committed in setUpClass and deleted by a class cleanup.
+"""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import now
+from frappe.utils.password import get_decrypted_password
+
+from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.registry import get_server
+from rtcamp_mcp.tests.test_mcp import (
+    call_tool,
+    delete_call_logs,
+    last_call_log,
+    make_user,
+    mcp_lists,
+    rpc,
+    tool_names,
+)
+from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRITE_ROLE
+
+ORDER = "MCP Test Order"
+ORDER_ITEM = "MCP Test Order Item"
+CLERK_ROLE = "MCP Test Clerk"
+CLERK = "mcp-docs-clerk@example.com"
+NO_WRITE_ROLE = "mcp-docs-reader@example.com"
+OUTSIDER = "mcp-docs-outsider@example.com"
+RESTRICTED = "mcp-docs-restricted@example.com"
+USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED)
+DOCUMENT_TOOLS = {"create_document", "update_document", "submit_document", "cancel_document", "delete_document"}
+
+
+class TestDocumentTools(IntegrationTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.delete_fixtures()
+        cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (*USERS, "Administrator"))
+
+        create_mcp_roles()
+        frappe.get_doc({"doctype": "Role", "role_name": CLERK_ROLE}).insert(ignore_permissions=True)
+        make_doctypes()
+        make_user(CLERK, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE])
+        make_user(NO_WRITE_ROLE, [MCP_USER_ROLE, CLERK_ROLE])
+        make_user(OUTSIDER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
+        make_user(RESTRICTED, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE])
+        cls.mine = make_order("Mine")
+        cls.other = make_order("Other")
+        # RESTRICTED may only reach `mine`.
+        frappe.get_doc(
+            {"doctype": "User Permission", "user": RESTRICTED, "allow": ORDER, "for_value": cls.mine}
+        ).insert(ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+
+    @classmethod
+    def delete_fixtures(cls):
+        frappe.set_user("Administrator")
+        for doctype in (ORDER, ORDER_ITEM):
+            frappe.db.delete("Version", {"ref_doctype": doctype})
+            frappe.db.delete("Deleted Document", {"deleted_doctype": doctype})
+            frappe.db.delete("User Permission", {"allow": doctype})
+            # Deleting a custom DocType keeps its table.
+            if frappe.db.table_exists(doctype):
+                frappe.db.delete(doctype)
+        if frappe.db.exists("DocType", ORDER):
+            frappe.delete_doc("DocType", ORDER, force=True, ignore_permissions=True)
+        if frappe.db.exists("DocType", ORDER_ITEM):
+            frappe.delete_doc("DocType", ORDER_ITEM, force=True, ignore_permissions=True)
+        for email in USERS:
+            if frappe.db.exists("User", email):
+                frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+        if frappe.db.exists("Role", CLERK_ROLE):
+            frappe.delete_doc("Role", CLERK_ROLE, force=True, ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        super().tearDown()
+
+    def call(self, tool: str, as_user: str = CLERK, **arguments) -> dict:
+        frappe.set_user(as_user)
+        return call_tool(tool, server=get_server(), **arguments)
+
+    def ask(self, tool: str, as_user: str = CLERK, **arguments) -> dict:
+        """Call the tool for its preview, which must succeed, and return what the AI gets back."""
+        result = self.call(tool, as_user, **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def confirm(self, tool: str, as_user: str = CLERK, **arguments) -> dict:
+        """Call the tool, confirm its preview, and return what the change returned."""
+        token = self.ask(tool, as_user, **arguments)["confirmation_token"]
+        result = self.call(tool, as_user, **arguments, confirmation_token=token)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def refused(self, tool: str, *messages: str, as_user: str = CLERK, **arguments) -> str:
+        result = self.call(tool, as_user, **arguments)
+        self.assertTrue(result.get("isError"), result)
+        text = result["content"][0]["text"]
+        for message in messages:
+            self.assertIn(message, text)
+        return text
+
+    def test_create_previews_then_saves_a_draft_with_its_rows(self):
+        values = {
+            "customer_name": "Acme",
+            "amount": 120,
+            "assignee": CLERK,
+            "items": [{"item": "Bolt", "qty": 4}, {"item": "Nut"}],
+        }
+        preview = self.ask("create_document", doctype=ORDER, values=values)["preview"]
+        self.assertEqual((preview["action"], preview["record"]), (f"Create {ORDER}", None))
+        self.assertEqual(
+            preview["details"],
+            [
+                {"label": "Customer Name", "value": "Acme"},
+                {"label": "Amount", "value": "120"},
+                {"label": "Assignee", "value": CLERK},
+            ],
+        )
+        self.assertEqual(
+            preview["tables"],
+            [{"label": "Items", "columns": ["Item", "Qty"], "rows": [["Bolt", "4"], ["Nut", ""]], "total_rows": 2}],
+        )
+        self.assertEqual(preview["note"], "It is saved as a Draft, to be submitted later.")
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Acme"}))
+
+        result = self.confirm("create_document", doctype=ORDER, values=values)
+        doc = frappe.get_doc(ORDER, result["name"])
+        self.assertEqual((doc.docstatus, doc.customer_name, doc.owner), (0, "Acme", CLERK))
+        self.assertEqual([(row.item, row.qty) for row in doc.items], [("Bolt", 4), ("Nut", 0)])
+        # Fetched by Frappe from the assignee, not given.
+        self.assertEqual(doc.assignee_name, frappe.utils.get_fullname(CLERK))
+        self.assertEqual(result["docstatus"], "Draft")
+        self.assertTrue(result["form_url"].endswith(f"/{doc.name}"))
+        logged = last_call_log(CLERK)
+        self.assertEqual(
+            (logged["tool"], logged["result"], logged["ref_doctype"]), ("create_document", "Success", ORDER)
+        )
+
+    def test_only_fields_the_user_could_fill_in_are_set(self):
+        values = {
+            "customer_name": "Sneaky",
+            "computed": "x",  # read-only
+            "assignee_name": "x",  # fetched from the assignee
+            "hidden_note": "x",  # hidden
+            "secret": "x",  # at a permission level the clerk can't write
+            "docstatus": 1,
+            "owner": "Administrator",
+            "nope": "x",
+            "status": "Shipped",  # not one of its options
+            "amount": "lots",
+            "due_date": "next friday",
+            "items": [{"item": "Bolt", "price": 3}],
+        }
+        self.refused(
+            "create_document",
+            "computed can't be set through the AI assistant.",
+            "assignee_name can't be set",
+            "hidden_note can't be set",
+            "secret can't be set",
+            "docstatus can't be set",
+            "owner can't be set",
+            f"{ORDER} has no field nope.",
+            "Status must be one of: Open, Closed.",
+            "Amount takes a number.",
+            "Due Date takes a date, such as 2026-10-15.",
+            f"Items row 1: {ORDER_ITEM} has no field price.",
+            doctype=ORDER,
+            values=values,
+        )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Sneaky"}))
+
+    def test_password_fields_are_never_set_nor_logged(self):
+        self.refused(
+            "create_document",
+            "pin can't be set through the AI assistant.",
+            doctype=ORDER,
+            values={"customer_name": "Locked", "pin": "4321"},
+        )
+        self.refused("update_document", "pin can't be set", doctype=ORDER, name=self.mine, values={"pin": "4321"})
+        self.refused(
+            "update_document",
+            "Items row 1: lock_code can't be set",
+            doctype=ORDER,
+            name=self.mine,
+            values={"items": [{"item": "Safe", "lock_code": "4321"}]},
+        )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Locked"}))
+        self.assertIsNone(get_decrypted_password(ORDER, self.mine, "pin", raise_exception=False))
+        # Masked in the log by their type, though not named like secrets.
+        self.assertIn('"lock_code": "********"', last_call_log(CLERK)["arguments"])
+        self.assertFalse(frappe.get_all(ACTION_LOG_DOCTYPE, {"user": CLERK, "arguments": ["like", "%4321%"]}))
+
+    def test_create_needs_the_required_values_and_records_that_exist(self):
+        self.refused(
+            "create_document",
+            "These required values are missing: Customer Name, Items row 1: Item.",
+            doctype=ORDER,
+            values={"amount": 1, "items": [{"qty": 1}]},
+        )
+        self.refused(
+            "create_document",
+            "Could not find Assignee: nobody@example.com",
+            doctype=ORDER,
+            values={"customer_name": "Ghost", "assignee": "nobody@example.com"},
+        )
+
+    def test_update_shows_and_makes_only_the_changes(self):
+        name = make_order("Update me", items=[("Bolt", 4), ("Nut", 10)])
+        first, second = (row.name for row in frappe.get_doc(ORDER, name).items)
+        arguments = {
+            "doctype": ORDER,
+            "name": name,
+            "values": {"status": "Closed", "amount": 0, "items": [{"name": first, "qty": 5}, {"item": "Washer"}]},
+            "remove_rows": {"items": [second]},
+        }
+        preview = self.ask("update_document", **arguments)["preview"]
+        self.assertEqual(preview["action"], f"Update {ORDER}")
+        self.assertEqual(preview["record"]["name"], name)
+        # amount is 0 already, so it isn't a change.
+        self.assertEqual(preview["details"], [{"label": "Status", "value": "Open → Closed"}])
+        self.assertEqual(
+            preview["tables"],
+            [
+                {
+                    "label": "Items",
+                    "columns": ["Row", "Qty", "Item"],
+                    "rows": [["#1", "4 → 5", ""], ["New", "—", "Washer"], ["#2 removed", "", ""]],
+                    "total_rows": 3,
+                }
+            ],
+        )
+
+        token = self.ask("update_document", **arguments)["confirmation_token"]
+        self.assertFalse(self.call("update_document", **arguments, confirmation_token=token).get("isError"))
+        doc = frappe.get_doc(ORDER, name)
+        self.assertEqual(doc.status, "Closed")
+        # The changed row keeps the fields not given.
+        self.assertEqual([(row.idx, row.item, row.qty) for row in doc.items], [(1, "Bolt", 5), (2, "Washer", 0)])
+
+    def test_update_refuses_no_change_and_fields_set_once(self):
+        name = make_order("Settled", reference="REF-1")
+        self.refused(
+            "update_document",
+            "Nothing would change: the record already has these values.",
+            doctype=ORDER,
+            name=name,
+            values={"customer_name": "Settled"},
+        )
+        self.refused(
+            "update_document",
+            "Reference can only be set when the record is created.",
+            doctype=ORDER,
+            name=name,
+            values={"reference": "REF-2"},
+        )
+        self.refused(
+            "update_document",
+            "Items has no row nope.",
+            doctype=ORDER,
+            name=name,
+            values={"items": [{"name": "nope", "qty": 1}]},
+        )
+
+    def test_a_confirmation_is_refused_once_the_record_has_changed(self):
+        name = make_order("Racing")
+        arguments = {"doctype": ORDER, "name": name, "values": {"amount": 5}}
+        token = self.ask("update_document", **arguments)["confirmation_token"]
+        # Someone else saves it meanwhile.
+        frappe.set_user("Administrator")
+        doc = frappe.get_doc(ORDER, name)
+        doc.customer_name = "Racing, edited"
+        doc.save()
+        frappe.db.commit()  # nosemgrep
+
+        self.refused(
+            "update_document",
+            "the record has changed since the user was shown its preview",
+            **arguments,
+            confirmation_token=token,
+        )
+        self.assertEqual(frappe.db.get_value(ORDER, name, "amount"), 0)
+        logged = last_call_log(CLERK)
+        self.assertEqual((logged["result"], logged["gate"]), ("Denied", "Confirmation"))
+
+    def test_submit_then_cancel(self):
+        name = make_order("Final", items=[("Bolt", 4)])
+        preview = self.ask("submit_document", doctype=ORDER, name=name)["preview"]
+        self.assertEqual(preview["action"], f"Submit {ORDER}")
+        self.assertIn({"label": "Customer Name", "value": "Final"}, preview["details"])
+        self.assertEqual(preview["tables"][0]["rows"], [["Bolt", "4"]])
+        self.assertIn("Submitting makes it final", preview["note"])
+        self.assertEqual(self.confirm("submit_document", doctype=ORDER, name=name)["docstatus"], "Submitted")
+        self.assertEqual(frappe.db.get_value(ORDER, name, "docstatus"), 1)
+
+        # Once submitted, only fields allowed after submission change.
+        self.refused(
+            "update_document",
+            "Amount can't be changed once the record is submitted.",
+            doctype=ORDER,
+            name=name,
+            values={"amount": 9},
+        )
+        self.confirm("update_document", doctype=ORDER, name=name, values={"remarks": "Shipped late"})
+        self.assertEqual(frappe.db.get_value(ORDER, name, "remarks"), "Shipped late")
+        self.refused("submit_document", "Only a Draft can be submitted.", doctype=ORDER, name=name)
+        self.refused("delete_document", "Only a Draft can be deleted", doctype=ORDER, name=name)
+
+        self.assertIn(
+            "Cancelling can't be undone", self.ask("cancel_document", doctype=ORDER, name=name)["preview"]["note"]
+        )
+        self.assertEqual(self.confirm("cancel_document", doctype=ORDER, name=name)["docstatus"], "Cancelled")
+        self.refused(
+            "update_document", "A cancelled record can't be changed.", doctype=ORDER, name=name, values={"remarks": "x"}
+        )
+        self.refused("cancel_document", "Only a submitted record can be cancelled.", doctype=ORDER, name=name)
+
+    def test_a_record_submitted_records_link_to_is_not_cancelled(self):
+        first = make_order("First", docstatus=1)
+        make_order("Second", previous_order=first, docstatus=1)
+        text = self.refused("cancel_document", "Cannot delete or cancel because", doctype=ORDER, name=first)
+        self.assertNotIn("<", text)  # Frappe's links to those records, as text
+        self.assertEqual(frappe.db.get_value(ORDER, first, "docstatus"), 1)
+
+    def test_delete_a_draft_keeps_a_copy_in_deleted_documents(self):
+        name = make_order("Doomed")
+        preview = self.ask("delete_document", doctype=ORDER, name=name)["preview"]
+        self.assertEqual((preview["action"], preview["record"]["name"]), (f"Delete {ORDER}", name))
+        self.assertIn("Deleted Documents", preview["note"])
+        result = self.confirm("delete_document", doctype=ORDER, name=name)
+        self.assertEqual((result["deleted"], result["name"]), (True, name))
+        self.assertTrue(result["list_url"].endswith("/mcp-test-order"))
+        self.assertFalse(frappe.db.exists(ORDER, name))
+        self.assertTrue(frappe.db.exists("Deleted Document", {"deleted_doctype": ORDER, "deleted_name": name}))
+
+    def test_settings_pages_and_child_tables_are_never_written(self):
+        self.refused(
+            "create_document",
+            "System Settings can't be changed through the AI assistant.",
+            doctype="System Settings",
+            values={"country": "India"},
+        )
+        self.refused("create_document", "is a child table", doctype=ORDER_ITEM, values={"item": "x"})
+
+    def test_admins_choose_the_doctypes_kept_from_the_ai(self):
+        update = {"doctype": ORDER, "name": self.mine, "values": {"amount": 991}}
+        order = {"document_type": ORDER}
+        with mcp_lists(read_only_doctypes=[order]):
+            self.refused("update_document", f"{ORDER} can't be changed through the AI assistant.", **update)
+            self.refused("delete_document", f"{ORDER} can't be changed", doctype=ORDER, name=self.mine)
+        # Nor are the hidden DocTypes, which no tool reads.
+        with mcp_lists(hidden_doctypes=[order]):
+            self.refused("update_document", f"DocType {ORDER} is not available over MCP", **update)
+        self.assertNotEqual(frappe.db.get_value(ORDER, self.mine, "amount"), 991)
+        # Nothing else is kept from it in code: the user's own permissions decide.
+        with mcp_lists():
+            self.ask("update_document", **update)
+
+    def test_hidden_fields_and_tables_are_neither_shown_nor_set(self):
+        name = make_order("Hidden", items=[("Bolt", 2)], remarks="Fragile")
+        record = {"doctype": ORDER, "name": name}
+        with mcp_lists(
+            hidden_fields=[
+                {"document_type": ORDER, "fieldname": "remarks"},
+                {"document_type": ORDER_ITEM, "fieldname": "qty"},
+            ]
+        ):
+            data = self.ask("get_document", **record)["data"]
+            self.assertNotIn("remarks", data)
+            self.assertEqual([(row["item"], "qty" in row) for row in data["items"]], [("Bolt", False)])
+            self.refused("update_document", "remarks can't be set", **record, values={"remarks": "x"})
+            self.refused("update_document", "qty can't be set", **record, values={"items": [{"item": "Nut", "qty": 1}]})
+        with mcp_lists(hidden_doctypes=[{"document_type": ORDER_ITEM}]):
+            self.assertNotIn("items", self.ask("get_document", **record)["data"])
+            fields = [field["fieldname"] for field in self.ask("describe_doctype", doctype=ORDER)["fields"]]
+            self.assertIn("customer_name", fields)
+            self.assertNotIn("items", fields)
+            self.refused("update_document", "items can't be set", **record, values={"items": [{"item": "Nut"}]})
+            self.assertEqual(self.ask("submit_document", **record)["preview"]["tables"], [])
+
+    def test_records_with_a_workflow_are_submitted_in_the_erp(self):
+        name = make_order("Workflowed")
+        with patch("rtcamp_mcp.mcp.tools.documents.get_workflow_name", return_value="Order Approval"):
+            self.refused("submit_document", "submitted and cancelled through their workflow", doctype=ORDER, name=name)
+        self.assertEqual(frappe.db.get_value(ORDER, name, "docstatus"), 0)
+
+    def test_only_users_who_may_write_get_the_tools(self):
+        frappe.set_user(NO_WRITE_ROLE)
+        self.assertFalse(DOCUMENT_TOOLS & tool_names(get_server()))
+        frappe.set_user(CLERK)
+        server = get_server()
+        self.assertLessEqual(DOCUMENT_TOOLS, tool_names(server))
+
+        frappe.set_user(NO_WRITE_ROLE)  # reaching the tool anyway, they are told only that they may not
+        refused = call_tool("update_document", server=server, doctype=ORDER, name=self.mine, values={"amount": 1})
+        self.assertIn("not allowed to create or change records", refused["content"][0]["text"])
+
+    def test_guests_are_refused(self):
+        frappe.set_user(CLERK)
+        server = get_server()
+        frappe.set_user("Guest")
+        refused = rpc(
+            server, "tools/call", {"name": "delete_document", "arguments": {"doctype": ORDER, "name": self.mine}}
+        )
+        self.assertIn("Login is required", refused["result"]["content"][0]["text"])
+        self.assertTrue(frappe.db.exists(ORDER, self.mine))
+
+    def test_owning_a_record_without_the_role_grants_nothing(self):
+        owned = make_order("Outsider's", owner=OUTSIDER)
+        self.refused(
+            "create_document",
+            f"You are not allowed to create {ORDER}.",
+            as_user=OUTSIDER,
+            doctype=ORDER,
+            values={"customer_name": "x"},
+        )
+        self.refused("update_document", "permission", as_user=OUTSIDER, doctype=ORDER, name=owned, values={"amount": 1})
+        self.refused("delete_document", "permission", as_user=OUTSIDER, doctype=ORDER, name=owned)
+        self.assertEqual(frappe.db.get_value(ORDER, owned, "amount"), 0)
+
+    def test_user_permissions_limit_the_records_changed(self):
+        self.confirm("update_document", as_user=RESTRICTED, doctype=ORDER, name=self.mine, values={"amount": 7})
+        self.assertEqual(frappe.db.get_value(ORDER, self.mine, "amount"), 7)
+        self.refused(
+            "update_document", "permission", as_user=RESTRICTED, doctype=ORDER, name=self.other, values={"amount": 7}
+        )
+        self.refused("delete_document", "permission", as_user=RESTRICTED, doctype=ORDER, name=self.other)
+        self.assertEqual(frappe.db.get_value(ORDER, self.other, "amount"), 0)
+
+
+def make_doctypes() -> None:
+    """The order and its items, as custom DocTypes in a module the tools may write."""
+    frappe.get_doc(
+        {
+            "doctype": "DocType",
+            "name": ORDER_ITEM,
+            "module": "Contacts",
+            "custom": 1,
+            "istable": 1,
+            "fields": [
+                {"fieldname": "item", "label": "Item", "fieldtype": "Data", "reqd": 1, "in_list_view": 1},
+                {"fieldname": "qty", "label": "Qty", "fieldtype": "Int", "in_list_view": 1},
+                {"fieldname": "lock_code", "label": "Lock Code", "fieldtype": "Password"},
+            ],
+        }
+    ).insert(ignore_permissions=True)
+    clerk = {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "submit": 1, "cancel": 1, "delete": 1}
+    frappe.get_doc(
+        {
+            "doctype": "DocType",
+            "name": ORDER,
+            "module": "Contacts",
+            "custom": 1,
+            "is_submittable": 1,
+            "autoname": "hash",
+            "fields": [
+                {
+                    "fieldname": "customer_name",
+                    "label": "Customer Name",
+                    "fieldtype": "Data",
+                    "reqd": 1,
+                    "in_list_view": 1,
+                },
+                {
+                    "fieldname": "status",
+                    "label": "Status",
+                    "fieldtype": "Select",
+                    "options": "Open\nClosed",
+                    "default": "Open",
+                },
+                {"fieldname": "amount", "label": "Amount", "fieldtype": "Int"},
+                {"fieldname": "due_date", "label": "Due Date", "fieldtype": "Date"},
+                {"fieldname": "assignee", "label": "Assignee", "fieldtype": "Link", "options": "User"},
+                {
+                    "fieldname": "assignee_name",
+                    "label": "Assignee Name",
+                    "fieldtype": "Data",
+                    "fetch_from": "assignee.full_name",
+                },
+                {"fieldname": "previous_order", "label": "Previous Order", "fieldtype": "Link", "options": ORDER},
+                {"fieldname": "computed", "label": "Computed", "fieldtype": "Data", "read_only": 1},
+                {"fieldname": "hidden_note", "label": "Hidden Note", "fieldtype": "Data", "hidden": 1},
+                {"fieldname": "secret", "label": "Secret", "fieldtype": "Data", "permlevel": 1},
+                {"fieldname": "pin", "label": "PIN", "fieldtype": "Password"},
+                {"fieldname": "reference", "label": "Reference", "fieldtype": "Data", "set_only_once": 1},
+                {"fieldname": "remarks", "label": "Remarks", "fieldtype": "Small Text", "allow_on_submit": 1},
+                {"fieldname": "items", "label": "Items", "fieldtype": "Table", "options": ORDER_ITEM},
+                {
+                    "fieldname": "amended_from",
+                    "label": "Amended From",
+                    "fieldtype": "Link",
+                    "options": ORDER,
+                    "read_only": 1,
+                    "no_copy": 1,
+                },
+            ],
+            "permissions": [
+                {**clerk, "role": "System Manager"},
+                clerk,
+                # The clerk only reads level 1.
+                {"role": CLERK_ROLE, "permlevel": 1, "read": 1, "write": 0, "create": 0},
+            ],
+        }
+    ).insert(ignore_permissions=True)
+
+
+def make_order(customer_name: str, items: list[tuple[str, int]] = (), docstatus: int = 0, **values) -> str:
+    doc = frappe.get_doc(
+        {
+            "doctype": ORDER,
+            "customer_name": customer_name,
+            "items": [{"item": item, "qty": qty} for item, qty in items],
+            **values,
+        }
+    ).insert(ignore_permissions=True)
+    if docstatus:
+        doc.flags.ignore_permissions = True
+        doc.submit()
+    frappe.db.commit()  # nosemgrep
+    return doc.name

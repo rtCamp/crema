@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _
+from frappe.model import default_fields
 from frappe.model.document import Document
 from frappe.utils import cint
 
@@ -25,12 +26,18 @@ class MCPSettings(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
+        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_settings_doctype.mcp_settings_doctype import MCPSettingsDocType
+        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_settings_field.mcp_settings_field import MCPSettingsField
+
         confirmation_seconds: DF.Int
         default_page_length: DF.Int
+        hidden_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
+        hidden_fields: DF.Table[MCPSettingsField]
         max_client_registrations_per_hour: DF.Int
         max_page_length: DF.Int
         max_report_rows: DF.Int
         max_statement_seconds: DF.Int
+        read_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
     # end: auto-generated types
 
     def validate(self):
@@ -44,6 +51,16 @@ class MCPSettings(Document):
                     self._label("default_page_length"), self._label("max_page_length")
                 )
             )
+
+        for row in self.hidden_fields:
+            if not frappe.db.exists("DocType", row.document_type) or row.fieldname in default_fields:
+                continue
+            if not frappe.get_meta(row.document_type).has_field(row.fieldname):
+                frappe.throw(
+                    _("{0} row {1}: {2} has no field {3}").format(
+                        self._label("hidden_fields"), row.idx, _(row.document_type), row.fieldname
+                    )
+                )
 
     def _label(self, fieldname: str) -> str:
         return _(self.meta.get_label(fieldname))

@@ -191,9 +191,16 @@ Action Log (`mcp/log.py`).
   refused. A tool without one, such as a plain function from another app, falls back to a preview
   of its arguments as they are. A newer preview of the same change replaces the older one.
   Its result includes the ERP link to what changed, as `form_url` for a record.
+- **The record tools** (`create_document`, `update_document`, `submit_document`,
+  `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
+  DocTypes MCP Settings keeps read-only and off Singles, and off fields the user couldn't fill in on
+  the form. Then they insert, save, submit, cancel and delete through
+  Frappe, as the user, so its permissions, validations and workflows apply. A tool whose preview
+  shows a record returns its `modified` from `version()`, so a confirmation is refused once
+  someone else has changed it.
 - **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
   `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
-  Confirm it calls the tool again with the token; on Cancel, `discard_confirmation`. Put any text it
+  Confirm it calls the tool again with the token; on Decline, `discard_confirmation`. Put any text it
   shows in `card_labels()`, which translates it when a client reads the card, and set values with
   `textContent`, never as HTML: they come from records. The test suite covers only what the server
   sends the card, so check the card itself in an MCP Apps client after changing it.
@@ -268,8 +275,17 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 - Limits live in the **MCP Settings** Single DocType and are read with `get_setting()`
   (`mcp/settings.py`), with defaults in `rtcamp_mcp/utils/contants.py`. The module name is
   misspelled; don't rename it as a side change.
-- A new setting needs the field, a default in `SETTINGS_DEFAULTS`, and a patch for existing sites:
-  a Single DocType field does not take its declared default on sites that already have the row.
+- A new setting needs the field and a default: in `SETTINGS_DEFAULTS`, which `get_setting()` falls
+  back to, or for a table setting such as Read-only DocTypes, in `SETTINGS_LIST_DEFAULTS`, which
+  install adds once. **Don't add patches for new settings or DocTypes:** the app is new, so sites
+  install it fresh. The patches already in `patches.txt` are for the release on `main`.
+- **Which DocTypes and fields are kept from the AI is the admin's call, in MCP Settings, never a
+  list in code.** Read them with `read_only_doctypes()`, `hidden_doctypes()` and `hidden_fields()`
+  (`mcp/settings.py`); a new tool that reads or writes records goes through `get_meta_for_mcp()`,
+  `get_readable_fieldnames()` or `mcp/changes.py`, which apply them. Rules that follow from what a
+  DocType or field is, such as Singles being settings, child tables being read through their
+  parent, or Password fields never being set, stay in code. Don't start a list with more than a
+  few DocTypes: the user's own permissions decide the rest.
 - **Never switch behaviour on `developer_mode`.** Staging and production don't run in it. When
   something must be switchable per site, add a named site config key (read with
   `frappe.conf.get(...)`), or a field in MCP Settings, and document it.
@@ -288,11 +304,12 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions |
 | `rtcamp_mcp/mcp/log.py` | The MCP Action Log: one row per tool call |
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
-| `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or cancels a change |
+| `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
+| `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), and `confirmation` (the approval card's Cancel) |
+| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), and `confirmation` (the approval card's Decline) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill and MCP Action Log DocTypes |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill and MCP Action Log DocTypes, and their child tables |
 | `rtcamp_mcp/tests/` | Tests |

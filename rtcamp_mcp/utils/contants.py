@@ -63,7 +63,7 @@ ACTION_LOG_RETENTION_DAYS = 90
 APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
 
-# MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
+# MCP Settings, the Single DocType holding the limits and lists below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"
 
 # Defaults of the limits in MCP Settings, and of its fields (lower-case, e.g. max_page_length).
@@ -93,13 +93,22 @@ SETTINGS_DEFAULTS = {
     "confirmation_seconds": CONFIRMATION_SECONDS,
 }
 
+# The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
+# adds those the site has, once, and admins change the lists there (see rtcamp_mcp/install.py).
+# - Read-only DocTypes: the AI never creates, changes, submits, cancels or deletes their records.
+#   The action layer's launch list.
+# - Hidden DocTypes and fields: no tool returns them, even to users who can read them. These hold
+#   live credentials in plain (non-Password) fields, and the MCP endpoint itself authenticates with
+#   OAuth bearer tokens.
+SETTINGS_LIST_DEFAULTS = {
+    "read_only_doctypes": [{"document_type": doctype} for doctype in ("Salary Slip", "Payroll Entry", "Journal Entry")],
+    "hidden_doctypes": [
+        {"document_type": doctype} for doctype in ("OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client")
+    ],
+    "hidden_fields": [{"document_type": "User", "fieldname": "reset_password_key"}],
+}
+
 # Background (prepared) reports that one user may have queued or running at once through the MCP.
 MAX_QUEUED_REPORT_RUNS = 3
 
 FILTER_OPERATORS = frozenset({"=", "!=", ">", "<", ">=", "<=", "like", "not like", "in", "not in", "between", "is"})
-
-# MCP data exposure
-# Hidden from MCP even for users who can read them: they hold live credentials in plain
-# (non-Password) fields, and the MCP endpoint itself authenticates with OAuth bearer tokens.
-BLOCKED_DOCTYPES = frozenset({"OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client"})
-BLOCKED_FIELDS = {"User": frozenset({"reset_password_key"})}

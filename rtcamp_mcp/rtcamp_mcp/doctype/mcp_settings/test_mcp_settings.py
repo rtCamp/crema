@@ -30,3 +30,13 @@ class TestMCPSettings(UnitTestCase):
     def test_the_default_rows_cannot_exceed_the_maximum(self):
         with self.assertRaises(frappe.ValidationError):
             settings(default_page_length=600).validate()
+
+    def test_hidden_fields_must_be_fields_of_their_doctype(self):
+        settings(
+            hidden_fields=[
+                {"document_type": "User", "fieldname": "reset_password_key"},
+                {"document_type": "User", "fieldname": "owner"},  # a standard field
+            ]
+        ).validate()
+        with self.assertRaises(frappe.ValidationError):
+            settings(hidden_fields=[{"document_type": "User", "fieldname": "nope"}]).validate()

@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import frappe
+from frappe.model import table_fields
+from frappe.model.meta import Meta
 from frappe.utils import strip_html
 
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -131,8 +133,30 @@ def call_client() -> tuple[str | None, str | None]:
 
 def arguments_json(arguments: dict) -> str:
     """The arguments as JSON, with secrets masked and long text cut."""
-    text = json.dumps(redacted(arguments), indent=1, ensure_ascii=False, default=str)
+    text = json.dumps(redacted(without_passwords(arguments)), indent=1, ensure_ascii=False, default=str)
     return text if len(text) <= MAX_ARGUMENTS else text[:MAX_ARGUMENTS] + "…"
+
+
+def without_passwords(arguments: dict) -> dict:
+    """`arguments` with the values given for the record's Password fields masked, child rows
+    included, whatever the fields are called. The tools refuse to set them, but the AI may still try."""
+    doctype, values = arguments.get("doctype"), arguments.get("values")
+    if not (isinstance(doctype, str) and isinstance(values, dict) and frappe.db.exists("DocType", doctype)):
+        return arguments
+    return {**arguments, "values": _without_passwords(frappe.get_meta(doctype), values)}
+
+
+def _without_passwords(meta: Meta, values: dict) -> dict:
+    masked = {}
+    for fieldname, value in values.items():
+        df = meta.get_field(fieldname) if isinstance(fieldname, str) else None
+        if df and df.fieldtype == "Password":
+            value = MASK
+        elif df and df.fieldtype in table_fields and isinstance(value, list):
+            child = frappe.get_meta(df.options)
+            value = [_without_passwords(child, row) if isinstance(row, dict) else row for row in value]
+        masked[fieldname] = value
+    return masked
 
 
 def redacted(value: Any, name: str = "") -> Any:

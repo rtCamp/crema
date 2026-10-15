@@ -9,12 +9,13 @@ the token.
 
 The token is taken from Redis and deleted in one step, so it works once, whatever comes of the call.
 It must have been given to the same user, for the same tool and arguments; any other call with it
-is refused, and nothing runs.
+is refused, and nothing runs. So is a call after what the preview showed has changed, such as the
+record someone else has edited since (see MCPTool.version).
 
 A new preview of the same change (the same user and tool, on the same record) replaces the one
 before it, whose token is then refused: when the user asks for something different, only what they
 were shown last can be confirmed. discard_confirmation() drops a token the user declined, as the
-approval card does when they click Cancel (see card.py).
+approval card does when they click Decline (see card.py).
 """
 
 import hashlib
@@ -48,15 +49,17 @@ def token_schema() -> dict:
     }
 
 
-def request_confirmation(tool: MCPTool, arguments: dict, preview: dict) -> dict:
-    """Store a new token for this call, and return what the AI is told instead of the tool's result:
-    the preview, the token and how long it lasts."""
+def request_confirmation(tool: MCPTool, arguments: dict, preview: dict, version: str | None = None) -> dict:
+    """Store a new token for this call, with the version of what the preview showed (see
+    MCPTool.version), and return what the AI is told instead of the tool's result: the preview, the
+    token and how long it lasts."""
     token = frappe.generate_hash(length=TOKEN_LENGTH)
     seconds = get_setting("confirmation_seconds")
     latest = KEY_PREFIX + LATEST + _scope(tool, arguments)
     if previous := frappe.cache.get_value(latest, expires=True):
         frappe.cache.set_value(KEY_PREFIX + previous, REPLACED, expires_in_sec=seconds)
-    frappe.cache.set_value(KEY_PREFIX + token, _pending(tool, arguments), expires_in_sec=seconds)
+    pending = {**_pending(tool, arguments), "version": version}
+    frappe.cache.set_value(KEY_PREFIX + token, pending, expires_in_sec=seconds)
     frappe.cache.set_value(latest, token, expires_in_sec=seconds)
     return {
         "status": AWAITING_CONFIRMATION,
@@ -76,7 +79,7 @@ def request_confirmation(tool: MCPTool, arguments: dict, preview: dict) -> dict:
 
 def check_confirmation(tool: MCPTool, arguments: dict, token: str) -> None:
     """Take the token, which can't be used again after this, and raise PermissionError unless it was
-    given to this user for this tool and these arguments."""
+    given to this user for this tool and these arguments, and what its preview showed is unchanged."""
     # get_value can't read and delete a key in one step, so this takes the key set_value wrote, with
     # the site's prefix, in a pipeline (a Redis transaction).
     key = frappe.cache.make_key(KEY_PREFIX + token)
@@ -93,12 +96,21 @@ def check_confirmation(tool: MCPTool, arguments: dict, token: str) -> None:
             ),
             frappe.PermissionError,
         )
+    version = pending.pop("version", None) if isinstance(pending, dict) else None
     if pending != _pending(tool, arguments):
         frappe.throw(
             _(
                 "This change was not made: its confirmation_token has expired, was already used, or is for "
                 "another change. Call {0} again without confirmation_token for a new preview, and ask the "
                 "user to confirm it."
+            ).format(tool.name),
+            frappe.PermissionError,
+        )
+    if tool.version(**arguments) != version:
+        frappe.throw(
+            _(
+                "This change was not made: the record has changed since the user was shown its preview. Call "
+                "{0} again without confirmation_token for a new preview, and ask the user to confirm it."
             ).format(tool.name),
             frappe.PermissionError,
         )
