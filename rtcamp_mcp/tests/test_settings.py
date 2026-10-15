@@ -21,10 +21,9 @@ class TestSettings(UnitTestCase):
             self.assertEqual(meta.get_field(name).default, str(default), name)
 
     def test_values_come_from_mcp_settings(self):
-        settings = frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "max_page_length": 30, "call_log": "audit"})
+        settings = frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "max_page_length": 30})
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings) as get_cached_doc:
             self.assertEqual(get_setting("max_page_length"), 30)
-            self.assertEqual(get_setting("call_log"), "audit")
             self.assertEqual(get_setting("max_statement_seconds"), DEFAULTS["max_statement_seconds"])
         get_cached_doc.assert_called_with(SETTINGS_DOCTYPE)
 
@@ -35,10 +34,8 @@ class TestSettings(UnitTestCase):
 
     def test_missing_or_invalid_values_fall_back_to_the_defaults(self):
         for value in (0, -5, "abc", True, None, [], {}):
-            with saved({"max_page_length": value, "call_log": value if isinstance(value, str) else ""}):
+            with saved({"max_page_length": value}):
                 self.assertEqual(get_setting("max_page_length"), DEFAULTS["max_page_length"], value)
-                if not isinstance(value, str) or not value.strip():
-                    self.assertEqual(get_setting("call_log"), DEFAULTS["call_log"], value)
         with saved({}):
             self.assertEqual(get_setting("max_report_rows"), DEFAULTS["max_report_rows"])
 

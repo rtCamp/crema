@@ -266,6 +266,7 @@ Log time daily, against the project's tasks.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
 - OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
 - Every endpoint the app adds needs a role, except OAuth client registration, which is rate-limited.
+- Every tool call is recorded in the MCP Action Log, refused and failed calls included (see [Action log](#action-log)).
 - Skills are text. A prompt's arguments are filled in by plain text replacement: no template code runs.
 
 ## Configuration
@@ -279,9 +280,14 @@ System Managers set the limits in **MCP Settings** (`/app/mcp-settings`). Change
 | Max Rows | 500 | Most rows any listing returns |
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client registrations allowed from one IP |
-| Call Log Name | `rtcamp_mcp` | The call log file, `sites/<site>/logs/<name>.log` |
 
-Every tool call is logged as one JSON line in the call log. The `rtcamp_mcp` block in `site_config.json` is no longer read.
+The `rtcamp_mcp` block in `site_config.json` is no longer read.
+
+## Action log
+
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success, Denied with the gate that refused the call, or Error with its message. It also has the duration, the response size, and the arguments. Arguments named like passwords, secrets, tokens or keys are masked, and long text is cut.
+
+Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
 ## Development
 
@@ -305,7 +311,8 @@ rtcamp_mcp
 │   ├── skills.py      # skills: standard files, their sync, and serving them
 │   ├── instructions.py # the server instructions, from the skills
 │   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
-│   ├── access.py      # role checks, read-only and write transactions, call log
+│   ├── access.py      # role checks, read-only and write transactions
+│   ├── log.py         # the MCP Action Log
 │   ├── query.py       # validation of untrusted fields, filters and ordering
 │   ├── reports.py     # report runs
 │   ├── ...            # other helpers

@@ -5,13 +5,12 @@ Every tool is served through `as_server_tool`, which re-checks access on each ca
 runs inside `read_only_transaction`, so the database rejects any write the tool attempts. A tool
 of any other kind, which only users who may write get (see `can_write`), runs in a transaction of
 its own, rolled back if the tool fails. Both stop any single query that runs longer than the
-max_statement_seconds setting. Each call is logged to the call_log file (user, tool, arguments,
-outcome, duration), never to the database.
+max_statement_seconds setting. Each call, whatever came of it, is logged in the MCP Action Log
+(see log.py).
 """
 
 import functools
 import json
-import logging
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -22,6 +21,7 @@ from frappe.utils import strip_html
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
+from rtcamp_mcp.mcp.log import FRAPPE_PERMISSION, MCP_ACCESS, WRITE_ACCESS, log_call
 from rtcamp_mcp.mcp.server import Tool
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -174,7 +174,8 @@ def as_server_tool(tool: MCPTool) -> Tool:
     """`tool` as the server offers it, with every call guarded.
 
     Each call is re-authorised (for a tool that changes data, `can_write` as well), validated
-    against the input schema, which allows no other arguments, and logged. A read tool runs inside
+    against the input schema, which allows no other arguments, and logged in the MCP Action Log,
+    with the gate that refused it if one did. A read tool runs inside
     `read_only_transaction`, on the read replica when one is configured; any other kind runs in
     `write_transaction`, so a call that fails leaves nothing behind. The result is converted to
     plain JSON types, so dates and decimals reach the client as strings and numbers.
@@ -194,27 +195,35 @@ def as_server_tool(tool: MCPTool) -> Tool:
         return frappe.read_only()(read)()
 
     def guarded(**arguments):
-        started, outcome, size = time.monotonic(), "ok", 0
+        started, size, error, gate = time.monotonic(), 0, None, MCP_ACCESS
         try:
             check_mcp_access()
-            if tool.writes and not can_write():
-                frappe.throw(not_allowed_to_write(), frappe.PermissionError)
+            if tool.writes:
+                gate = WRITE_ACCESS
+                if not can_write():
+                    frappe.throw(not_allowed_to_write(), frappe.PermissionError)
+            # Arguments that don't fit the schema are an error, not a refusal.
+            gate = None
             try:
                 validate(instance=arguments, schema=input_schema)
             except SchemaValidationError as e:
                 frappe.throw(_("Invalid arguments: {0}").format(e.message))
 
+            gate = FRAPPE_PERMISSION
             response = frappe.as_json(run(arguments), indent=None)
             size = len(response)
             return json.loads(response)
         except Exception as e:
             error = _with_message(e)
-            outcome = f"{type(error).__name__}: {error}"
             if error is e:
                 raise
             raise error from e
+        except BaseException as e:
+            # A timeout or a shutdown: logged as an error on the way out.
+            error = e
+            raise
         finally:
-            _log_call(tool.name, arguments, outcome, started, size, tool.writes)
+            log_call(tool, arguments, started, size, error, gate)
 
     return Tool(tool.name, description, input_schema, guarded, tool.get_annotations())
 
@@ -237,19 +246,3 @@ def _limit_statement_time(seconds: float | None) -> float | None:
     previous = frappe.db.sql("select @@session.max_statement_time")[0][0]
     frappe.db.set_execution_timeout(seconds)
     return previous
-
-
-def _log_call(tool: str, arguments: dict, outcome: str, started: float, size: int, writes: bool) -> None:
-    entry = {
-        "user": frappe.session.user,
-        "tool": tool,
-        "writes": writes,
-        "arguments": arguments,
-        "outcome": outcome[:500],
-        "ms": round((time.monotonic() - started) * 1000),
-        "response_bytes": size,
-    }
-    logger = frappe.logger(get_setting("call_log"), allow_site=True)
-    # Frappe's loggers default to WARNING (ERROR in production), which would drop these entries.
-    logger.setLevel(logging.INFO)
-    logger.info(json.dumps(entry, default=str))

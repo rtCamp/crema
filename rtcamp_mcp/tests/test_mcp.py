@@ -14,6 +14,7 @@ from unittest.mock import patch
 import frappe
 from frappe.model.meta import Meta
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
@@ -26,6 +27,7 @@ from rtcamp_mcp.mcp.server import MCPServer
 from rtcamp_mcp.mcp.skills import load_skills
 from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import (
+    ACTION_LOG_DOCTYPE,
     APP_TOOLS_HOOK,
     APP_WRITE_TOOLS_HOOK,
     MCP_USER_ROLE,
@@ -108,6 +110,23 @@ def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:
     return rpc(server or own_server(), "tools/call", {"name": tool, "arguments": arguments})["result"]
 
 
+def last_call_log(user: str = "Administrator") -> dict:
+    """The newest MCP Action Log row of `user`'s calls."""
+    return frappe.get_all(
+        ACTION_LOG_DOCTYPE,
+        filters={"user": user},
+        fields=["tool", "kind", "user", "result", "gate", "ref_doctype", "ref_name", "message", "arguments"],
+        order_by="creation desc",
+        limit=1,
+    )[0]
+
+
+def delete_call_logs(since: str, users: tuple[str, ...]) -> None:
+    """Delete the MCP Action Log rows of `users`' calls since `since`: tool calls commit them."""
+    frappe.db.delete(ACTION_LOG_DOCTYPE, {"creation": (">=", since), "user": ("in", users)})
+    frappe.db.commit()  # nosemgrep
+
+
 def tool_names(server: MCPServer) -> set[str]:
     return {tool["name"] for tool in rpc(server, "tools/list")["result"]["tools"]}
 
@@ -136,6 +155,7 @@ class TestMCP(IntegrationTestCase):
         super().setUpClass()
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (READER, WRITER, PREPARER, OUTSIDER, "Administrator"))
 
         create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])
@@ -194,6 +214,8 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(OUTSIDER)
         self.assertRaises(frappe.PermissionError, handle_mcp)
         self.assertIn(MCP_USER_ROLE, self.tool_error("list_documents", doctype="ToDo"))
+        logged = last_call_log(OUTSIDER)
+        self.assertEqual((logged["result"], logged["gate"]), ("Denied", "MCP access"))
 
     def test_disabled_user_is_rejected(self):
         frappe.set_user(READER)
@@ -560,15 +582,20 @@ class TestMCP(IntegrationTestCase):
         self.assertNotIn("Tools that change data", instructions(reader_server))
 
         # A call that succeeds is committed...
-        with patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
-            added = call_tool("add_todo", server=server, description=f"{TODO_PREFIX} written")
-        frappe.db.rollback()
+        added = call_tool("add_todo", server=server, description=f"{TODO_PREFIX} written")
+        self.assertEqual(
+            {key: last_call_log(WRITER)[key] for key in ("tool", "kind", "result")},
+            {"tool": "add_todo", "kind": "destructive", "result": "Success"},
+        )
+        frappe.db.rollback()  # the log row too: the request would commit it
         self.assertTrue(frappe.db.exists("ToDo", added["structuredContent"]["name"]))
-        self.assertTrue(json.loads(logger.return_value.info.call_args.args[0])["writes"])
-        # ...and one that fails leaves nothing behind, though Frappe commits the request.
+        # ...and one that fails leaves nothing behind but its log row, though Frappe commits the request.
         failed = call_tool("add_todo_then_fail", server=server, description=f"{TODO_PREFIX} half-written")
         self.assertIn("Something went wrong after the ToDo was added", failed["content"][0]["text"])
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} half-written"}))
+        logged = last_call_log(WRITER)
+        self.assertEqual((logged["tool"], logged["result"]), ("add_todo_then_fail", "Error"))
+        self.assertEqual(logged["message"], "Something went wrong after the ToDo was added")
 
         # Users who may not write are told only that, even when they reach the tool.
         frappe.set_user(READER)
@@ -578,6 +605,8 @@ class TestMCP(IntegrationTestCase):
             "Error calling tool 'add_todo': You are not allowed to create or change records through the AI assistant.",
         )
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} refused"}))
+        logged = last_call_log(READER)
+        self.assertEqual((logged["tool"], logged["result"], logged["gate"]), ("add_todo", "Denied", "Write access"))
 
     def test_a_hooked_tool_that_cannot_be_added_is_left_out_and_logged(self):
         bad = ("get_document", "undocumented", "NOT_A_TOOL", "missing")
@@ -653,23 +682,35 @@ class TestMCP(IntegrationTestCase):
             self.assertEqual(len(self.tool_data("run_report", report=report, limit=1)["rows"]), 1)
             self.assertEqual(len(self.tool_data("run_report", report=report, limit=10)["rows"]), 2)
 
-    def test_call_log_name_comes_from_mcp_settings(self):
-        with mcp_settings(call_log="mcp_audit"), patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
-            self.tool_data("get_current_user")
-        logger.assert_called_with("mcp_audit", allow_site=True)
-
     def test_tool_calls_are_logged(self):
-        with patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
-            self.tool_data("get_current_user")
-            self.tool_error("run_report", report="ToDo", stored_run="missing")
-        entries = [json.loads(call.args[0]) for call in logger.return_value.info.call_args_list]
+        self.tool_data("get_current_user")
+        logged = last_call_log()
         self.assertEqual(
-            [(e["tool"], e["user"]) for e in entries],
-            [("get_current_user", "Administrator"), ("run_report", "Administrator")],
+            {key: logged[key] for key in ("tool", "kind", "result", "gate", "message")},
+            {"tool": "get_current_user", "kind": "read", "result": "Success", "gate": "", "message": None},
         )
-        self.assertEqual(entries[0]["outcome"], "ok")
-        self.assertIn("runs live", entries[1]["outcome"])
-        self.assertEqual(entries[1]["arguments"], {"report": "ToDo", "stored_run": "missing"})
+
+        # An error, with its message and the record it was about.
+        self.tool_error("run_report", report="ToDo", stored_run="missing")
+        logged = last_call_log()
+        self.assertEqual((logged["result"], logged["ref_doctype"], logged["ref_name"]), ("Error", "Report", "ToDo"))
+        self.assertIn("runs live", logged["message"])
+        self.assertEqual(json.loads(logged["arguments"]), {"report": "ToDo", "stored_run": "missing"})
+
+        # A refusal, with the gate that refused it.
+        frappe.set_user(READER)
+        self.tool_error("get_document", doctype="ToDo", name=self.admin_todo)
+        logged = last_call_log(READER)
+        self.assertEqual(
+            {key: logged[key] for key in ("result", "gate", "ref_doctype", "ref_name")},
+            {"result": "Denied", "gate": "Frappe permission", "ref_doctype": "ToDo", "ref_name": self.admin_todo},
+        )
+
+    def test_a_call_that_cannot_be_logged_still_answers(self):
+        with patch("rtcamp_mcp.mcp.log.arguments_json", side_effect=Exception("log table missing")):
+            with patch("rtcamp_mcp.mcp.log.frappe.log_error") as log_error:
+                self.assertEqual(self.tool_data("get_current_user")["user"], "Administrator")
+        log_error.assert_called_once_with("MCP call to get_current_user was not logged")
 
 
 @contextmanager

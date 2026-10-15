@@ -53,6 +53,11 @@ MAX_SKILL_BYTES = 32 * 1024
 MAX_SKILL_DESCRIPTION = 300
 MAX_INSTRUCTIONS_BYTES = 8 * 1024
 
+# The MCP Action Log: one row per tool call (rtcamp_mcp/mcp/log.py). Log Settings deletes rows older
+# than ACTION_LOG_RETENTION_DAYS, unless a System Manager sets other days there.
+ACTION_LOG_DOCTYPE = "MCP Action Log"
+ACTION_LOG_RETENTION_DAYS = 90
+
 # MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"
 
@@ -60,8 +65,6 @@ SETTINGS_DOCTYPE = "MCP Settings"
 # Longest a single database query may run inside a tool call before it is stopped. The web server's
 # own request timeout (120 s on a default bench) can end the whole request sooner.
 MAX_STATEMENT_SECONDS = 120
-# Each tool call is logged to logs/<CALL_LOG>.log (file only, never the database).
-CALL_LOG = "rtcamp_mcp"
 # Rows returned when a tool call leaves out `limit`, and the most a call may ask for.
 DEFAULT_PAGE_LENGTH = 50
 MAX_PAGE_LENGTH = 500
@@ -75,7 +78,6 @@ MAX_REPORT_ROWS = 1000
 MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
-    "call_log": CALL_LOG,
     "default_page_length": DEFAULT_PAGE_LENGTH,
     "max_page_length": MAX_PAGE_LENGTH,
     "max_report_rows": MAX_REPORT_ROWS,

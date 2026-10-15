@@ -8,10 +8,11 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import get_server
-from rtcamp_mcp.tests.test_mcp import call_tool, make_user, rpc
+from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, rpc
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
 
 READER = "mcp-write-tools-reader@example.com"
@@ -35,6 +36,7 @@ class TestWriteTools(IntegrationTestCase):
         super().setUpClass()
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (READER, WRITER, "Administrator"))
 
         create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])

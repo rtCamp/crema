@@ -16,9 +16,7 @@
   "reports_tab",
   "max_report_rows",
   "registration_tab",
-  "max_client_registrations_per_hour",
-  "call_log_tab",
-  "call_log"
+  "max_client_registrations_per_hour"
  ],
  "fields": [
   {
@@ -93,26 +91,13 @@
    "label": "Client Registrations per IP per Hour",
    "non_negative": 1,
    "reqd": 1
-  },
-  {
-   "fieldname": "call_log_tab",
-   "fieldtype": "Tab Break",
-   "label": "Call Log"
-  },
-  {
-   "default": "rtcamp_mcp",
-   "description": "Each tool call is logged to sites/&lt;site&gt;/logs/&lt;name&gt;.log. Letters, digits, hyphens and underscores only.",
-   "fieldname": "call_log",
-   "fieldtype": "Data",
-   "label": "Call Log Name",
-   "reqd": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-08 09:56:26.161690",
+ "modified": "2026-10-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase, UnitTestCase
+from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp import tool as tool_module
@@ -20,6 +21,7 @@ from rtcamp_mcp.tests.test_mcp import (
     TOOLS,
     WRITE_TOOLS,
     call_tool,
+    delete_call_logs,
     hooked_tools,
     make_user,
     rpc,
@@ -178,6 +180,7 @@ class TestRegistry(IntegrationTestCase):
         super().setUpClass()
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (READER, WRITER, "Administrator"))
 
         create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])

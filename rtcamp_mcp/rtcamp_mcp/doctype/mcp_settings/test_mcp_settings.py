@@ -29,12 +29,3 @@ class TestMCPSettings(UnitTestCase):
     def test_the_default_rows_cannot_exceed_the_maximum(self):
         with self.assertRaises(frappe.ValidationError):
             settings(default_page_length=600).validate()
-
-    def test_the_call_log_name_must_stay_inside_the_logs_folder(self):
-        for name in ("../secrets", "logs/mcp", "mcp audit", "mcp.log", "  "):
-            with self.assertRaises(frappe.ValidationError, msg=name):
-                settings(call_log=name).validate()
-
-        doc = settings(call_log=" mcp_audit-2 ")
-        doc.validate()
-        self.assertEqual(doc.call_log, "mcp_audit-2")

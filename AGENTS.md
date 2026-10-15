@@ -152,7 +152,9 @@ Plain `pytest` does not work: the tests need a Frappe site.
   class cleanup, matching them by a unique prefix (see `TestMCP` in `tests/test_mcp.py`).
 - **Call tools the way a client does**: through the server, with the `rpc` and `call_tool` helpers
   in `tests/test_mcp.py`, not by calling the Python function. Calling it directly skips the access
-  checks, argument validation, transaction and call log you are meant to be testing.
+  checks, argument validation, transaction and action log row you are meant to be testing.
+- **Tool calls write MCP Action Log rows**, which later calls commit. A class that calls tools
+  deletes its users' rows in a class cleanup, with `delete_call_logs` from `tests/test_mcp.py`.
 - The protocol layer (JSON-RPC, versions, error codes, schemas) is tested in `tests/test_server.py`
   on a server of its own. Other apps' tools are simulated by `tests/sample_app_tools.py`.
 - **Keep the `test_<doctype>.py` files in DocType folders**, even when they are empty stubs.
@@ -174,7 +176,8 @@ Plain `pytest` does not work: the tests need a Frappe site.
 with the others on its topic whatever its kind, and add a module only for a new topic. Never add a tool to a server any other way: the registry
 wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access on every call,
 validates the arguments against the schema, runs the call in a read-only or a write transaction
-with the statement time limit, converts the result to plain JSON, and writes the call log.
+with the statement time limit, converts the result to plain JSON, and logs the call in the MCP
+Action Log (`mcp/log.py`).
 
 - **`kind` decides how a tool runs.** A `read` tool runs in a read-only transaction, where any
   write fails. Every other kind (`write`, `irreversible`, `destructive`) is offered only to users
@@ -206,6 +209,8 @@ with the statement time limit, converts the result to plain JSON, and writes the
 - **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
   of tools that change data is written in `mcp/instructions.py`. Tests assert their key phrases, so
   update the tests when you change the wording.
+- **The action log names the record a call was about** from its arguments: `doctype` and `name`,
+  or `report`. Use those argument names for the record a tool works on.
 - When you add or remove a tool, update the tool table in the README.
 
 ## Rules for skills
@@ -222,7 +227,7 @@ with the statement time limit, converts the result to plain JSON, and writes the
   their arguments by plain text replacement, never as a template.
 - **Serving a skill never writes to it:** no use counts or last-used dates on `MCP Skill`. A write
   would fail in a read tool's read-only transaction, change `modified` under an admin editing the
-  form, and (through `on_update`) reload every worker on every read. Count usage from the call log.
+  form, and (through `on_update`) reload every worker on every read. Count usage from the MCP Action Log.
 - **Saving a skill bumps the registry version after the commit** (`MCP Skill.on_update`). Bumping
   before it would let another worker load the old skills under the new version.
 
@@ -265,11 +270,12 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/registry.py` | Which tools and skills a site serves and to whom, the per-site cache |
 | `rtcamp_mcp/mcp/skills.py` | Skills: standard skill files, their sync to MCP Skill, loading them |
 | `rtcamp_mcp/mcp/instructions.py` | The server instructions, from the skills |
-| `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions, call log |
+| `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions |
+| `rtcamp_mcp/mcp/log.py` | The MCP Action Log: one row per tool call |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
 | `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, and `collaboration` (comments, assignments, tags, notifications) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings and MCP Skill DocTypes |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill and MCP Action Log DocTypes |
 | `rtcamp_mcp/tests/` | Tests |

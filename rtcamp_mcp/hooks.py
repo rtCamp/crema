@@ -245,9 +245,11 @@ auth_hooks = ["rtcamp_mcp.mcp.auth.authenticate_mcp_request"]
 # Automatically update python controller files with type annotations for this app.
 export_python_type_annotations = True
 
-# default_log_clearing_doctypes = {
-# 	"Logging DocType Name": 30  # days to retain logs
-# }
+# Days to keep each log's rows. Log Settings deletes older ones daily, and System Managers can change
+# the days there. Keep in step with ACTION_LOG_RETENTION_DAYS in utils/contants.py.
+default_log_clearing_doctypes = {"MCP Action Log": 90}
+# Log rows link to users and records, but must not stop them from being deleted.
+ignore_links_on_delete = ["MCP Action Log"]
 
 # MCP tools
 # ---------
