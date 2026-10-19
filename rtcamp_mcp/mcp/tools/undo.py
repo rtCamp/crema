@@ -14,11 +14,7 @@ from rtcamp_mcp.mcp.undo import change_tool, find_change, mark_undone, undo_argu
 
 @register
 class UndoChange(MCPTool):
-    """Undo a change made through this assistant, when the user asks: give the change_id from that
-    change's result. Undoing a create deletes the record, an update puts the old values back, a
-    submit cancels the record, a cancel amends it into a new Draft, and a delete restores the
-    Draft. It is refused if the record has changed since, or the user may not do what the undo
-    does."""
+    """Undo a change made through this assistant, when the user asks."""
 
     name = "undo_change"
     kind = "destructive"

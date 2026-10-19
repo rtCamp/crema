@@ -237,6 +237,7 @@ class CompleteTask(MCPTool):
 ```
 
 - **The class docstring is what the AI reads.** `execute()`'s type hints and its `Args:` give the arguments. Set `input_schema` (a JSON Schema) for what type hints can't express, such as a list of allowed values.
+- **Keep it short:** what the tool does and what each argument takes. Every conversation carries every tool's description, while a guide (a Resource skill) is read only when needed, so how and when to use the tool go in a guide.
 - **`kind`** says what the tool does to data: `read` (the default), `write`, `irreversible` (can't be undone, such as submitting) or `destructive` (deletes or removes). It sets the annotations clients see.
 - **Read tools** need MCP User and run in a read-only transaction.
 - **Every other kind** also needs MCP Write User, and only those users are offered it. It runs only once the user has confirmed its preview. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.

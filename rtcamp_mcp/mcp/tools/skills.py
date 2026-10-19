@@ -16,11 +16,7 @@ from rtcamp_mcp.mcp.tool import MCPTool, register
 
 @register
 class GetSkill(MCPTool):
-    """Read one of the guides the server instructions list, before doing what it covers.
-
-    A guide holds the ERP's own rules and steps for a kind of request, beyond what the other
-    tools' descriptions say.
-    """
+    """Read one of the guides the server instructions list, before doing what it covers."""
 
     name = "get_skill"
     title = "Read a guide"

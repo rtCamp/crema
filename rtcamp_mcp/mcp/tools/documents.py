@@ -63,9 +63,9 @@ class ListDoctypes(MCPTool):
         """
         Args:
             search: Only DocTypes whose name contains this text.
-            module: Only DocTypes in this module, e.g. "HR" or "Projects".
-            limit: Maximum number of DocTypes to return (capped at the site's max_page_length, 500 by default).
-            offset: Number of DocTypes to skip, for paging.
+            module: Only DocTypes in this module, e.g. "HR".
+            limit: Most DocTypes to return.
+            offset: DocTypes to skip, for paging.
         """
         limit, offset = parse_page(limit, offset)
         hidden = hidden_doctypes()
@@ -92,11 +92,7 @@ class ListDoctypes(MCPTool):
 
 @register
 class DescribeDoctype(MCPTool):
-    """Describe a DocType's fields, limited to the fields the current user can read.
-
-    Call this before list_documents to learn valid fieldnames for fields, filters and order_by.
-    Fields marked `fetched_from`, `read_only` or `hidden` are filled in by the form itself.
-    """
+    """Describe a DocType's fields that the current user can read: fieldnames, types and options."""
 
     name = "describe_doctype"
     title = "Describe DocType"
@@ -104,7 +100,7 @@ class DescribeDoctype(MCPTool):
     def execute(self, doctype: str) -> dict:
         """
         Args:
-            doctype: DocType name, e.g. "Employee" or "Project".
+            doctype: DocType name, e.g. "Employee".
         """
         meta = get_meta_for_mcp(doctype)
         if not frappe.has_permission(doctype, "select"):
@@ -156,14 +152,11 @@ class ListDocuments(MCPTool):
         """
         Args:
             doctype: DocType name, e.g. "Task".
-            fields: Fieldnames to return, or ["*"] for every readable field. Defaults to name and title.
-            filters: Either {"fieldname": value} / {"fieldname": [operator, value]}, or a list of
-                [fieldname, operator, value]. Operators: =, !=, >, <, >=, <=, like, not like, in,
-                not in, between, is ("set" / "not set").
-            order_by: e.g. "modified desc" or "status asc, modified desc".
-            limit: Maximum number of records to return. Defaults to the site's default_page_length (50)
-                and is capped at its max_page_length (500).
-            offset: Number of records to skip, for paging.
+            fields: Fieldnames to return. Defaults to name and title.
+            filters: {"fieldname": value or [operator, value]}, or [[fieldname, operator, value]].
+            order_by: e.g. "modified desc".
+            limit: Most records to return.
+            offset: Records to skip, for paging.
         """
         meta = get_listable_meta(doctype)
         limit, offset = parse_page(limit, offset)
@@ -194,7 +187,7 @@ class CountDocuments(MCPTool):
         """
         Args:
             doctype: DocType name, e.g. "Task".
-            filters: Same format as the filters of list_documents.
+            filters: As in list_documents.
         """
         meta = get_listable_meta(doctype)
         query = frappe.get_list(
@@ -216,8 +209,7 @@ class SearchDocuments(MCPTool):
         Args:
             doctype: DocType name, e.g. "Employee".
             text: Text to look for.
-            limit: Maximum number of records to return. Defaults to the site's default_page_length (50)
-                and is capped at its max_page_length (500).
+            limit: Most records to return.
         """
         meta = get_listable_meta(doctype)
         limit, _offset = parse_page(limit, 0)
@@ -237,13 +229,8 @@ class SearchDocuments(MCPTool):
 
 @register
 class GetDocument(MCPTool):
-    """Get one record with its child tables, limited to the fields the current user can read.
-
-    The result's data holds the record's fields. Its form_url is the record's link in the ERP: give
-    it when you point the user to the record, for example to change, submit or cancel it
-    themselves. It is kept apart from the fields, so a field that happens to be called form_url
-    stays in data and never stands in for the link.
-    """
+    """Get one record with its child tables, limited to the fields the current user can read, and
+    its form_url: its link in the ERP."""
 
     name = "get_document"
     title = "Get document"
@@ -252,7 +239,7 @@ class GetDocument(MCPTool):
         """
         Args:
             doctype: DocType name, e.g. "Project".
-            name: The record's name (ID). Leave empty for a Single DocType such as "System Settings".
+            name: The record's ID. Left out for a Single DocType, e.g. "System Settings".
         """
         doc = get_readable_doc(doctype, name)
         doc.apply_fieldlevel_read_permissions()
@@ -275,13 +262,7 @@ class GetDocument(MCPTool):
 
 @register
 class CreateDocument(MCPTool):
-    """Create a record, with its child table rows. A record that can be submitted is saved as a
-    Draft: submit it with submit_document only when the user asks.
-
-    Call describe_doctype first. Give only fields the user can fill in, not those marked read_only,
-    fetched_from or hidden, and a value for every required one. A Link field takes the linked
-    record's name (ID); a child table takes a list of rows, each an object of its fields.
-    """
+    """Create a record, with its child table rows. One that can be submitted is saved as a Draft."""
 
     name = "create_document"
     kind = "write"
@@ -290,7 +271,8 @@ class CreateDocument(MCPTool):
         """
         Args:
             doctype: The DocType, e.g. "Task".
-            values: The record's fields by fieldname, e.g. {"subject": "Fix the build", "priority": "High"}.
+            values: Fields by fieldname, e.g. {"subject": "Fix the build"}. A Link takes the record's ID,
+                a table a list of rows.
         """
         doc = new_document(doctype, values)
         doc.insert()
@@ -318,13 +300,7 @@ class CreateDocument(MCPTool):
 
 @register
 class UpdateDocument(MCPTool):
-    """Change fields of a record, and rows of its child tables.
-
-    Give only the fields to change, not those describe_doctype marks read_only, fetched_from or
-    hidden. A child table takes a list of rows: a row with its name (from get_document) changes
-    only the fields given, and a row without one is added. A submitted record can only change the
-    fields allowed after submission, and a cancelled one can't change.
-    """
+    """Change fields of a record, and rows of its child tables."""
 
     name = "update_document"
     kind = "write"
@@ -333,9 +309,10 @@ class UpdateDocument(MCPTool):
         """
         Args:
             doctype: The record's DocType, e.g. "Task".
-            name: The record's name (ID).
-            values: The fields to change by fieldname, e.g. {"status": "Completed"}.
-            remove_rows: Child table rows to delete, by table fieldname: the rows' names, e.g. {"items": ["a1b2c3"]}.
+            name: The record's ID.
+            values: Only the fields to change, e.g. {"status": "Completed"}. In a table, a row with its
+                name changes that row, and one without is added.
+            remove_rows: Rows to delete, by table fieldname, e.g. {"items": ["a1b2c3"]}.
         """
         before = frappe.get_doc(doctype, name)
         doc = changed_document(doctype, name, values, remove_rows)[0]
@@ -373,8 +350,7 @@ class UpdateDocument(MCPTool):
 
 @register
 class SubmitDocument(MCPTool):
-    """Submit a Draft record, which makes it final: to change it later, it must be cancelled and
-    amended. Records with a workflow are submitted through the workflow, in the ERP."""
+    """Submit a Draft record, which makes it final."""
 
     name = "submit_document"
     kind = "irreversible"
@@ -383,7 +359,7 @@ class SubmitDocument(MCPTool):
         """
         Args:
             doctype: The record's DocType, e.g. "Timesheet".
-            name: The record's name (ID).
+            name: The record's ID.
         """
         doc = _lifecycle_document(doctype, name, "submit")
         doc.submit()
@@ -414,9 +390,7 @@ class SubmitDocument(MCPTool):
 
 @register
 class CancelDocument(MCPTool):
-    """Cancel a submitted record. It stays, marked Cancelled, and can then be amended. It can't be
-    cancelled while submitted records link to it. Records with a workflow are cancelled through the
-    workflow, in the ERP."""
+    """Cancel a submitted record, which stays, marked Cancelled."""
 
     name = "cancel_document"
     kind = "destructive"
@@ -425,7 +399,7 @@ class CancelDocument(MCPTool):
         """
         Args:
             doctype: The record's DocType, e.g. "Timesheet".
-            name: The record's name (ID).
+            name: The record's ID.
         """
         doc = _lifecycle_document(doctype, name, "cancel")
         doc.cancel()
@@ -460,8 +434,7 @@ class CancelDocument(MCPTool):
 
 @register
 class DeleteDocument(MCPTool):
-    """Delete a Draft record. A submitted record is cancelled instead, and a record other records
-    link to can't be deleted."""
+    """Delete a Draft record."""
 
     name = "delete_document"
     kind = "destructive"
@@ -470,7 +443,7 @@ class DeleteDocument(MCPTool):
         """
         Args:
             doctype: The record's DocType, e.g. "Task".
-            name: The record's name (ID).
+            name: The record's ID.
         """
         doc = _draft_document(doctype, name)
         frappe.delete_doc(doc.doctype, doc.name)

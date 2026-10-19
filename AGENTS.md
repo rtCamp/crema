@@ -215,6 +215,11 @@ Action Log (`mcp/log.py`).
   its `Args:` section describes each argument (`mcp/schema.py`); set `input_schema` only for what
   type hints can't express. Unknown arguments are rejected, so an argument like
   `ignore_permissions` can never be passed in.
+- **Keep descriptions short.** Clients put every tool's description and arguments in the AI's
+  context in every conversation, while a guide is read only when a request needs it. Say what the
+  tool does and what each argument takes, in a line or two; put how and when to use it in the
+  guide for its topic (`rtcamp_mcp/mcp_skills/`). Leave out what the server checks and explains
+  when it refuses a call, such as permissions, limits and caps.
 - **Other apps' tools** come from their `rtcamp_mcp_tools` and `rtcamp_mcp_write_tools` hooks:
   modules, single classes, or plain functions (which apps such as next_pms use, so they need not
   import this app). Keep all three working. This app's own tools load first, so no app can replace

@@ -22,11 +22,8 @@ MAX_GROUP_BY = 3
 
 @register
 class AggregateDocuments(MCPTool):
-    """Count, sum, average, min or max records of a DocType, grouped by fields and/or time.
-
-    Use this for totals and trends that no saved report covers, e.g. hours by project per month
-    or open tasks by status. Only records and fields the user can read are included.
-    """
+    """Count, sum, average, min or max records of a DocType, grouped by fields and/or time, e.g.
+    hours by project per month."""
 
     name = "aggregate_documents"
     title = "Aggregate documents"
@@ -44,17 +41,15 @@ class AggregateDocuments(MCPTool):
     ) -> dict:
         """
         Args:
-            doctype: DocType name, e.g. "Task" or "Timesheet".
-            metrics: What to compute per group: "count", or "sum:<field>", "avg:<field>",
-                "min:<field>", "max:<field>". Defaults to ["count"]. Results use the names count,
-                sum_<field>, avg_<field>, and so on.
-            group_by: Fieldnames to group by, e.g. ["status"] or ["project", "status"] (at most 3).
-            filters: Same format as list_documents, e.g. {"status": ["!=", "Cancelled"]}.
-            date_field: A Date or Datetime field to group by time, e.g. "posting_date" or "creation".
-            interval: Time bucket for date_field: "year", "quarter" or "month".
-            order_by: A group field or result name with asc/desc, e.g. "count desc" or
-                "sum_total_hours desc". Defaults to time order, else the first metric, largest first.
-            limit: Maximum number of groups to return (capped at the site's max_page_length, 500 by default).
+            doctype: DocType name, e.g. "Timesheet".
+            metrics: "count", "sum:<field>", "avg:<field>", "min:<field>" or "max:<field>", named
+                count, sum_<field> and so on in the result. Defaults to ["count"].
+            group_by: Fieldnames to group by, e.g. ["project", "status"] (at most 3).
+            filters: As in list_documents.
+            date_field: A Date or Datetime field to group by time, e.g. "posting_date".
+            interval: "year", "quarter" or "month", for date_field.
+            order_by: A group field or result name, e.g. "sum_total_hours desc".
+            limit: Most groups to return.
         """
         meta = get_listable_meta(doctype)
         limit, _offset = parse_page(limit, 0)

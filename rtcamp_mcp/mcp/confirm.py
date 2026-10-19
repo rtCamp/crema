@@ -41,12 +41,12 @@ TOKEN_LENGTH = 32
 
 
 def token_schema() -> dict:
-    """The confirmation_token argument, which every tool that changes data takes."""
+    """The confirmation_token argument, which every tool that changes data takes. Its description
+    is short, as every such tool repeats it: the server instructions say how to confirm."""
     return {
         "type": "string",
         "maxLength": TOKEN_LENGTH,
-        "description": "Leave it out at first: the call then changes nothing and returns a preview and a "
-        "token. Once the user has confirmed that preview, call again with the same arguments and the token.",
+        "description": "Leave it out for a preview. Pass its token once the user has confirmed it.",
     }
 
 

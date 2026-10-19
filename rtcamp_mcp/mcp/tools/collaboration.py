@@ -42,10 +42,7 @@ OPEN_TODO = {"status": ("not in", ("Cancelled", "Closed"))}
 
 @register
 class AddComment(MCPTool):
-    """Add a comment to a record's timeline, as the user, like the comment box on its form.
-
-    The user must be able to read the record. The text is shown as written: it is not HTML.
-    """
+    """Add a comment to a record's timeline, as the user, like the comment box on its form."""
 
     name = "add_comment"
     kind = "write"
@@ -55,7 +52,7 @@ class AddComment(MCPTool):
         Args:
             doctype: The record's DocType, e.g. "Project".
             name: The record's ID.
-            comment: The comment's text.
+            comment: The comment's text, as plain text: it is not HTML.
         """
         user = frappe.session.user
         added = add_desk_comment(doctype, name, _as_html(comment), comment_email=user, comment_by=get_fullname(user))
@@ -81,12 +78,8 @@ class AddComment(MCPTool):
 
 @register
 class AssignTo(MCPTool):
-    """Assign a record to people, like the Assign To button on its form.
-
-    Each person gets a to-do for it and is notified. Someone who can't read the record yet is
-    given read access to it, as the desk does, unless the site has disabled document sharing. Find
-    the users' IDs (their email addresses) with search_documents on User.
-    """
+    """Assign a record to people, like the Assign To button on its form: each gets a to-do and is
+    notified."""
 
     name = "assign_to"
     kind = "write"

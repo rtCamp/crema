@@ -31,11 +31,8 @@ MAX_TEXT = 1000
 
 @register
 class GetLinkedDocuments(MCPTool):
-    """List the records connected to a document, as in the Connections section of its page.
-
-    For example a Project's tasks, timesheets and invoices. Counts and records only include what
-    the user can read.
-    """
+    """List the records linked to a record, as its form's Connections section does, e.g. a
+    Project's tasks and timesheets."""
 
     name = "get_linked_documents"
     title = "Get linked documents"
@@ -43,9 +40,9 @@ class GetLinkedDocuments(MCPTool):
     def execute(self, doctype: str, name: str, limit: int = 5) -> dict:
         """
         Args:
-            doctype: DocType of the document, e.g. "Project".
-            name: The document's name (ID).
-            limit: Maximum number of records to list per connected DocType (at most 20).
+            doctype: The record's DocType, e.g. "Project".
+            name: The record's ID.
+            limit: Most records to list per linked DocType (at most 20).
         """
         doc = get_readable_doc(doctype, name)
         limit = max(1, min(limit, 20))
@@ -61,10 +58,7 @@ class GetLinkedDocuments(MCPTool):
 
 @register
 class GetDocumentHistory(MCPTool):
-    """Return a document's history: field changes, comments, assignments and emails.
-
-    Changes to fields the user cannot read are left out.
-    """
+    """Return a record's history: field changes, comments, assignments and emails, newest first."""
 
     name = "get_document_history"
     title = "Get document history"
@@ -72,9 +66,9 @@ class GetDocumentHistory(MCPTool):
     def execute(self, doctype: str, name: str, limit: int = 20) -> dict:
         """
         Args:
-            doctype: DocType of the document, e.g. "Task".
-            name: The document's name (ID).
-            limit: Maximum number of entries of each kind, newest first (capped at the site's max_page_length, 500 by default).
+            doctype: The record's DocType, e.g. "Task".
+            name: The record's ID.
+            limit: Most entries of each kind.
         """
         doc = get_readable_doc(doctype, name)
         limit, _offset = parse_page(limit, 0)
@@ -144,9 +138,9 @@ class GlobalSearch(MCPTool):
     def execute(self, text: str, doctype: str | None = None, limit: int = 20) -> dict:
         """
         Args:
-            text: What to look for (at least 3 characters), e.g. a person's or client's name.
+            text: What to look for (at least 3 characters), e.g. a person's name.
             doctype: Only search this DocType.
-            limit: Maximum number of results (capped at the site's max_page_length, 500 by default).
+            limit: Most results to return.
         """
         limit, _offset = parse_page(limit, 0)
         if len(text.strip()) < 3:

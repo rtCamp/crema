@@ -24,11 +24,7 @@ from rtcamp_mcp.mcp.tool import MCPTool, register
 
 @register
 class ListReports(MCPTool):
-    """List the saved ERP reports (analytics, summaries, registers) the current user can run.
-
-    Prefer a report over list_documents for totals, trends and cross-DocType analysis: reports
-    carry the business logic their owners built into them.
-    """
+    """List the saved ERP reports (analytics, summaries, registers) the current user can run."""
 
     name = "list_reports"
     title = "List reports"
@@ -43,11 +39,11 @@ class ListReports(MCPTool):
     ) -> dict:
         """
         Args:
-            search: Only reports whose name contains this text, e.g. "Ledger" or "Summary".
-            module: Only reports in this module, e.g. "Accounts" or "Projects".
+            search: Only reports whose name contains this text, e.g. "Ledger".
+            module: Only reports in this module, e.g. "Accounts".
             doctype: Only reports built on this DocType, e.g. "Timesheet".
-            limit: Maximum number of reports to return (capped at the site's max_page_length, 500 by default).
-            offset: Number of reports to skip, for paging.
+            limit: Most reports to return.
+            offset: Reports to skip, for paging.
         """
         limit, offset = parse_page(limit, offset)
         reports = [
@@ -106,19 +102,8 @@ class DescribeReport(MCPTool):
 
 @register
 class RunReport(MCPTool):
-    """Run a saved report as the current user and return its rows, totals, summary and chart.
-
-    Call describe_report first to learn the filters. Filters left out get the same defaults the
-    ERP would use; required ones without a default must be passed. Dates are "YYYY-MM-DD", check
-    filters are 0 or 1, and multi-select filters take a list. The result echoes the filters used.
-
-    Some reports take long, so the ERP prepares them in the background. For those, the result
-    comes from the user's latest stored run with the same filters (see stored_run and prepared_at
-    in the result). When there is none, a background run is started automatically and no rows
-    are returned: status "queued" (just started), "preparing" (already on its way), "failed" or
-    "busy" comes with a message. Tell the user to wait a few minutes, then call run_report again
-    with the same filters.
-    """
+    """Run a saved report as the current user and return its rows, totals, summary and chart. A
+    report prepared in the background returns the user's latest stored run, or starts one."""
 
     name = "run_report"
     title = "Run report"
@@ -139,18 +124,14 @@ class RunReport(MCPTool):
         """
         Args:
             report: Report name as returned by list_reports.
-            filters: Filter values keyed by filter fieldname, e.g. {"from_date": "2026-09-01"}.
-            columns: Only return these column fieldnames, to keep wide reports small.
-            limit: Maximum number of rows to return. Defaults to, and is capped at, the site's
-                max_report_rows (1000).
-            offset: Number of rows to skip, for paging through a large result.
-            run_now: For a report prepared in the background, run it now, during this call, instead.
-                Only for ones that finish quickly: the call is stopped after about two minutes.
-            refresh: For a report prepared in the background, start a new background run even if a
-                stored one exists, e.g. when it is out of date or the last run failed.
-            stored_run: Read this stored run of a background report (an id from list_report_runs),
-                with the filters it was run with. Only the user's own runs can be read. Do not pass
-                filters with it.
+            filters: By filter fieldname, from describe_report, e.g. {"from_date": "2026-09-01"}.
+            columns: Only these column fieldnames.
+            limit: Most rows to return.
+            offset: Rows to skip, for paging.
+            run_now: Run a background report now, in this call. Only for quick ones: the call
+                stops after about two minutes.
+            refresh: Start a new background run, even if a stored one exists.
+            stored_run: A run's id from list_report_runs, to read that run. No filters with it.
         """
         limit, offset = parse_page(limit, offset, reports=True)
 
@@ -174,12 +155,8 @@ class RunReport(MCPTool):
 
 @register
 class ListReportRuns(MCPTool):
-    """List the user's own stored runs of a report prepared in the background, newest first.
-
-    Each run shows the filters it was run with. Pass a run's id as stored_run to run_report to
-    read exactly that result, e.g. one the user generated in the ERP. Runs started by other people
-    are not listed: their output reflects those people's permissions.
-    """
+    """List the user's own stored runs of a report prepared in the background, newest first, with
+    the filters each was run with."""
 
     name = "list_report_runs"
     title = "List stored report runs"
@@ -188,7 +165,7 @@ class ListReportRuns(MCPTool):
         """
         Args:
             report: Report name as returned by list_reports.
-            limit: Maximum number of runs to return (capped at the site's max_page_length, 500 by default).
+            limit: Most runs to return.
         """
         limit, _offset = parse_page(limit, 0)
         report_doc = get_permitted_report(report)
