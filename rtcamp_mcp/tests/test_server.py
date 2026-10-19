@@ -301,6 +301,13 @@ class TestServer(UnitTestCase):
         second = rpc(self.server, "resources/read", {"uri": "ui://test/view"})["result"]["contents"][0]["text"]
         self.assertEqual(second, "<p>Second</p>")
 
+    def test_a_view_is_read_by_its_older_uris_too(self):
+        self.server.add_resource(Resource("ui://test/view/v2", "view", "<p>V2</p>", read_older="ui://test/view"))
+        for uri in ("ui://test/view/v2", "ui://test/view", "ui://test/view/v1"):
+            [contents] = rpc(self.server, "resources/read", {"uri": uri})["result"]["contents"]
+            self.assertEqual((contents["uri"], contents["text"]), (uri, "<p>V2</p>"))
+        self.assertEqual(self.error("resources/read", {"uri": "ui://test/other"})["code"], RESOURCE_NOT_FOUND)
+
 
 class TestSchema(UnitTestCase):
     def test_type_hints_become_json_schema(self):

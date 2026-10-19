@@ -17,8 +17,13 @@ they do; the AI is told what came of it, so the user needn't say anything in the
 The card is one HTML file, ui/approval_card.html, with no outside scripts, styles or fonts. The
 client's colours and fonts replace its defaults, and its text is put in, in the user's language,
 each time a client reads it.
+
+Clients such as Claude keep a card they have read by its URI, and show that copy again, so the URI
+names the card's version: a changed card gets a new URI, which they read afresh. Its older URIs
+still read the card, for the cards in earlier chats.
 """
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -31,15 +36,18 @@ from rtcamp_mcp.utils.contants import APPROVAL_CARD_URI, MCP_APP_MIME_TYPE
 CARD_HTML = Path(__file__).parent / "ui" / "approval_card.html"
 # Where the card's text goes in its HTML.
 LABELS_PLACEHOLDER = "/* labels */ {}"
+# The card's version: of its HTML and of this file, which has its text.
+CARD_VERSION = hashlib.sha256(CARD_HTML.read_bytes() + Path(__file__).read_bytes()).hexdigest()[:12]
+CARD_URI = f"{APPROVAL_CARD_URI}/{CARD_VERSION}"
 # The _meta of each tool that changes data. "ui/resourceUri" is the older form, for older clients.
-TOOL_META = {"ui": {"resourceUri": APPROVAL_CARD_URI}, "ui/resourceUri": APPROVAL_CARD_URI}
+TOOL_META = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}
 
 
 def approval_card() -> Resource:
     """The card, as the server serves it. Clients read it by the URI the tools name, so it isn't
     listed with the resources the user can pick."""
     return Resource(
-        uri=APPROVAL_CARD_URI,
+        uri=CARD_URI,
         name="record-approval",
         title="Approval card",
         text="",
@@ -48,6 +56,7 @@ def approval_card() -> Resource:
         meta={"ui": {"prefersBorder": False}},
         listed_in_resources=False,
         render=render_card,
+        read_older=APPROVAL_CARD_URI,
     )
 
 

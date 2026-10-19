@@ -106,9 +106,16 @@ class Resource:
     listed_in_resources: bool = True
     # Makes the text when the resource is read, instead of `text`, e.g. in the user's language.
     render: Callable[[], str] | None = None
+    # A prefix of other URIs it is read by too: those an MCP Apps view had before its URI named its
+    # current version. Clients keep a view by its URI, and ask for the old one for older chats.
+    read_older: str | None = None
 
-    def read(self) -> dict[str, Any]:
-        contents = {"uri": self.uri, "mimeType": self.mime_type, "text": self.render() if self.render else self.text}
+    def reads(self, uri: str) -> bool:
+        return uri == self.uri or bool(self.read_older and uri.startswith(self.read_older))
+
+    def read(self, uri: str | None = None) -> dict[str, Any]:
+        text = self.render() if self.render else self.text
+        contents = {"uri": uri or self.uri, "mimeType": self.mime_type, "text": text}
         if self.meta:
             contents["_meta"] = self.meta
         return contents
@@ -286,10 +293,10 @@ class MCPServer:
         uri = params.get("uri")
         if not isinstance(uri, str):
             raise RPCError(INVALID_PARAMS, "uri is required")
-        resource = self.resources.get(uri)
+        resource = self.resources.get(uri) or next((r for r in self.resources.values() if r.reads(uri)), None)
         if not resource:
             raise RPCError(RESOURCE_NOT_FOUND, f"Resource not found: {uri}")
-        return {"contents": [resource.read()]}
+        return {"contents": [resource.read(uri)]}
 
 
 def tool_result(output: Any) -> dict:
