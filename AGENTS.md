@@ -233,6 +233,11 @@ Action Log (`mcp/log.py`).
   modules, single classes, or plain functions (which apps such as next_pms use, so they need not
   import this app). Keep all three working. This app's own tools load first, so no app can replace
   one.
+- **Redis keys that hold state, not cache, must survive `bench clear-cache`.** `frappe.clear_cache()`
+  deletes every key of the site except those matching `persistent_cache_keys` in `hooks.py`. Keep
+  such keys under a prefix listed there, as pending confirmations (`rtcamp_mcp:confirmation:`) and
+  plans (`rtcamp_mcp:plan:`) are. Leave real caches out, such as `rtcamp_mcp:registry_version`,
+  whose clearing makes every worker load the tools again.
 - **The registry is cached per site in each worker**, and reloaded when the site's hooks change or
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.

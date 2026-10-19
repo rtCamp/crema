@@ -91,6 +91,15 @@ after_install = "rtcamp_mcp.install.after_install"
 
 after_migrate = "rtcamp_mcp.migrate.after_migrate"
 
+# Cache
+# ------------
+
+# Redis keys that hold state, not cache, so frappe.clear_cache() (bench clear-cache) keeps them:
+# previews waiting for the user's confirmation (mcp/confirm.py) and approved plans (mcp/plans.py).
+# rtcamp_mcp:registry_version is left out on purpose: clearing it has every worker load the tools
+# again (mcp/registry.py).
+persistent_cache_keys = ["rtcamp_mcp:confirmation:*", "rtcamp_mcp:plan:*"]
+
 # Uninstallation
 # ------------
 

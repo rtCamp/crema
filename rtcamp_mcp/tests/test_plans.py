@@ -278,6 +278,15 @@ class TestPlans(IntegrationTestCase):
         )
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Too late"}))
 
+    def test_clearing_the_cache_keeps_running_plans(self):
+        self.assertIn(KEY_PREFIX + "*", frappe.get_hooks("persistent_cache_keys"))
+        plan = self.approve([create("Before the clear-cache"), create("After the clear-cache")])
+        self.run_step(plan, 1)
+        frappe.clear_cache()
+        self.refused("run_plan_step", "Step 1 is done already. Step 2 is next.", plan_id=plan["plan_id"], step=1)
+        self.run_step(plan, 2)
+        self.assertTrue(frappe.db.exists(ORDER, {"customer_name": "After the clear-cache"}))
+
     def test_approving_a_new_plan_ends_the_earlier_one(self):
         earlier = self.approve([create("Old 1"), create("Old 2")])
         later = self.approve([create("New 1"), create("New 2")])

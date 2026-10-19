@@ -18,6 +18,9 @@ A plan stops at the first step that fails or is refused, and the steps done stay
 proposes the rest as a new plan if the user still wants them. A plan no step of which has run for
 the plan_idle_minutes setting expires the same way, and approving a new plan ends the user's
 earlier one.
+
+Plans are state, not cache: hooks.py lists KEY_PREFIX in persistent_cache_keys, so bench
+clear-cache doesn't drop a plan halfway through.
 """
 
 import hashlib

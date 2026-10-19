@@ -16,6 +16,9 @@ A new preview of the same change (the same user and tool, on the same record) re
 before it, whose token is then refused: when the user asks for something different, only what they
 were shown last can be confirmed. discard_confirmation() drops a token the user declined, as the
 approval card does when they click Decline (see card.py).
+
+Tokens are state, not cache: hooks.py lists KEY_PREFIX in persistent_cache_keys, so bench
+clear-cache doesn't drop the previews users are about to confirm.
 """
 
 import hashlib

@@ -120,6 +120,20 @@ class TestConfirmation(IntegrationTestCase):
         logged = last_call_log(WRITER)
         self.assertEqual((logged["result"], logged["gate"]), ("Denied", "Confirmation"))
 
+    def test_clearing_the_cache_keeps_pending_confirmations(self):
+        self.assertIn(KEY_PREFIX + "*", frappe.get_hooks("persistent_cache_keys"))
+        token = self.ask("After a clear-cache")["confirmation_token"]
+        frappe.clear_cache()
+        result = self.call(
+            "add_comment",
+            doctype="ToDo",
+            name=self.todo,
+            comment="After a clear-cache",
+            confirmation_token=token,
+        )
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        self.assertEqual(self.comments("After a clear-cache"), 1)
+
     def test_a_token_works_only_for_its_user_tool_and_arguments(self):
         record = {"doctype": "ToDo", "name": self.todo}
         attempts = (
