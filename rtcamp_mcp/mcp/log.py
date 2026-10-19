@@ -7,7 +7,8 @@ confirm.py); Denied, with the gate that refused the call; or Error, with its mes
 records how long the call took, how big the answer was, the arguments, with secrets masked and long
 text cut, and for the tools that change data, the ID of the confirmation, which the preview and the
 confirmed call share. A change that can be undone also keeps what undoing it needs (see undo.py),
-and once it is undone, the Confirmation ID of the undo.
+and once it is undone, the Confirmation ID of the undo. A step of a plan is logged as a call of the
+tool it ran, with the plan's ID and the step's number (see plans.py).
 
 The row is written once the call's own transaction has been committed or rolled back, so calls
 that fail or are refused are logged as well, and the request commits it. A row that can't be
@@ -69,6 +70,14 @@ class Call:
     undo: dict | None = None
     # The record the call was about, when its arguments don't name it, as with undo_change.
     record: tuple[str | None, str | None] | None = None
+    # The plan the call approved, or whose step it ran, and the step's number (see plans.py).
+    plan: str | None = None
+    plan_step: int | None = None
+
+    def run_as(self, tool: MCPTool, arguments: dict, plan: str, step: int) -> None:
+        """Log the call as the step of a plan it runs: as a call of the step's own tool, with its
+        arguments, so its row is the change's, as a call of the tool itself would be."""
+        self.tool, self.arguments, self.plan, self.plan_step = tool, arguments, plan, step
 
     @property
     def result(self) -> str:
@@ -107,6 +116,8 @@ def log_call(call: Call) -> None:
                 "message": strip_html(str(call.error))[:MAX_MESSAGE] if call.error else None,
                 "arguments": arguments_json(call.arguments),
                 "undo": frappe.as_json(call.undo, indent=None) if call.undo and call.result == SUCCESS else None,
+                "plan": call.plan,
+                "plan_step": call.plan_step,
             }
         )
         # Every caller's calls are logged, though only System Managers may read the log and no one

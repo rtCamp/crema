@@ -62,24 +62,7 @@ class TestDocumentTools(IntegrationTestCase):
 
     @classmethod
     def delete_fixtures(cls):
-        frappe.set_user("Administrator")
-        for doctype in (ORDER, ORDER_ITEM):
-            frappe.db.delete("Version", {"ref_doctype": doctype})
-            frappe.db.delete("Deleted Document", {"deleted_doctype": doctype})
-            frappe.db.delete("User Permission", {"allow": doctype})
-            # Deleting a custom DocType keeps its table.
-            if frappe.db.table_exists(doctype):
-                frappe.db.delete(doctype)
-        if frappe.db.exists("DocType", ORDER):
-            frappe.delete_doc("DocType", ORDER, force=True, ignore_permissions=True)
-        if frappe.db.exists("DocType", ORDER_ITEM):
-            frappe.delete_doc("DocType", ORDER_ITEM, force=True, ignore_permissions=True)
-        for email in USERS:
-            if frappe.db.exists("User", email):
-                frappe.delete_doc("User", email, force=True, ignore_permissions=True)
-        if frappe.db.exists("Role", CLERK_ROLE):
-            frappe.delete_doc("Role", CLERK_ROLE, force=True, ignore_permissions=True)
-        frappe.db.commit()  # nosemgrep
+        delete_test_records()
 
     def tearDown(self):
         frappe.set_user("Administrator")
@@ -520,6 +503,28 @@ class TestDocumentTools(IntegrationTestCase):
         )
         self.refused("delete_document", "permission", as_user=RESTRICTED, doctype=ORDER, name=self.other)
         self.assertEqual(frappe.db.get_value(ORDER, self.other, "amount"), 0)
+
+
+def delete_test_records() -> None:
+    """Delete the test DocTypes, their records and the users, which tool calls have committed."""
+    frappe.set_user("Administrator")
+    for doctype in (ORDER, ORDER_ITEM):
+        frappe.db.delete("Version", {"ref_doctype": doctype})
+        frappe.db.delete("Deleted Document", {"deleted_doctype": doctype})
+        frappe.db.delete("User Permission", {"allow": doctype})
+        # Deleting a custom DocType keeps its table.
+        if frappe.db.table_exists(doctype):
+            frappe.db.delete(doctype)
+    if frappe.db.exists("DocType", ORDER):
+        frappe.delete_doc("DocType", ORDER, force=True, ignore_permissions=True)
+    if frappe.db.exists("DocType", ORDER_ITEM):
+        frappe.delete_doc("DocType", ORDER_ITEM, force=True, ignore_permissions=True)
+    for email in USERS:
+        if frappe.db.exists("User", email):
+            frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+    if frappe.db.exists("Role", CLERK_ROLE):
+        frappe.delete_doc("Role", CLERK_ROLE, force=True, ignore_permissions=True)
+    frappe.db.commit()  # nosemgrep
 
 
 def make_doctypes() -> None:

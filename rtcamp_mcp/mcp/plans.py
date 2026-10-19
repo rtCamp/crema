@@ -1,0 +1,405 @@
+"""
+Plans: a request that takes two or more changes, approved by the user once and run step by step.
+
+The AI proposes every step at once with start_plan (tools/plans.py): for each, a tool that changes
+data and its arguments, in the order they run. The plan's preview is each step's own preview, checked
+as the tool checks it, so the user sees every change before approving any of them. A step that uses
+an earlier step's result, such as the name of the record step 1 creates ("{{step1.name}}"), can only
+be checked when it runs, so its preview shows what it is given.
+
+Once the user confirms the plan, it is kept here, in Redis, for the user who approved it, and the AI
+runs the steps in order with run_plan_step, one call each, telling the user how each went. A step
+whose tool creates or changes records (kind write) runs on the plan's approval; any other asks the
+user to confirm it when it is reached, with its own preview (MCPTool.asks_again_in_plan). Each step
+runs as a call of its tool would on its own: in a transaction of its own, logged as that tool's
+call with the plan's ID, and with its own change_id to undo it by.
+
+A plan stops at the first step that fails or is refused, and the steps done stay done; the AI
+proposes the rest as a new plan if the user still wants them. A plan no step of which has run for
+the plan_idle_minutes setting expires the same way, and approving a new plan ends the user's
+earlier one.
+"""
+
+import hashlib
+import json
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+import frappe
+from frappe import _
+
+from rtcamp_mcp.mcp.access import arguments_schema, check_arguments, with_message
+from rtcamp_mcp.mcp.confirm import confirmation_id
+from rtcamp_mcp.mcp.log import current_call
+from rtcamp_mcp.mcp.preview import as_text, make_preview
+from rtcamp_mcp.mcp.query import get_meta_for_mcp
+from rtcamp_mcp.mcp.settings import get_setting
+from rtcamp_mcp.mcp.tool import MCPTool
+from rtcamp_mcp.utils.contants import CHANGE_ID
+
+KEY_PREFIX = "rtcamp_mcp:plan:"
+# Under KEY_PREFIX + ACTIVE + a user: the ID of the plan they approved last.
+ACTIVE = "active:"
+# Under KEY_PREFIX + CLAIMED + a plan's ID and a step's number: set by the call that runs the step.
+CLAIMED = "claimed:"
+# How long a plan is kept after it was approved or a step last ran, to say what came of it.
+KEEP_SECONDS = 24 * 60 * 60
+# How long a step stays claimed should the call running it never finish.
+CLAIM_SECONDS = 10 * 60
+PLAN_ID_LENGTH = 16
+# "{{step1.name}}" in a step's arguments: the value of `name` in step 1's result.
+REFERENCE = re.compile(r"\{\{\s*step(\d+)\.(\w+)\s*\}\}")
+# The tools that run plans, which can't be steps of one.
+PLAN_TOOLS = frozenset({"start_plan", "run_plan_step"})
+
+# What has come of a plan, and of each of its steps.
+RUNNING, FINISHED, STOPPED, REPLACED = "running", "finished", "stopped", "replaced"
+PENDING, DONE, FAILED = "pending", "done", "failed"
+
+
+@dataclass
+class Step:
+    """A step of a plan: one call of a tool that changes data."""
+
+    number: int
+    tool: str
+    arguments: dict
+    # What it does, e.g. "Create Task", as the plan's preview showed it.
+    action: str
+    asks_again: bool
+    # The earlier steps whose results its arguments use.
+    uses: list[int] = field(default_factory=list)
+    # For a step that uses none: the record its preview showed, and its version then.
+    record: tuple[str, str] | None = None
+    version: str | None = None
+    status: str = PENDING
+    # The plain values of what it returned, which later steps may use, and its change_id.
+    result: dict | None = None
+    error: str | None = None
+
+
+@dataclass
+class Plan:
+    plan_id: str
+    user: str
+    title: str
+    steps: list[Step]
+    status: str = RUNNING
+    # When it was approved, or a step of it last ran (Unix time).
+    last_run: float = field(default_factory=time.time)
+
+    @property
+    def next_step(self) -> Step | None:
+        return next((step for step in self.steps if step.status == PENDING), None)
+
+    def expired(self) -> bool:
+        return self.status == RUNNING and time.time() - self.last_run > get_setting("plan_idle_minutes") * 60
+
+
+# Proposing a plan
+
+
+def plan_steps(steps: list[dict]) -> list[tuple[Step, dict]]:
+    """The steps the AI proposes, each checked, with its preview. Raises, listing what is wrong with
+    every step at once, so the AI can fix them all before the user is asked."""
+    limit = get_setting("max_plan_steps")
+    if len(steps) > limit:
+        frappe.throw(
+            _("A plan takes at most {0} steps. Plan the first {0}, and the rest once they are done.").format(limit)
+        )
+    tools = step_tools()
+    planned, problems, denied = [], [], False
+    for number, proposed in enumerate(steps, 1):
+        try:
+            planned.append(_plan_step(number, proposed, tools))
+        except (frappe.ValidationError, frappe.PermissionError) as e:
+            denied = denied or isinstance(e, frappe.PermissionError)
+            problems.append(_("Step {0}: {1}").format(number, with_message(e)))
+    if problems:
+        frappe.throw("\n".join(problems), frappe.PermissionError if denied else frappe.ValidationError)
+    return planned
+
+
+def plan_preview(title: str | None, planned: list[tuple[Step, dict]]) -> dict:
+    """What the user approves: the plan, with each step's preview."""
+    asking = [str(step.number) for step, _preview in planned if step.asks_again]
+    note = _("Creates and updates run as soon as you approve the plan.")
+    if asking:
+        note += " " + _("These steps ask you to confirm them again when they're reached: {0}.").format(
+            ", ".join(asking)
+        )
+    steps = [
+        {**preview, "number": step.number, "asks_again": step.asks_again, "uses": step.uses}
+        for step, preview in planned
+    ]
+    return {**make_preview(_("Approve the plan"), note=note), "title": plan_title(title, planned), "steps": steps}
+
+
+def plan_version(steps: list[dict]) -> str:
+    """The version of what the plan's preview showed: each step's (see MCPTool.version)."""
+    tools = step_tools()
+    versions = []
+    for proposed in steps:
+        tool, arguments = tools.get(proposed.get("tool")), proposed.get("arguments") or {}
+        versions.append(tool.version(**arguments) if tool and not references(arguments) else None)
+    return hashlib.sha256(json.dumps(versions, default=str).encode()).hexdigest()
+
+
+def plan_title(title: str | None, planned: list) -> str:
+    return title or _("{0} changes").format(len(planned))
+
+
+def step_tools() -> dict[str, MCPTool]:
+    """The tools a step may call: those that change data, but for the plan tools themselves."""
+    from rtcamp_mcp.mcp.registry import get_registry
+
+    return {tool.name: tool for tool in get_registry().tools if tool.writes and tool.name not in PLAN_TOOLS}
+
+
+def _plan_step(number: int, proposed: dict, tools: dict[str, MCPTool]) -> tuple[Step, dict]:
+    tool = tools.get(proposed["tool"])
+    if tool is None:
+        frappe.throw(_("{0} is not a tool that changes data, as each step of a plan is.").format(proposed["tool"]))
+    arguments = proposed.get("arguments") or {}
+    check_arguments(arguments_schema(tool), arguments)
+    uses = sorted(references(arguments))
+    if later := [used for used in uses if used >= number]:
+        frappe.throw(_("A step can only use the results of the steps before it, not of step {0}.").format(later[0]))
+
+    if uses:
+        preview = _uses_preview(tool, arguments, proposed.get("summary"), uses)
+        # By its kind: what it would ask depends on values only known once it runs.
+        asks_again, record, version = MCPTool.asks_again_in_plan(tool, **arguments), None, None
+    else:
+        preview = tool.preview(**arguments)
+        asks_again, version = tool.asks_again_in_plan(**arguments), tool.version(**arguments)
+        record = (preview["record"]["doctype"], preview["record"]["name"]) if preview.get("record") else None
+    step = Step(number, tool.name, arguments, preview["action"], asks_again, uses, record, version)
+    return step, preview
+
+
+def _uses_preview(tool: MCPTool, arguments: dict, summary: str | None, uses: list[int]) -> dict:
+    """The preview of a step that uses earlier steps' results: what it is given, and that it is
+    checked when it runs."""
+    doctype = arguments.get("doctype")
+    meta = get_meta_for_mcp(doctype) if isinstance(doctype, str) else None
+    details = []
+    for key, value in arguments.items():
+        if isinstance(value, dict):
+            details.extend((_label(meta, fieldname), _shown(item)) for fieldname, item in value.items())
+        else:
+            details.append((_("DocType") if key == "doctype" else frappe.unscrub(key), _shown(value)))
+    action = summary or tool.title or frappe.unscrub(tool.name)
+    note = _("Checked when it runs, since it uses the result of step {0}.").format(
+        ", ".join(str(used) for used in uses)
+    )
+    return make_preview(action, None, details, note)
+
+
+def _label(meta, fieldname: str) -> str:
+    df = meta.get_field(fieldname) if meta else None
+    return _(df.label) if df and df.label else frappe.unscrub(fieldname)
+
+
+def _shown(value: Any) -> str:
+    """A value of a step's arguments as the user reads it, saying which earlier result it uses."""
+    return REFERENCE.sub(lambda match: _("{1} from step {0}").format(*match.groups()), as_text(value))
+
+
+# Running a plan
+
+
+def start(plan: Plan) -> None:
+    """Keep the plan the user has just approved, which ends their earlier one, if it is running."""
+    active = KEY_PREFIX + ACTIVE + plan.user
+    previous = frappe.cache.get_value(active, expires=True, use_local_cache=False)
+    if previous and (earlier := _load(previous)) and earlier.status == RUNNING:
+        earlier.status = REPLACED
+        save_plan(earlier)
+    save_plan(plan)
+    frappe.cache.set_value(active, plan.plan_id, expires_in_sec=KEEP_SECONDS)
+
+
+def new_plan(title: str | None, planned: list[tuple[Step, dict]]) -> Plan:
+    steps = [step for step, _preview in planned]
+    return Plan(frappe.generate_hash(length=PLAN_ID_LENGTH), frappe.session.user, plan_title(title, planned), steps)
+
+
+def get_plan(plan_id: str) -> Plan:
+    """The session user's plan, or raise."""
+    plan = _load(plan_id)
+    if plan is None or plan.user != frappe.session.user:
+        frappe.throw(_("There is no plan {0} of yours.").format(plan_id), frappe.DoesNotExistError)
+    return plan
+
+
+def save_plan(plan: Plan) -> None:
+    frappe.cache.set_value(KEY_PREFIX + plan.plan_id, asdict(plan), expires_in_sec=KEEP_SECONDS)
+
+
+def step_to_run(plan: Plan, number: int) -> Step:
+    """Step `number` of the plan, or raise unless it is the one to run next."""
+    if plan.status == REPLACED:
+        frappe.throw(_("This plan was replaced by a newer one the user approved."))
+    if plan.status == FINISHED:
+        frappe.throw(_("Every step of this plan is done."))
+    if plan.status == STOPPED:
+        failed = next(step for step in plan.steps if step.status == FAILED)
+        frappe.throw(
+            _("This plan stopped at step {0}: {1}").format(failed.number, failed.error) + "\n" + standing(plan)
+        )
+    if plan.expired():
+        minutes = get_setting("plan_idle_minutes")
+        frappe.throw(
+            _("This plan expired, as no step of it ran for {0} minutes.").format(minutes) + " " + standing(plan)
+        )
+    step = plan.next_step
+    if number != step.number:
+        if 0 < number <= len(plan.steps) and plan.steps[number - 1].status == DONE:
+            frappe.throw(_("Step {0} is done already. Step {1} is next.").format(number, step.number))
+        frappe.throw(_("Step {0} is next.").format(step.number))
+    return step
+
+
+def claim(plan: Plan, step: Step) -> None:
+    """Mark the step as being run by this call, or raise if another call is running it."""
+    # set_value can't set a key only if it isn't set, so this sets the key it would, with the site's
+    # prefix, in a pipeline.
+    key = frappe.cache.make_key(f"{KEY_PREFIX}{CLAIMED}{plan.plan_id}:{step.number}")
+    with frappe.cache.pipeline() as pipe:
+        pipe.set(key, 1, nx=True, ex=CLAIM_SECONDS)
+        (claimed,) = pipe.execute()
+    if not claimed:
+        frappe.throw(_("Step {0} is being run already.").format(step.number))
+
+
+def step_call(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
+    """The tool the step calls, and its arguments, with the earlier results they use filled in.
+    The call is logged as the tool's own, with the plan's ID and the step's number."""
+    tool = step_tools().get(step.tool)
+    if tool is None:
+        frappe.throw(_("{0} is no longer a tool the AI may use.").format(step.tool))
+    arguments = resolved(step.arguments, plan)
+    if step.uses:
+        check_arguments(arguments_schema(tool), arguments)
+    if call := current_call():
+        call.run_as(tool, arguments, plan.plan_id, step.number)
+    return tool, arguments
+
+
+def step_change_id(plan: Plan, step: Step) -> str:
+    """The ID a step that runs on the plan's approval is made with, and undone by."""
+    return confirmation_id(f"{plan.plan_id}:{step.number}")
+
+
+def check_unchanged_since_approval(plan: Plan, step: Step, tool: MCPTool, arguments: dict) -> None:
+    """Raise if the record the step's preview showed has changed since the user approved the plan,
+    unless an earlier step of it is what changed it."""
+    if step.version is None or step.record is None:
+        return
+    touched = {tuple(earlier.record) for earlier in plan.steps if earlier.status == DONE and earlier.record}
+    touched |= {_result_record(earlier) for earlier in plan.steps if earlier.status == DONE}
+    if tuple(step.record) in touched:
+        return
+    if tool.version(**arguments) != step.version:
+        doctype, name = step.record
+        frappe.throw(_("{0} {1} has changed since the user approved the plan.").format(_(doctype), name))
+
+
+def step_done(plan: Plan, step: Step, result: Any) -> None:
+    """Record what the step returned, once the call's transaction commits: a step whose change is
+    rolled back isn't done."""
+    step.status = DONE
+    kept = result.items() if isinstance(result, dict) else ()
+    step.result = {key: value for key, value in kept if isinstance(value, str | int | float | bool)}
+    if (call := current_call()) and call.undo:
+        step.result[CHANGE_ID] = call.confirmation
+    plan.last_run = time.time()
+    if plan.next_step is None:
+        plan.status = FINISHED
+    frappe.db.after_commit.add(lambda: save_plan(plan))
+
+
+def step_failed(plan: Plan, step: Step, error: Exception) -> Exception:
+    """Stop the plan at the step, which failed or was refused, and return the error to raise, saying
+    where the plan stands."""
+    error = with_message(error)
+    step.status, step.error = FAILED, str(error)
+    plan.status, plan.last_run = STOPPED, time.time()
+    # Kept whatever comes of the call's transaction, which is rolled back.
+    save_plan(plan)
+    if not isinstance(error, frappe.ValidationError | frappe.PermissionError):
+        return error
+    message = _("Step {0} was not done, so the plan stopped: {1}").format(step.number, error)
+    return type(error)(message + "\n" + standing(plan))
+
+
+def progress(plan: Plan) -> dict:
+    """Where the plan stands, step by step."""
+    following = plan.next_step
+    return {
+        "plan_id": plan.plan_id,
+        "title": plan.title,
+        "status": plan.status,
+        "steps": [
+            {"number": step.number, "action": step.action, "status": step.status, "asks_again": step.asks_again}
+            for step in plan.steps
+        ],
+        "next_step": following.number if following else None,
+    }
+
+
+def standing(plan: Plan) -> str:
+    """Which steps are done and which aren't, for the AI to tell the user."""
+    done = [str(step.number) for step in plan.steps if step.status == DONE]
+    left = [str(step.number) for step in plan.steps if step.status != DONE]
+    parts = [_("Steps done: {0}.").format(", ".join(done))] if done else []
+    if left:
+        parts.append(
+            _("Steps not done: {0}. If the user still wants them, propose them as a new plan.").format(", ".join(left))
+        )
+    return " ".join(parts)
+
+
+def references(value: Any) -> set[int]:
+    """The steps whose results `value`, a step's arguments, uses."""
+    if isinstance(value, str):
+        return {int(number) for number, _key in REFERENCE.findall(value)}
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return set().union(*(references(item) for item in items))
+
+
+def resolved(value: Any, plan: Plan) -> Any:
+    """`value` with each reference to an earlier step's result replaced by the result's value: as it
+    is, when the reference is the whole text, or as text within it."""
+    if isinstance(value, str):
+        if whole := REFERENCE.fullmatch(value):
+            return _result_value(plan, *whole.groups())
+        return REFERENCE.sub(lambda match: str(_result_value(plan, *match.groups())), value)
+    if isinstance(value, dict):
+        return {key: resolved(item, plan) for key, item in value.items()}
+    if isinstance(value, list):
+        return [resolved(item, plan) for item in value]
+    return value
+
+
+def _result_value(plan: Plan, number: str, key: str) -> Any:
+    step = plan.steps[int(number) - 1]
+    value = (step.result or {}).get(key)
+    if value is None:
+        frappe.throw(_("Step {0}'s result has no {1}.").format(number, key))
+    return value
+
+
+def _result_record(step: Step) -> tuple | None:
+    result = step.result or {}
+    return (result.get("doctype"), result.get("name")) if result.get("doctype") else None
+
+
+def _load(plan_id: str) -> Plan | None:
+    data = frappe.cache.get_value(KEY_PREFIX + plan_id, expires=True, use_local_cache=False)
+    if not isinstance(data, dict):
+        return None
+    return Plan(**{**data, "steps": [Step(**step) for step in data["steps"]]})

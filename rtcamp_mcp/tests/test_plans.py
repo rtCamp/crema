@@ -1,0 +1,329 @@
+"""Plans: two or more changes the user approves at once with start_plan, which the AI then runs step
+by step with run_plan_step.
+
+They run on the record tools' test DocTypes (see test_document_tools). Each call commits, so the
+fixtures are committed in setUpClass and deleted by a class cleanup.
+"""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import now
+
+from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.plans import KEY_PREFIX, get_plan, save_plan
+from rtcamp_mcp.mcp.registry import get_server
+from rtcamp_mcp.tests.test_document_tools import (
+    CLERK,
+    CLERK_ROLE,
+    NO_WRITE_ROLE,
+    ORDER,
+    OUTSIDER,
+    delete_test_records,
+    make_doctypes,
+    make_order,
+)
+from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, mcp_settings, rpc, tool_names
+from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRITE_ROLE
+
+USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER)
+PLAN_TOOLS = {"start_plan", "run_plan_step"}
+
+
+def create(customer_name: str, **values) -> dict:
+    """A step that creates an order."""
+    return {
+        "tool": "create_document",
+        "arguments": {"doctype": ORDER, "values": {"customer_name": customer_name, **values}},
+    }
+
+
+def update(name: str, **values) -> dict:
+    return {"tool": "update_document", "arguments": {"doctype": ORDER, "name": name, "values": values}}
+
+
+def submit(name: str) -> dict:
+    return {"tool": "submit_document", "arguments": {"doctype": ORDER, "name": name}}
+
+
+class TestPlans(IntegrationTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        delete_test_records()
+        cls.plans = []
+        cls.addClassCleanup(delete_test_records)
+        cls.addClassCleanup(delete_call_logs, now(), (*USERS, "Administrator"))
+        cls.addClassCleanup(lambda: [frappe.cache.delete_value(KEY_PREFIX + plan_id) for plan_id in cls.plans])
+
+        create_mcp_roles()
+        frappe.get_doc({"doctype": "Role", "role_name": CLERK_ROLE}).insert(ignore_permissions=True)
+        make_doctypes()
+        make_user(CLERK, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE])
+        make_user(NO_WRITE_ROLE, [MCP_USER_ROLE, CLERK_ROLE])
+        make_user(OUTSIDER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
+        frappe.db.commit()  # nosemgrep
+
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        super().tearDown()
+
+    def call(self, tool: str, as_user: str = CLERK, **arguments) -> dict:
+        frappe.set_user(as_user)
+        return call_tool(tool, server=get_server(), **arguments)
+
+    def ask(self, tool: str, as_user: str = CLERK, **arguments) -> dict:
+        result = self.call(tool, as_user, **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def refused(self, tool: str, *messages: str, as_user: str = CLERK, **arguments) -> str:
+        result = self.call(tool, as_user, **arguments)
+        self.assertTrue(result.get("isError"), result)
+        text = result["content"][0]["text"]
+        for message in messages:
+            self.assertIn(message, text)
+        return text
+
+    def approve(self, steps: list[dict], as_user: str = CLERK, **arguments) -> dict:
+        """Preview the plan and confirm it, as the user does: what start_plan returns once approved."""
+        token = self.ask("start_plan", as_user, steps=steps, **arguments)["confirmation_token"]
+        approved = self.ask("start_plan", as_user, steps=steps, **arguments, confirmation_token=token)
+        self.plans.append(approved["plan_id"])
+        return approved
+
+    def run_step(self, plan: dict, step: int, as_user: str = CLERK) -> dict:
+        return self.ask("run_plan_step", as_user, plan_id=plan["plan_id"], step=step)
+
+    def log_row(self, confirmation: str) -> dict:
+        return frappe.get_all(
+            ACTION_LOG_DOCTYPE,
+            filters={"confirmation": confirmation, "result": "Success"},
+            fields=["tool", "ref_doctype", "ref_name", "plan", "plan_step"],
+        )[0]
+
+    def test_the_plan_previews_every_step_and_changes_nothing(self):
+        existing = make_order("Planned", amount=1)
+        steps = [
+            create("Plan A", amount=5),
+            update(existing, amount=9),
+            {**create("Plan B", previous_order="{{step1.name}}"), "summary": "Create the follow-up order"},
+            submit("{{step1.name}}"),
+        ]
+        preview = self.ask("start_plan", steps=steps, title="Two orders")["preview"]
+        self.assertEqual((preview["action"], preview["title"]), ("Approve the plan", "Two orders"))
+        self.assertIn("ask you to confirm them again when they're reached: 4.", preview["note"])
+
+        first, second, third, fourth = preview["steps"]
+        self.assertEqual((first["number"], first["action"], first["asks_again"]), (1, f"Create {ORDER}", False))
+        self.assertIn({"label": "Customer Name", "value": "Plan A"}, first["details"])
+        self.assertEqual((second["action"], second["record"]["name"]), (f"Update {ORDER}", existing))
+        self.assertIn({"label": "Amount", "value": "1 → 9"}, second["details"])
+        # Checked only when it runs: step 1's record doesn't exist yet.
+        self.assertEqual((third["action"], third["uses"]), ("Create the follow-up order", [1]))
+        self.assertIn({"label": "Previous Order", "value": "name from step 1"}, third["details"])
+        self.assertEqual(third["note"], "Checked when it runs, since it uses the result of step 1.")
+        self.assertEqual((fourth["asks_again"], fourth["uses"]), (True, [1]))
+
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["in", ["Plan A", "Plan B"]]}))
+        self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 1)
+
+    def test_problems_in_every_step_are_listed_at_once(self):
+        steps = [
+            {"tool": "get_document", "arguments": {"doctype": ORDER}},
+            create("Bad", amount="lots"),
+            {"tool": "start_plan", "arguments": {}},
+            update("{{step5.name}}", amount=1),
+            {"tool": "create_document", "arguments": {"doctype": ORDER}},
+        ]
+        self.refused(
+            "start_plan",
+            "Step 1: get_document is not a tool that changes data",
+            "Step 2: Amount takes a number.",
+            "Step 3: start_plan is not a tool that changes data",
+            "Step 4: A step can only use the results of the steps before it, not of step 5.",
+            "Step 5: Invalid arguments: 'values' is a required property",
+            steps=steps,
+        )
+        # A single change isn't a plan, and a plan has a most steps.
+        self.refused("start_plan", "Invalid arguments", steps=[create("Alone")])
+        with mcp_settings(max_plan_steps=2):
+            self.refused("start_plan", "A plan takes at most 2 steps.", steps=[create("1"), create("2"), create("3")])
+
+    def test_an_approved_plan_runs_step_by_step(self):
+        existing = make_order("Existing")
+        steps = [
+            create("Parent", amount=1),
+            create("Child", previous_order="{{step1.name}}", remarks="Follows {{step1.name}}"),
+            update(existing, amount=7),
+            submit("{{step2.name}}"),
+        ]
+        plan = self.approve(steps, title="Parent and child")
+        self.assertEqual((plan["status"], plan["next_step"]), ("running", 1))
+        self.assertEqual([step["status"] for step in plan["steps"]], ["pending"] * 4)
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Parent"}))
+        approval = frappe.get_all(ACTION_LOG_DOCTYPE, {"plan": plan["plan_id"], "tool": "start_plan"}, pluck="result")
+        self.assertEqual(approval, ["Success"])
+
+        # Creates and updates run on the plan's approval, each with its own change_id.
+        parent = self.run_step(plan, 1)
+        self.assertEqual(parent["plan"]["message"], "Run step 2 next.")
+        self.assertEqual(frappe.db.get_value(ORDER, parent["name"], "customer_name"), "Parent")
+        row = self.log_row(parent["change_id"])
+        self.assertEqual(
+            (row["tool"], row["ref_doctype"], row["plan"], row["plan_step"]),
+            ("create_document", ORDER, plan["plan_id"], 1),
+        )
+
+        child = self.run_step(plan, 2)
+        values = frappe.db.get_value(ORDER, child["name"], ["previous_order", "remarks"], as_dict=True)
+        self.assertEqual((values.previous_order, values.remarks), (parent["name"], f"Follows {parent['name']}"))
+
+        updated = self.run_step(plan, 3)
+        self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 7)
+        self.assertIn("Step 4 asks the user to confirm it", updated["plan"]["message"])
+
+        # A submit asks again, with its own preview.
+        asked = self.ask("run_plan_step", plan_id=plan["plan_id"], step=4)
+        self.assertEqual(asked["status"], "awaiting_confirmation")
+        self.assertEqual(
+            (asked["preview"]["action"], asked["preview"]["record"]["name"]), (f"Submit {ORDER}", child["name"])
+        )
+        self.assertEqual(asked["preview"]["step"], {"number": 4, "of": 4})
+        self.assertEqual(frappe.db.get_value(ORDER, child["name"], "docstatus"), 0)
+        token = asked["confirmation_token"]
+        submitted = self.ask("run_plan_step", plan_id=plan["plan_id"], step=4, confirmation_token=token)
+        self.assertEqual(submitted["docstatus"], "Submitted")
+        self.assertEqual(
+            (submitted["plan"]["status"], submitted["plan"]["message"]), ("finished", "Every step of the plan is done.")
+        )
+        self.assertEqual(self.log_row(submitted["change_id"])["tool"], "submit_document")
+        self.refused("run_plan_step", "Every step of this plan is done.", plan_id=plan["plan_id"], step=4)
+
+        # Each step is undone on its own, like any change.
+        undo = {"change_id": updated["change_id"]}
+        token = self.ask("undo_change", **undo)["confirmation_token"]
+        self.ask("undo_change", **undo, confirmation_token=token)
+        self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 0)
+
+    def test_steps_run_in_order_once_and_only_for_their_user(self):
+        plan = self.approve([create("First"), create("Second")])
+        plan_id = plan["plan_id"]
+        self.refused("run_plan_step", "Step 1 is next.", plan_id=plan_id, step=2)
+        self.refused(
+            "run_plan_step", f"There is no plan {plan_id} of yours.", as_user=OUTSIDER, plan_id=plan_id, step=1
+        )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "First"}))
+
+        self.run_step(plan, 1)
+        self.refused("run_plan_step", "Step 1 is done already. Step 2 is next.", plan_id=plan_id, step=1)
+        self.assertEqual(frappe.db.count(ORDER, {"customer_name": "First"}), 1)
+        # Nor does a confirmation_token stand in for the plan's approval.
+        self.refused(
+            "run_plan_step", "confirmation_token has expired", plan_id=plan_id, step=2, confirmation_token="x" * 32
+        )
+
+    def test_a_failed_step_stops_the_plan_and_keeps_the_done_ones(self):
+        existing = make_order("Deleted midway")
+        plan = self.approve([create("Kept"), update(existing, amount=3), create("Never")])
+        kept = self.run_step(plan, 1)
+        frappe.delete_doc(ORDER, existing, ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+
+        self.refused(
+            "run_plan_step",
+            "Step 2 was not done, so the plan stopped:",
+            "Steps done: 1.",
+            "Steps not done: 2, 3. If the user still wants them, propose them as a new plan.",
+            plan_id=plan["plan_id"],
+            step=2,
+        )
+        self.assertTrue(frappe.db.exists(ORDER, kept["name"]))
+        self.refused("run_plan_step", "This plan stopped at step 2", plan_id=plan["plan_id"], step=3)
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Never"}))
+        failed = frappe.get_all(ACTION_LOG_DOCTYPE, {"plan": plan["plan_id"], "plan_step": 2}, ["tool", "result"])
+        self.assertEqual(failed, [{"tool": "update_document", "result": "Error"}])
+
+    def test_a_record_changed_since_the_approval_stops_its_step(self):
+        existing = make_order("Edited by hand")
+        plan = self.approve([update(existing, amount=4), create("After the edit")])
+        frappe.db.set_value(ORDER, existing, "remarks", "Edited by hand")  # updates modified
+        frappe.db.commit()  # nosemgrep
+        self.refused(
+            "run_plan_step",
+            f"{ORDER} {existing} has changed since the user approved the plan.",
+            plan_id=plan["plan_id"],
+            step=1,
+        )
+        self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 0)
+
+        # Unless an earlier step of the plan changed it.
+        twice = make_order("Changed twice")
+        plan = self.approve([update(twice, amount=5), update(twice, remarks="Then this")])
+        self.run_step(plan, 1)
+        self.run_step(plan, 2)
+        self.assertEqual(frappe.db.get_value(ORDER, twice, ["amount", "remarks"]), (5, "Then this"))
+
+    def test_an_idle_plan_expires(self):
+        plan = self.approve([create("Too late"), create("Also too late")])
+        frappe.set_user(CLERK)
+        stored = get_plan(plan["plan_id"])
+        stored.last_run -= 31 * 60
+        save_plan(stored)
+        self.refused(
+            "run_plan_step",
+            "This plan expired, as no step of it ran for 30 minutes.",
+            "Steps not done: 1, 2.",
+            plan_id=plan["plan_id"],
+            step=1,
+        )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Too late"}))
+
+    def test_approving_a_new_plan_ends_the_earlier_one(self):
+        earlier = self.approve([create("Old 1"), create("Old 2")])
+        later = self.approve([create("New 1"), create("New 2")])
+        self.refused("run_plan_step", "replaced by a newer one", plan_id=earlier["plan_id"], step=1)
+        self.run_step(later, 1)
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Old 1"}))
+
+    def test_a_plan_undoes_earlier_changes(self):
+        made = []
+        for customer in ("Undo me 1", "Undo me 2"):
+            preview = self.ask("create_document", doctype=ORDER, values={"customer_name": customer})
+            token = preview["confirmation_token"]
+            made.append(
+                self.ask("create_document", doctype=ORDER, values={"customer_name": customer}, confirmation_token=token)
+            )
+        submitted_order = make_order("Undo the submit")
+        token = self.ask("submit_document", doctype=ORDER, name=submitted_order)["confirmation_token"]
+        submitted = self.ask("submit_document", doctype=ORDER, name=submitted_order, confirmation_token=token)
+
+        undo_all = [
+            {"tool": "undo_change", "arguments": {"change_id": result["change_id"]}} for result in reversed(made)
+        ]
+        steps = self.ask(
+            "start_plan", steps=[*undo_all, {"tool": "undo_change", "arguments": {"change_id": submitted["change_id"]}}]
+        )
+        # Undoing a create runs on the approval; undoing a submit asks again.
+        self.assertEqual([step["asks_again"] for step in steps["preview"]["steps"]], [False, False, True])
+
+        plan = self.approve(undo_all)
+        self.run_step(plan, 1)
+        self.run_step(plan, 2)
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["like", "Undo me%"]}))
+
+    def test_only_users_who_may_write_get_the_plan_tools(self):
+        frappe.set_user(NO_WRITE_ROLE)
+        self.assertFalse(PLAN_TOOLS & tool_names(get_server()))
+        frappe.set_user(CLERK)
+        server = get_server()
+        self.assertLessEqual(PLAN_TOOLS, tool_names(server))
+
+        plan = self.approve([create("Not theirs"), create("Nor this")])
+        frappe.set_user(NO_WRITE_ROLE)  # reaching the tool anyway, they are told only that they may not
+        refused = call_tool("run_plan_step", server=server, plan_id=plan["plan_id"], step=1)
+        self.assertIn("not allowed to create or change records", refused["content"][0]["text"])
+
+        frappe.set_user("Guest")
+        refused = rpc(server, "tools/call", {"name": "start_plan", "arguments": {"steps": [create("a"), create("b")]}})
+        self.assertIn("Login is required", refused["result"]["content"][0]["text"])
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["in", ["Not theirs", "a"]]}))

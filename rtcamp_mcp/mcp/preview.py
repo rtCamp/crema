@@ -16,6 +16,10 @@ are (arguments_preview). A preview is a dict:
 
 `record` and `note` may be None. A preview checks the permission execute() will need, as
 record_preview() does, so the user is never asked to confirm a change that would be refused.
+
+A plan's preview (see plans.py) also has a `title` and its `steps`, each a step's preview with its
+`number`, whether it `asks_again` and the earlier steps it `uses`; a step that asks again is shown
+on its own with its `step`: {"number": 3, "of": 5}.
 """
 
 import json

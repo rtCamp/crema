@@ -141,9 +141,9 @@ def _pending(tool: MCPTool, arguments: dict) -> dict:
 
 
 def _scope(tool: MCPTool, arguments: dict) -> str:
-    """The change a preview is of, whatever the values: this user and tool, on the record, or the
-    change to undo, the arguments name, if any."""
-    names = ("doctype", "name", CHANGE_ID)
+    """The change a preview is of, whatever the values: this user and tool, on the record, the
+    change to undo or the plan the arguments name, if any."""
+    names = ("doctype", "name", CHANGE_ID, "plan_id")
     record = [arguments.get(name) if isinstance(arguments.get(name), str) else None for name in names]
     return _hash([frappe.session.user, tool.name, *record])
 

@@ -34,6 +34,11 @@ class UndoChange(MCPTool):
         row = find_change(change_id)
         return change_tool(row).undo_preview(**self._prepare(row))
 
+    def asks_again_in_plan(self, change_id: str) -> bool:
+        """Undoing a create or an update runs on the plan's approval; undoing anything else, such as
+        a submit, a cancel or a delete, asks again."""
+        return change_tool(find_change(change_id)).kind != "write"
+
     def version(self, change_id: str) -> str | None:
         row = find_change(change_id)
         return change_tool(row).undo_version(**undo_arguments(row))

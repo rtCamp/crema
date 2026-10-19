@@ -32,6 +32,8 @@ class MCPActionLog(Document):
         gate: DF.Literal["", "MCP access", "Write access", "Confirmation", "Frappe permission"]
         kind: DF.Literal["read", "write", "irreversible", "destructive"]
         message: DF.SmallText | None
+        plan: DF.Data | None
+        plan_step: DF.Int
         ref_doctype: DF.Link | None
         ref_name: DF.DynamicLink | None
         response_bytes: DF.Int

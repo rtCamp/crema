@@ -19,6 +19,8 @@
   "max_client_registrations_per_hour",
   "writes_tab",
   "confirmation_seconds",
+  "max_plan_steps",
+  "plan_idle_minutes",
   "read_only_doctypes",
   "hidden_tab",
   "hidden_doctypes",
@@ -113,6 +115,24 @@
    "reqd": 1
   },
   {
+   "default": "20",
+   "description": "Most changes the AI may plan for the user to approve at once. A longer request is split into several plans, each short enough to read before approving.",
+   "fieldname": "max_plan_steps",
+   "fieldtype": "Int",
+   "label": "Max Steps per Plan",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "default": "30",
+   "description": "When no step of an approved plan has run for this long, the plan expires and the AI proposes its remaining steps as a new plan.",
+   "fieldname": "plan_idle_minutes",
+   "fieldtype": "Int",
+   "label": "Plan Idle Lifetime (Minutes)",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
    "description": "The AI may read these but never create, change, submit, cancel or delete their records. Settings pages (Single DocTypes) are always read-only.",
    "fieldname": "read_only_doctypes",
    "fieldtype": "Table MultiSelect",
@@ -143,7 +163,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-15 19:00:00.000000",
+ "modified": "2026-10-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

@@ -146,6 +146,8 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `submit_document`, `cancel_document` | Submits a Draft, or cancels a submitted record | The user can submit or cancel it. Not for records with a workflow, which go through it in the ERP |
 | `delete_document` | Deletes a Draft, keeping a copy in Deleted Documents | The user can delete it, and no other record links to it |
 | `undo_change` | Undoes a change made through the AI, by the `change_id` in its result | Whatever undoing it does (below) |
+| `start_plan` | Previews two or more changes as one plan, and starts it once the user approves | What each step's tool checks (below) |
+| `run_plan_step` | Runs the next step of an approved plan | What the step's tool checks |
 
 The record tools work on any DocType the user may change in the desk, with these exceptions:
 
@@ -172,6 +174,19 @@ Every change these tools make can be undone, when the user asks in the chat or c
 | `mark_notifications_read` | Marks them unread | Only the user's own |
 
 Only the user who made a change can undo it, once. Nothing is undone, and the user is told why, if what the change touched has changed since: the record was edited, the assignment or tag changed again, or the comment was edited. Emails and notifications a change sent stay sent. An undo can't itself be undone.
+
+#### Plans
+
+A request that takes two or more changes ("create a project, add three tasks to it, and submit my timesheet") runs as one **plan**, so the user approves it once instead of change by change, and the AI doesn't lose track halfway.
+
+1. The AI proposes every step at once with `start_plan`: for each, a tool that changes data and its arguments, in the order they run. A step that needs an earlier step's result, such as the name of the project step 1 creates, writes `{{step1.name}}` in its place.
+2. The preview is the whole plan: each step's own preview, checked as the tool checks it, with the problems of every step listed at once. A step that uses an earlier result can only be checked when it runs, so its preview shows what it is given. The approval card lists the steps; other clients get them as text.
+3. The user approves the plan once. If they want something changed, the AI proposes a new plan, which replaces the old one.
+4. The AI then runs the steps in order with `run_plan_step`, one call each, and says how each went. Creates and updates run on the plan's approval. A step that submits, cancels, deletes or removes something returns its own preview first, for the user to confirm, as it would on its own. When the user approves the plan, or confirms one of its steps, in the approval card, the card says so in the chat for them, so the AI goes on without them having to type.
+
+Each step runs as a call of its tool would on its own: in a transaction of its own, as the user, logged as that tool's call with the plan's ID, and with its own `change_id` for **Undo**. Only the steps the user approved run, in their order, each once, and only for that user. A step is refused if the record its preview showed has changed since the approval, unless an earlier step of the plan changed it.
+
+A step that fails or is refused stops the plan: the steps done stay done, and the AI tells the user which are done and proposes the rest as a new plan if they still want them. A plan no step of which has run for 30 minutes (**Plan Idle Lifetime** in MCP Settings) expires the same way, and approving a new plan ends the user's earlier one. A plan has at most 20 steps (**Max Steps per Plan**). To undo a whole plan, the AI proposes a plan of `undo_change` steps, last step first: undoing a create or an update runs on its approval, and undoing anything else asks again.
 
 ### Reports
 
@@ -275,6 +290,7 @@ This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
 | `run-reports` | Resource | Saved reports, including background ones |
 | `comments-assignments-tags` | Resource | Comments, assignments, tags and notifications (MCP Write User only) |
 | `create-and-change-records` | Resource | Creating, updating, submitting, cancelling and deleting records (MCP Write User only) |
+| `multi-step-changes` | Resource | Requests that take two or more changes, as a plan (MCP Write User only) |
 | `explain-record` | Prompt | What a record is and where it stands |
 - Content is Markdown, up to 32 KB. Each change to what the AI reads raises the skill's version, and the form's history shows who changed what.
 
@@ -333,6 +349,8 @@ System Managers set the limits, and what the AI may change or read, in **MCP Set
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client registrations allowed from one IP |
 | Confirmation Lifetime (Seconds) | 300 | How long the user has to confirm a change the AI has previewed |
+| Max Steps per Plan | 20 | Most changes the AI may plan for the user to approve at once (see [Plans](#plans)) |
+| Plan Idle Lifetime (Minutes) | 30 | When no step of an approved plan has run for this long, the plan expires |
 | Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | DocTypes the AI may read but never create, change, submit, cancel or delete |
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | DocTypes no tool reads, lists or searches, even for users who may read them |
 | Hidden Fields | User: reset_password_key | Fields no tool returns, filters or sorts on, even for users who may read them |
@@ -341,7 +359,7 @@ The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so is the plan's approval, as `start_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
@@ -370,6 +388,7 @@ rtcamp_mcp
 │   ├── access.py      # role checks, read-only and write transactions
 │   ├── confirm.py     # confirmation tokens for the tools that change data
 │   ├── undo.py        # undoing changes: what tools record, and finding the change to undo
+│   ├── plans.py       # plans: two or more changes approved at once, and running their steps
 │   ├── preview.py     # the previews the user confirms
 │   ├── changes.py     # which DocTypes and fields the record tools may write, and checking values
 │   ├── card.py        # the approval card, an MCP Apps view (its HTML is in ui/)
@@ -385,7 +404,8 @@ rtcamp_mcp
 │       ├── reports.py       # saved reports
 │       ├── collaboration.py # comments, assignments, tags, notifications
 │       ├── confirmation.py  # the approval card's Decline
-│       └── undo.py          # undo_change
+│       ├── undo.py          # undo_change
+│       └── plans.py         # start_plan and run_plan_step
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes

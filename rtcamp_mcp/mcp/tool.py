@@ -27,7 +27,8 @@ does to data, which decides its annotations and how it runs (see access.py):
 
 Every kind but read is offered only to users who may write, and runs in a transaction of its own.
 A tool never commits: access.py does, once the call succeeds. It also runs only once the user has
-confirmed what preview() says it will do (see confirm.py and preview.py).
+confirmed what preview() says it will do (see confirm.py and preview.py), or approved it as a step
+of a plan (see plans.py).
 """
 
 import inspect
@@ -91,6 +92,18 @@ class MCPTool:
         the confirmation is refused if it changed in between, so the user never confirms one thing
         and gets another."""
         return None
+
+    def approval(self, **arguments: Any) -> str | None:
+        """For a tool that changes data, the ID of an approval the user has already given for this
+        call, such as a plan they approved (see plans.py), or None. A call with one runs without a
+        confirmation_token, and its change is undone by this ID."""
+        return None
+
+    def asks_again_in_plan(self, **arguments: Any) -> bool:
+        """Whether this call, as a step of a plan the user approved, still asks them to confirm it
+        when the step is reached. Creates and updates (kind write) run on the plan's approval; what
+        can't be taken back, or deletes or removes something, asks again."""
+        return self.kind != "write"
 
     def undo_preview(self, **undo: Any) -> dict:
         """For a tool whose execute() records how to undo its change (undo.remember_undo), the

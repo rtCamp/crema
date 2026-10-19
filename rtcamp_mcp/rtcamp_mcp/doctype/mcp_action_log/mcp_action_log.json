@@ -18,6 +18,8 @@
   "undone_by",
   "ref_doctype",
   "ref_name",
+  "plan",
+  "plan_step",
   "call_section",
   "duration_ms",
   "column_break_call",
@@ -129,6 +131,21 @@
    "read_only": 1
   },
   {
+   "description": "The plan the call approved, or whose step it ran.",
+   "fieldname": "plan",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Plan",
+   "read_only": 1
+  },
+  {
+   "depends_on": "plan_step",
+   "fieldname": "plan_step",
+   "fieldtype": "Int",
+   "label": "Plan Step",
+   "read_only": 1
+  },
+  {
    "fieldname": "call_section",
    "fieldtype": "Section Break"
   },
@@ -186,7 +203,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-15 20:00:00.000000",
+ "modified": "2026-10-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Action Log",

@@ -8,5 +8,5 @@ roles: [MCP Write User]
 - Submit only when the user asks: create_document saves a record that can be submitted as a Draft, and submit_document is a step of its own.
 - To change or remove child table rows, get their names with get_document first.
 - A submitted record can only change the fields allowed after submission: changing others takes cancelling it and amending it, in the ERP. A submitted record is cancelled, not deleted, and one other records link to can't be deleted.
-- For several records, make them one at a time, each before the records that link to it, with the new record's name where the next one links to it.
+- For two or more changes, propose them as one plan: read the guide multi-step-changes.
 - To undo a change when the user asks ("undo that", "put it back"), call undo_change with the change_id from that change's result: undoing a create deletes the record, a submit cancels it, a cancel amends it, a delete restores it. A new request such as "delete this record" is a change of its own, not an undo. If the undo is refused because the record changed since, tell the user and don't work around it.

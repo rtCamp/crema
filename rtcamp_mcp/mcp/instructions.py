@@ -21,6 +21,13 @@ WRITE_TOOLS_TEXT = (
     "use that token again. If it lists problems with values, fix them or ask the user, then call it again. "
     "A change's result may have a change_id: if the user asks to undo that change, call undo_change with it."
 )
+# Added when the user has the plan tools.
+PLAN_TEXT = (
+    "When a request takes two or more changes, propose them all as one plan with start_plan, which is "
+    "previewed and confirmed like any change. Once the user approves it, run its steps with run_plan_step: "
+    "a step that creates or changes records needs no confirmation_token, as the plan's approval covers it."
+)
+PLAN_TOOL = "start_plan"
 
 
 def instructions_for(skill_texts: list[str], write_tools: list[str], guides: list[tuple[str, str]] = ()) -> str | None:
@@ -38,4 +45,6 @@ def instructions_for(skill_texts: list[str], write_tools: list[str], guides: lis
         parts.append("\n".join([GUIDES_TEXT, *(f"- {slug}: {description}" for slug, description in guides)]))
     if write_tools:
         parts.append(WRITE_TOOLS_TEXT.format(tools=", ".join(write_tools)))
+    if PLAN_TOOL in write_tools:
+        parts.append(PLAN_TEXT)
     return "\n\n".join(parts) + "\n" if parts else None

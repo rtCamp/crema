@@ -8,7 +8,9 @@ client. When the user confirms, it calls the tool again with the confirmation_to
 they decline, it calls discard_confirmation. Either way it tells the AI what the user chose. Other
 clients ignore the card, and the AI shows the user the preview as text (see confirm.py). Once a
 change that can be undone is done, the card offers Undo, which shows undo_change's preview to
-confirm in the same way (see undo.py).
+confirm in the same way (see undo.py). A plan's preview lists its steps, and each step that runs shows
+where the plan stands; once the user approves a plan, or confirms one of its steps, in the card, the
+card says so in the chat for them, so the AI goes on with the next step (see plans.py).
 
 The card is one HTML file, ui/approval_card.html, with no outside scripts, styles or fonts. The
 client's colours and fonts replace its defaults, and its text is put in, in the user's language,
@@ -102,4 +104,16 @@ def card_labels() -> dict[str, str]:
         "told_failed": _("The user confirmed “{0}” in the approval card, but it was not done: {1}"),
         "told_undone": _("The user undid “{0}” in the approval card: {1}. Don't call undo_change for it again."),
         "told_not_undone": _("The user asked in the approval card to undo “{0}”, but it was not undone: {1}"),
+        # Plans: the steps the user approves at once, then each step as it runs (see plans.py).
+        "approved": _("Approved"),
+        "approved_note": _("Approved. The steps run one at a time, and each shows here as it does."),
+        "plan_of": _("Plan · {0} steps"),
+        "step_of": _("Step {0} of {1}"),
+        "asks_again": _("Asks again"),
+        "step_done": _("Done"),
+        "step_failed": _("Not done"),
+        # Sent in the chat as the user, so the AI goes on with the plan.
+        "go_on_plan": _("I approved the plan. Go ahead with its steps."),
+        "go_on_step": _("I confirmed step {0}. Go on with the plan."),
+        "go_on_failed": _("Tell the AI in the chat to go on with the plan."),
     }

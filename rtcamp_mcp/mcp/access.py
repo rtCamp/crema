@@ -187,14 +187,15 @@ def as_server_tool(tool: MCPTool) -> Tool:
 
     A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
     changes nothing: it returns the tool's preview, made in a read-only transaction, and a new
-    token. With one, the token is checked and used up, and the tool runs in `write_transaction`, so a
-    call that fails leaves nothing behind. A change the tool recorded how to undo gets a change_id
-    in its result, to undo it by (see undo.py). Clients that support MCP Apps show its results in the
-    approval card (see card.py). The result is converted to plain JSON types, so dates and decimals
-    reach the client as strings and numbers.
+    token, unless the user has already approved the call, as a step of a plan (see
+    MCPTool.approval). With one, the token is checked and used up. Either way the tool then runs in
+    `write_transaction`, so a call that fails leaves nothing behind. A change the tool recorded how
+    to undo gets a change_id in its result, to undo it by (see undo.py). Clients that support MCP
+    Apps show its results in the approval card (see card.py). The result is converted to plain JSON
+    types, so dates and decimals reach the client as strings and numbers.
     """
-    description, input_schema = tool.describe()
-    input_schema["additionalProperties"] = False
+    description = tool.describe()[0]
+    input_schema = arguments_schema(tool)
     meta = tool.meta
     if tool.writes:
         input_schema.setdefault("properties", {})[TOKEN_ARGUMENT] = token_schema()
@@ -210,10 +211,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
                 if not can_write():
                     frappe.throw(not_allowed_to_write(), frappe.PermissionError)
             call.gate = None
-            try:
-                validate(instance=arguments, schema=input_schema)
-            except SchemaValidationError as e:
-                frappe.throw(_("Invalid arguments: {0}").format(e.message))
+            check_arguments(input_schema, arguments)
 
             token = arguments.get(TOKEN_ARGUMENT)
             if token is not None:
@@ -223,29 +221,33 @@ def as_server_tool(tool: MCPTool) -> Tool:
             values = arguments
             if tool.writes:
                 values = {name: value for name, value in arguments.items() if name != TOKEN_ARGUMENT}
-            if tool.writes and token is None:
+            call.gate = CONFIRMATION
+            approval = tool.approval(**values) if tool.writes and token is None else None
+            if not tool.writes:
+                call.gate = FRAPPE_PERMISSION
+                result = _read_only(tool.execute, values)
+            elif token is None and approval is None:
                 # Nothing changes until the user confirms the preview.
                 call.gate = FRAPPE_PERMISSION
                 preview, version = _read_only(lambda **v: (tool.preview(**v), tool.version(**v)), values)
                 result = request_confirmation(tool, values, preview, version)
                 call.previewed, call.confirmation = True, confirmation_id(result[TOKEN_ARGUMENT])
-            elif tool.writes:
-                call.gate = CONFIRMATION
-                check_confirmation(tool, values, token)
+            else:
+                if token is not None:
+                    check_confirmation(tool, values, token)
+                else:
+                    call.confirmation = approval
                 call.gate = FRAPPE_PERMISSION
                 with write_transaction():
                     result = tool.execute(**values)
                 if call.undo and isinstance(result, dict):
                     result = {**result, CHANGE_ID: call.confirmation}
-            else:
-                call.gate = FRAPPE_PERMISSION
-                result = _read_only(tool.execute, values)
 
             response = frappe.as_json(result, indent=None)
             call.response_bytes = len(response)
             return json.loads(response)
         except Exception as e:
-            call.error = _with_message(e)
+            call.error = with_message(e)
             if call.error is e:
                 raise
             raise call.error from e
@@ -260,6 +262,19 @@ def as_server_tool(tool: MCPTool) -> Tool:
     return Tool(tool.name, description, input_schema, guarded, tool.get_annotations(), meta)
 
 
+def arguments_schema(tool: MCPTool) -> dict:
+    """The JSON Schema of `tool`'s own arguments, which allows no others."""
+    return {**tool.describe()[1], "additionalProperties": False}
+
+
+def check_arguments(schema: dict, arguments: dict) -> None:
+    """Raise, saying what is wrong, unless `arguments` fit `schema`."""
+    try:
+        validate(instance=arguments, schema=schema)
+    except SchemaValidationError as e:
+        frappe.throw(_("Invalid arguments: {0}").format(e.message))
+
+
 def _read_only(method: Callable, arguments: dict):
     """Call `method` in a read-only transaction, on the read replica when one is configured."""
 
@@ -270,7 +285,7 @@ def _read_only(method: Callable, arguments: dict):
     return frappe.read_only()(read)()
 
 
-def _with_message(error: Exception) -> Exception:
+def with_message(error: Exception) -> Exception:
     """`error`, or, for a permission error raised without a message, one carrying the message
     Frappe left for the desk to show, e.g. "You need the 'write' permission on ToDo ...". Frappe's
     document permission checks raise that way, which would leave the AI no reason to give.

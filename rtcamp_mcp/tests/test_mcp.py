@@ -79,6 +79,8 @@ WRITE_TOOLS = {
     "cancel_document",
     "delete_document",
     "undo_change",
+    "start_plan",
+    "run_plan_step",
 }
 
 
@@ -627,6 +629,8 @@ class TestMCP(IntegrationTestCase):
             "If they want something changed, call it again without the token, with the new values",
             "the user may confirm or cancel it there instead: you are then told what they chose",
             "If it lists problems with values, fix them or ask the user",
+            "When a request takes two or more changes, propose them all as one plan with start_plan",
+            "a step that creates or changes records needs no confirmation_token",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))

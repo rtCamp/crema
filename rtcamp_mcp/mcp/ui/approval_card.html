@@ -66,6 +66,21 @@
   th { font-weight: var(--font-weight-medium); color: var(--color-text-tertiary); white-space: nowrap; }
   td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   .more { margin: 6px 0 0; font-size: 12px; color: var(--color-text-tertiary); }
+  /* A plan's steps: each step's preview while it waits for approval, then where each stands. */
+  #steps { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border-primary); }
+  #steps > li { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--color-border-primary); }
+  .step-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .step-number { flex: none; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--border-radius-full); background: var(--color-background-secondary); color: var(--color-text-secondary); font-size: 11px; font-weight: var(--font-weight-medium); }
+  .step-number.done { background: var(--color-background-success); color: var(--color-text-success); }
+  .step-number.failed { background: var(--color-background-danger); color: var(--color-text-danger); }
+  .step-number.current { background: var(--color-background-inverse); color: var(--color-text-inverse); }
+  .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #steps li.pending .step-title { color: var(--color-text-secondary); }
+  .step-tag { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
+  .step-tag.asks { color: var(--color-text-warning); }
+  .step-body { display: flex; flex-direction: column; gap: 8px; padding-left: 28px; }
+  .step-body dl div { padding: 4px 0; font-size: 12px; }
+  .step-note { margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
   .note { margin: 0; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .note.pending { background: var(--color-background-warning); }
   .note.working { background: var(--color-background-info); }
@@ -97,6 +112,7 @@
   </div>
   <dl id="details" hidden></dl>
   <div id="tables" hidden></div>
+  <ol id="steps" hidden></ol>
   <p class="note" id="note" aria-live="polite" hidden></p>
   <div class="buttons" id="buttons" hidden>
     <button type="button" id="confirm"></button>
@@ -131,6 +147,7 @@
     message: "", // why it wasn't done
     previous: null, // while an undo is shown, the change's card to go back to
     notice: "", // why the change couldn't be undone
+    hint: "", // what the user should do in the chat, when the card couldn't tell the AI to go on
   };
   const UNDO_TOOL = "undo_change";
   let host = {}; // the client's capabilities
@@ -244,8 +261,9 @@
       card.result = resultData(result) || {};
       card.state = "done";
       render();
-      if (card.previous) tellModel(format(L.told_undone, changeAction(), JSON.stringify(card.result)));
-      else tellModel(format(L.told_done, action, JSON.stringify(card.result)));
+      if (card.previous) return tellModel(format(L.told_undone, changeAction(), JSON.stringify(card.result)));
+      tellModel(format(L.told_done, action, JSON.stringify(card.result)));
+      goOnWithPlan();
     } catch (error) {
       notDone(format(L.call_failed, error.message), action);
     }
@@ -321,6 +339,20 @@
     render();
   }
 
+  // Once the user has approved a plan, or confirmed one of its steps, in the card, have the AI go on
+  // with the next step: a message in the chat from the user starts its turn, as their reply would.
+  async function goOnWithPlan() {
+    const plan = planProgress();
+    if (!plan || !plan.next_step) return;
+    const text = plan.step ? format(L.go_on_step, plan.step) : L.go_on_plan;
+    try {
+      await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+    } catch (error) {
+      card.hint = L.go_on_failed;
+      renderFooter();
+    }
+  }
+
   // Tell the AI what the user did in the card, which it can't see, for its next turn.
   function tellModel(text) {
     request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
@@ -370,16 +402,27 @@
     const state = card.state;
     const preview = card.confirmation ? card.confirmation.preview : null;
     const record = (preview && preview.record) || resultRecord();
-    const action = preview ? preview.action : toolTitle();
+    const progress = planProgress();
+    const action = preview ? preview.action : (progress && progress.action) || toolTitle();
+    // The whole plan, to approve or once approved, rather than one of its steps.
+    const plan = progress && !progress.step ? progress : preview && preview.steps ? preview : null;
 
     $("mark").textContent = L.mark || "";
     $("who").textContent = card.user ? L.site + " · " + card.user : L.site || "";
-    $("badge").textContent = (state === "done" && isUndo() ? L.undone : L[state]) || "";
+    let badge = state === "done" && isUndo() ? L.undone : L[state];
+    if (state === "done" && plan) badge = L.approved;
+    $("badge").textContent = badge || "";
     $("badge").className = "badge " + state;
-    // The DocType, unless the action already names it, as "Submit Timesheet" does.
-    const doctype = record && record.doctype && !action.includes(record.doctype) ? record.doctype : "";
-    show($("action"), record ? [action, doctype].filter(Boolean).join(" · ") : "");
-    show($("title"), record ? recordTitle(record) : action);
+    if (plan) {
+      show($("action"), format(L.plan_of, (plan.steps || []).length));
+      show($("title"), plan.title || action);
+    } else {
+      // The DocType, unless the action already names it, as "Submit Timesheet" does.
+      const doctype = record && record.doctype && !action.includes(record.doctype) ? record.doctype : "";
+      const step = stepLabel(preview, progress);
+      show($("action"), [step, ...(record ? [action, doctype] : [])].filter(Boolean).join(" · "));
+      show($("title"), record ? recordTitle(record) : action);
+    }
 
     const details = (preview && preview.details) || [];
     $("details").replaceChildren(...details.map(detailRow));
@@ -387,6 +430,10 @@
     const tables = (preview && preview.tables) || [];
     $("tables").replaceChildren(...tables.map(tableSection));
     $("tables").hidden = !tables.length;
+    // Once anything has run, where each step stands; before, what each will do.
+    const steps = progress ? progressSteps(progress) : preview && preview.steps ? preview.steps.map(stepPreview) : [];
+    $("steps").replaceChildren(...steps);
+    $("steps").hidden = !steps.length;
 
     const [note, tone] = noteFor(state, preview);
     show($("note"), note);
@@ -414,6 +461,7 @@
         return [L.working_note, "working"];
       case "done":
         if (card.notice) return [card.notice, "failed"];
+        if (planProgress() && !planProgress().step) return [L.approved_note, "done"];
         return [card.user ? format(isUndo() ? L.undone_note : L.done_note, card.user) : "", "done"];
       case "cancelled":
         return [L.cancelled_note, ""];
@@ -445,7 +493,7 @@
   }
 
   function renderFooter() {
-    if (card.state !== "pending") return show($("footer"), "");
+    if (card.state !== "pending") return show($("footer"), card.state === "done" ? card.hint : "");
     const left = Math.max(0, Math.ceil((card.deadline - Date.now()) / 1000));
     const expires = format(L.expires_in, Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
     show($("footer"), canAct() ? expires : L.confirm_in_chat + " " + expires);
@@ -477,6 +525,60 @@
     const more = (table.total_rows || 0) - (table.rows || []).length;
     if (more > 0) section.append(element("p", "more", format(L.more_rows, more)));
     return section;
+  }
+
+  // Where the plan stands, from what start_plan or run_plan_step returned.
+  function planProgress() {
+    const result = card.result;
+    if (!result) return null;
+    if (result.plan && Array.isArray(result.plan.steps)) return result.plan;
+    if (result.plan_id && Array.isArray(result.steps)) return result;
+    return null;
+  }
+
+  // "Step 2 of 4", for a step of a plan shown on its own.
+  function stepLabel(preview, progress) {
+    if (preview && preview.step) return format(L.step_of, preview.step.number, preview.step.of);
+    if (progress && progress.step) return format(L.step_of, progress.step, progress.steps.length);
+    return "";
+  }
+
+  // A step of a plan waiting for approval: its own preview.
+  function stepPreview(step) {
+    const record = step.record;
+    const title = record ? step.action + " · " + recordTitle(record) : step.action;
+    const item = stepItem(step.number, "", title, step.asks_again ? L.asks_again : "", "asks");
+    const body = element("div", "step-body");
+    if ((step.details || []).length) {
+      const details = element("dl");
+      details.append(...step.details.map(detailRow));
+      body.append(details);
+    }
+    body.append(...(step.tables || []).map(tableSection));
+    if (step.note) body.append(element("p", "step-note", step.note));
+    if (body.childElementCount) item.append(body);
+    return item;
+  }
+
+  // The steps of a plan that is running, with where each stands.
+  function progressSteps(progress) {
+    if (!progress) return [];
+    return progress.steps.map((step) => {
+      const current = step.number === progress.step;
+      const status = current ? "current" : step.status;
+      let tag = step.status === "done" ? L.step_done : step.status === "failed" ? L.step_failed : "";
+      if (step.status === "pending" && step.asks_again) tag = L.asks_again;
+      return stepItem(step.number, status, step.action, tag, step.status === "pending" && step.asks_again ? "asks" : "");
+    });
+  }
+
+  function stepItem(number, status, title, tag, tagClass) {
+    const item = element("li", status);
+    const head = element("div", "step-head");
+    head.append(element("span", "step-number " + status, String(number)), element("span", "step-title", title));
+    if (tag) head.append(element("span", "step-tag " + (tagClass || ""), tag));
+    item.append(head);
+    return item;
   }
 
   function resultRecord() {

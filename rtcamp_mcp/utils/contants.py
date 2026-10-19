@@ -88,6 +88,10 @@ MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
 # How long a confirmation token lasts: the time the user has to confirm a change the AI previewed
 # (see rtcamp_mcp/mcp/confirm.py).
 CONFIRMATION_SECONDS = 300
+# Most steps the AI may plan for the user to approve at once, and how long an approved plan lasts
+# once no step has run (see rtcamp_mcp/mcp/plans.py).
+MAX_PLAN_STEPS = 20
+PLAN_IDLE_MINUTES = 30
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -95,6 +99,8 @@ SETTINGS_DEFAULTS = {
     "max_report_rows": MAX_REPORT_ROWS,
     "max_client_registrations_per_hour": MAX_CLIENT_REGISTRATIONS_PER_HOUR,
     "confirmation_seconds": CONFIRMATION_SECONDS,
+    "max_plan_steps": MAX_PLAN_STEPS,
+    "plan_idle_minutes": PLAN_IDLE_MINUTES,
 }
 
 # The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
