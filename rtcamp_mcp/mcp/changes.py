@@ -7,7 +7,8 @@ Frappe, as the user, so its permission checks, validations and workflows all app
 writes:
 
 - the Read-only DocTypes in MCP Settings, nor its Hidden DocTypes and Fields, which no tool reads;
-- Single DocTypes, which are settings;
+- MCP Settings itself, which holds those lists and the AI's limits. Other settings pages (Single
+  DocTypes, such as Stock Settings) are changed like any record, but never created or deleted;
 - a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
   permission level they can't write, or a password. On a saved record, nor a field set only once;
   on a submitted one, any field not allowed on submit; and on a cancelled one, nothing.
@@ -28,6 +29,7 @@ from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 from rtcamp_mcp.mcp.preview import display_value, make_table
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields, read_only_doctypes
+from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 # What a preview shows for a field with no value, before or after a change.
 EMPTY = "—"
@@ -38,15 +40,28 @@ SCALAR_TYPES = (str, int, float, bool, type(None))
 def get_writable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the AI may write its records."""
     meta = get_meta_for_mcp(doctype)
-    if meta.issingle or meta.name in read_only_doctypes():
+    # MCP Settings: the AI never loosens its own limits, nor the lists that keep data from it.
+    if meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes():
         frappe.throw(_("{0} can't be changed through the AI assistant.").format(_(doctype)), frappe.PermissionError)
     return meta
+
+
+def record_name(doctype: str, name: str | None) -> str:
+    """The name of the record to change: a settings page's is its DocType's, and any other record
+    must be named."""
+    if get_meta_for_mcp(doctype).issingle:
+        return doctype
+    if not name:
+        frappe.throw(_("Give the name of the {0} record to change.").format(_(doctype)))
+    return name
 
 
 def new_document(doctype: str, values: dict) -> Document:
     """A new record of `doctype` with `values`, not saved, once the values are found fit and the
     user may create it."""
     meta = get_writable_meta(doctype)
+    if meta.issingle:
+        frappe.throw(_("{0} is a settings page: change it with update_document.").format(_(doctype)))
     if meta.in_create or not frappe.has_permission(doctype, "create"):
         frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
     if (meta.autoname or "").lower() == "prompt":

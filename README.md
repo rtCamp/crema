@@ -143,7 +143,7 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `add_tag`, `remove_tag` | Adds or removes a tag | The user can change the record |
 | `mark_notifications_read` | Marks one or all of the user's notifications read | Only the user's own |
 | `create_document` | Creates a record with its child rows, as a Draft if it can be submitted | The user can create it, with their user permissions on the records it links to |
-| `update_document` | Changes fields of a record, and adds, changes or removes child rows | The user can change the record. Once submitted, only fields allowed after submission; once cancelled, nothing |
+| `update_document` | Changes fields of a record or a settings page, and adds, changes or removes child rows | The user can change the record. Once submitted, only fields allowed after submission; once cancelled, nothing |
 | `submit_document`, `cancel_document` | Submits a Draft, or cancels a submitted record | The user can submit or cancel it. Not for records with a workflow, which go through it in the ERP |
 | `delete_document` | Deletes a Draft, keeping a copy in Deleted Documents | The user can delete it, and no other record links to it |
 | `undo_change` | Undoes a change made through the AI, by the `change_id` in its result | Whatever undoing it does (below) |
@@ -153,7 +153,8 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 The record tools work on any DocType the user may change in the desk, with these exceptions:
 
 - Never the **Read-only DocTypes** in MCP Settings (see [Configuration](#configuration)). New sites start with Salary Slip, Payroll Entry and Journal Entry, where the site has them.
-- Nor the **Hidden DocTypes**, which no tool reads, nor Single DocTypes, which are settings.
+- Nor the **Hidden DocTypes**, which no tool reads, nor MCP Settings itself, so the AI can never loosen its own limits or lists.
+- Settings pages (Single DocTypes, such as Stock Settings or Document Naming Settings) are changed with `update_document`, as the user, like any record, but never created or deleted. To keep one from the AI, add it to the Read-only DocTypes.
 - They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once.
 
 Before the user confirms, the preview checks the values as the form would: their types, Select options, required fields and links to records that exist. It shows a new record's values, an update as each field's old and new value, and for submit, cancel and delete, what sums the record up and its child rows. A confirmation is refused if someone has changed the record since its preview.

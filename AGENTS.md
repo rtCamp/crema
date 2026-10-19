@@ -195,8 +195,9 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   Its result includes the ERP link to what changed, as `form_url` for a record.
 - **The record tools** (`create_document`, `update_document`, `submit_document`,
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
-  DocTypes MCP Settings keeps read-only and off Singles, and off fields the user couldn't fill in on
-  the form. Then they insert, save, submit, cancel and delete through
+  DocTypes MCP Settings keeps read-only and off MCP Settings itself, and off fields the user
+  couldn't fill in on the form. Settings pages (Singles) are updated like any record, never created
+  or deleted. Then they insert, save, submit, cancel and delete through
   Frappe, as the user, so its permissions, validations and workflows apply. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it.
@@ -311,9 +312,9 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   list in code.** Read them with `read_only_doctypes()`, `hidden_doctypes()` and `hidden_fields()`
   (`mcp/settings.py`); a new tool that reads or writes records goes through `get_meta_for_mcp()`,
   `get_readable_fieldnames()` or `mcp/changes.py`, which apply them. Rules that follow from what a
-  DocType or field is, such as Singles being settings, child tables being read through their
-  parent, or Password fields never being set, stay in code. Don't start a list with more than a
-  few DocTypes: the user's own permissions decide the rest.
+  DocType or field is, such as MCP Settings never being written by the AI, child tables being read
+  through their parent, or Password fields never being set, stay in code. Don't start a list with
+  more than a few DocTypes: the user's own permissions decide the rest.
 - **Never switch behaviour on `developer_mode`.** Staging and production don't run in it. When
   something must be switchable per site, add a named site config key (read with
   `frappe.conf.get(...)`), or a field in MCP Settings, and document it.

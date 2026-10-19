@@ -133,7 +133,7 @@
    "reqd": 1
   },
   {
-   "description": "The AI may read these but never create, change, submit, cancel or delete their records. Settings pages (Single DocTypes) are always read-only.",
+   "description": "The AI may read these but never create, change, submit, cancel or delete their records. Settings pages (Single DocTypes) may be listed too, to keep the AI from changing them. MCP Settings itself is always read-only.",
    "fieldname": "read_only_doctypes",
    "fieldtype": "Table MultiSelect",
    "label": "Read-only DocTypes",
@@ -163,7 +163,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-19 12:00:00.000000",
+ "modified": "2026-10-19 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

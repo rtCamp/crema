@@ -94,7 +94,7 @@ def record_of(doc: Document) -> dict:
         "doctype": doc.doctype,
         "name": str(doc.name),
         "title": title if len(title) <= MAX_TITLE else title[:MAX_TITLE] + "…",
-        "url": get_url_to_form(doc.doctype, doc.name),
+        "url": get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name),
     }
 
 

@@ -24,6 +24,7 @@ from rtcamp_mcp.mcp.changes import (
     changed_document,
     get_writable_meta,
     new_document,
+    record_name,
     record_version,
     update_undone,
     values_preview,
@@ -300,20 +301,23 @@ class CreateDocument(MCPTool):
 
 @register
 class UpdateDocument(MCPTool):
-    """Change fields of a record, and rows of its child tables."""
+    """Change fields of a record or a settings page, and rows of its child tables."""
 
     name = "update_document"
     kind = "write"
 
-    def execute(self, doctype: str, name: str, values: dict, remove_rows: dict[str, list[str]] | None = None) -> dict:
+    def execute(
+        self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
+    ) -> dict:
         """
         Args:
-            doctype: The record's DocType, e.g. "Task".
-            name: The record's ID.
+            doctype: The record's DocType, e.g. "Task", or a settings page, e.g. "Stock Settings".
             values: Only the fields to change, e.g. {"status": "Completed"}. In a table, a row with its
                 name changes that row, and one without is added.
+            name: The record's ID. Left out for a settings page.
             remove_rows: Rows to delete, by table fieldname, e.g. {"items": ["a1b2c3"]}.
         """
+        name = record_name(doctype, name)
         before = frappe.get_doc(doctype, name)
         doc = changed_document(doctype, name, values, remove_rows)[0]
         doc.save()
@@ -325,12 +329,14 @@ class UpdateDocument(MCPTool):
         )
         return _result(doc)
 
-    def preview(self, doctype: str, name: str, values: dict, remove_rows: dict[str, list[str]] | None = None) -> dict:
-        doc, details, tables = changed_document(doctype, name, values, remove_rows)
+    def preview(
+        self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
+    ) -> dict:
+        doc, details, tables = changed_document(doctype, record_name(doctype, name), values, remove_rows)
         return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, None, tables)
 
-    def version(self, doctype: str, name: str, **arguments) -> str:
-        return record_version(doctype, name)
+    def version(self, doctype: str, name: str | None = None, **arguments) -> str:
+        return record_version(doctype, record_name(doctype, name))
 
     def undo_preview(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
         check_unchanged(doctype, name, modified)
@@ -505,6 +511,8 @@ def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
 
 
 def _draft_document(doctype: str, name: str) -> Document:
+    if get_writable_meta(doctype).issingle:
+        frappe.throw(_("A settings page can't be deleted."))
     doc = writable_document(doctype, name, "delete")
     if not doc.docstatus.is_draft():
         frappe.throw(_("Only a Draft can be deleted through the AI assistant."))
@@ -569,7 +577,8 @@ def _record_preview(action: str, doc: Document, note: str) -> dict:
 def _result(doc: Document) -> dict:
     """What a tool that changed a record returns: the record, its link, and for one that can be
     submitted, whether it is a Draft, Submitted or Cancelled."""
-    result = {"doctype": doc.doctype, "name": doc.name, "form_url": get_url_to_form(doc.doctype, doc.name)}
+    url = get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name)
+    result = {"doctype": doc.doctype, "name": doc.name, "form_url": url}
     if doc.meta.is_submittable:
         result["docstatus"] = {0: "Draft", 1: "Submitted", 2: "Cancelled"}[int(doc.docstatus)]
     return result

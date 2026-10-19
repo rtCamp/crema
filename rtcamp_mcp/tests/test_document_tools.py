@@ -28,6 +28,8 @@ from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRI
 
 ORDER = "MCP Test Order"
 ORDER_ITEM = "MCP Test Order Item"
+# A settings page (Single DocType) the clerk may change.
+SETTINGS = "MCP Test Settings"
 CLERK_ROLE = "MCP Test Clerk"
 CLERK = "mcp-docs-clerk@example.com"
 NO_WRITE_ROLE = "mcp-docs-reader@example.com"
@@ -410,13 +412,39 @@ class TestDocumentTools(IntegrationTestCase):
         undo_id = last_call_log(CLERK)["confirmation"]
         self.refused("undo_change", "This change can't be undone through the AI assistant.", change_id=undo_id)
 
-    def test_settings_pages_and_child_tables_are_never_written(self):
+    def test_settings_pages_are_changed_but_never_created_or_deleted(self):
+        preview = self.ask("update_document", doctype=SETTINGS, values={"max_orders": 5})["preview"]
+        self.assertEqual((preview["action"], preview["record"]["name"]), (f"Update {SETTINGS}", SETTINGS))
+        self.assertTrue(preview["record"]["url"].endswith("/mcp-test-settings"))
+        self.assertEqual(preview["details"][0]["label"], "Max Orders")
+        self.assertTrue(preview["details"][0]["value"].endswith("→ 5"))
+
+        result = self.confirm("update_document", doctype=SETTINGS, values={"max_orders": 5})
+        self.assertEqual(frappe.db.get_single_value(SETTINGS, "max_orders"), 5)
+        self.assertTrue(result["form_url"].endswith("/mcp-test-settings"))
+        # Undone like any update.
+        self.undo(result)
+        self.assertFalse(frappe.db.get_single_value(SETTINGS, "max_orders"))
+
+        self.refused("create_document", f"{SETTINGS} is a settings page", doctype=SETTINGS, values={"max_orders": 1})
+        self.refused("delete_document", "A settings page can't be deleted.", doctype=SETTINGS, name=SETTINGS)
+        # Any other record is still changed by its name.
+        self.refused("update_document", f"Give the name of the {ORDER} record to change.", doctype=ORDER, values={})
+        # Admins may keep a settings page from the AI.
+        with mcp_lists(read_only_doctypes=[{"document_type": SETTINGS}]):
+            self.refused("update_document", f"{SETTINGS} can't be changed", doctype=SETTINGS, values={"max_orders": 2})
+        self.assertFalse(frappe.db.get_single_value(SETTINGS, "max_orders"))
+
+    def test_mcp_settings_and_child_tables_are_never_written(self):
+        # Not even by Administrator: the AI never loosens its own limits, nor the lists kept from it.
         self.refused(
-            "create_document",
-            "System Settings can't be changed through the AI assistant.",
-            doctype="System Settings",
-            values={"country": "India"},
+            "update_document",
+            "MCP Settings can't be changed through the AI assistant.",
+            as_user="Administrator",
+            doctype="MCP Settings",
+            values={"max_page_length": 5000},
         )
+        self.assertNotEqual(frappe.db.get_single_value("MCP Settings", "max_page_length"), 5000)
         self.refused("create_document", "is a child table", doctype=ORDER_ITEM, values={"item": "x"})
 
     def test_admins_choose_the_doctypes_kept_from_the_ai(self):
@@ -519,6 +547,10 @@ def delete_test_records() -> None:
         frappe.delete_doc("DocType", ORDER, force=True, ignore_permissions=True)
     if frappe.db.exists("DocType", ORDER_ITEM):
         frappe.delete_doc("DocType", ORDER_ITEM, force=True, ignore_permissions=True)
+    frappe.db.delete("Version", {"ref_doctype": SETTINGS})
+    frappe.db.delete("Singles", {"doctype": SETTINGS})
+    if frappe.db.exists("DocType", SETTINGS):
+        frappe.delete_doc("DocType", SETTINGS, force=True, ignore_permissions=True)
     for email in USERS:
         if frappe.db.exists("User", email):
             frappe.delete_doc("User", email, force=True, ignore_permissions=True)
@@ -598,6 +630,20 @@ def make_doctypes() -> None:
                 clerk,
                 # The clerk only reads level 1.
                 {"role": CLERK_ROLE, "permlevel": 1, "read": 1, "write": 0, "create": 0},
+            ],
+        }
+    ).insert(ignore_permissions=True)
+    frappe.get_doc(
+        {
+            "doctype": "DocType",
+            "name": SETTINGS,
+            "module": "Contacts",
+            "custom": 1,
+            "issingle": 1,
+            "fields": [{"fieldname": "max_orders", "label": "Max Orders", "fieldtype": "Int"}],
+            "permissions": [
+                {"role": "System Manager", "read": 1, "write": 1, "create": 1},
+                {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "delete": 1},
             ],
         }
     ).insert(ignore_permissions=True)
