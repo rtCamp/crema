@@ -28,7 +28,7 @@ from rtcamp_mcp.mcp.confirm import (
     request_confirmation,
     token_schema,
 )
-from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, WRITE_ACCESS, Call, log_call
+from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, SUCCESS, WRITE_ACCESS, Call, log_call
 from rtcamp_mcp.mcp.server import Tool
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -182,7 +182,8 @@ def as_server_tool(tool: MCPTool) -> Tool:
 
     Each call is re-authorised (for a tool that changes data, `can_write` as well), validated
     against the input schema, which allows no other arguments, and logged in the MCP Action Log,
-    with the gate that refused it if one did. A read tool runs inside `read_only_transaction`, on
+    with the gate that refused it if one did (but for the successful calls of a tool that turns
+    off MCPTool.log_success). A read tool runs inside `read_only_transaction`, on
     the read replica when one is configured.
 
     A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
@@ -257,7 +258,8 @@ def as_server_tool(tool: MCPTool) -> Tool:
             raise
         finally:
             frappe.flags.mcp_call = outer_call
-            log_call(call)
+            if tool.log_success or call.result != SUCCESS:
+                log_call(call)
 
     return Tool(tool.name, description, input_schema, guarded, tool.get_annotations(), meta)
 

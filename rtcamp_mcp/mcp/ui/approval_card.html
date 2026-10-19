@@ -73,7 +73,8 @@
   .step-number { flex: none; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--border-radius-full); background: var(--color-background-secondary); color: var(--color-text-secondary); font-size: 11px; font-weight: var(--font-weight-medium); }
   .step-number.done { background: var(--color-background-success); color: var(--color-text-success); }
   .step-number.failed { background: var(--color-background-danger); color: var(--color-text-danger); }
-  .step-number.current { background: var(--color-background-inverse); color: var(--color-text-inverse); }
+  .step-number.running { background: var(--color-background-info); color: var(--color-text-info); }
+  .step-tag.running { color: var(--color-text-info); }
   .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #steps li.pending .step-title { color: var(--color-text-secondary); }
   .step-tag { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
@@ -177,6 +178,7 @@
     ping: () => ({}),
     "ui/resource-teardown": () => {
       stopTimer();
+      stopWatching();
       return {};
     },
   };
@@ -409,10 +411,9 @@
 
     $("mark").textContent = L.mark || "";
     $("who").textContent = card.user ? L.site + " · " + card.user : L.site || "";
-    let badge = state === "done" && isUndo() ? L.undone : L[state];
-    if (state === "done" && plan) badge = L.approved;
-    $("badge").textContent = badge || "";
-    $("badge").className = "badge " + state;
+    const [badge, badgeTone] = state === "done" && plan ? PLAN_BADGES[plan.status] || PLAN_BADGES.running : [];
+    $("badge").textContent = badge || (state === "done" && isUndo() ? L.undone : L[state]) || "";
+    $("badge").className = "badge " + (badge ? badgeTone : state);
     if (plan) {
       show($("action"), format(L.plan_of, (plan.steps || []).length));
       show($("title"), plan.title || action);
@@ -430,8 +431,10 @@
     const tables = (preview && preview.tables) || [];
     $("tables").replaceChildren(...tables.map(tableSection));
     $("tables").hidden = !tables.length;
-    // Once anything has run, where each step stands; before, what each will do.
-    const steps = progress ? progressSteps(progress) : preview && preview.steps ? preview.steps.map(stepPreview) : [];
+    // Before the approval, what each step will do; after it, where each stands. A step's own card
+    // leaves that to the plan's.
+    let steps = preview && preview.steps ? preview.steps.map(stepPreview) : [];
+    if (plan && progress) steps = progress.steps.map(stepStatus);
     $("steps").replaceChildren(...steps);
     $("steps").hidden = !steps.length;
 
@@ -448,20 +451,24 @@
 
     renderLink(record);
     renderFooter();
+    watchPlan();
   }
 
   function noteFor(state, preview) {
     switch (state) {
       case "waiting":
         if (card.previous) return [L.undo_preparing, "working"];
-        return card.input && card.input.confirmation_token ? [L.working_note, "working"] : [L.preparing, ""];
+        if (card.input && card.input.confirmation_token) return [L.working_note, "working"];
+        // A step of a plan: one that runs on the plan's approval, or asks first.
+        if (card.input && card.input.plan_id && card.input.step) return [format(L.step_starting, card.input.step), "working"];
+        return [L.preparing, ""];
       case "pending":
         return [preview.note || "", "pending"];
       case "working":
         return [L.working_note, "working"];
       case "done":
         if (card.notice) return [card.notice, "failed"];
-        if (planProgress() && !planProgress().step) return [L.approved_note, "done"];
+        if (planProgress() && !planProgress().step) return planNote(planProgress());
         return [card.user ? format(isUndo() ? L.undone_note : L.done_note, card.user) : "", "done"];
       case "cancelled":
         return [L.cancelled_note, ""];
@@ -560,16 +567,78 @@
     return item;
   }
 
-  // The steps of a plan that is running, with where each stands.
-  function progressSteps(progress) {
-    if (!progress) return [];
-    return progress.steps.map((step) => {
-      const current = step.number === progress.step;
-      const status = current ? "current" : step.status;
-      let tag = step.status === "done" ? L.step_done : step.status === "failed" ? L.step_failed : "";
-      if (step.status === "pending" && step.asks_again) tag = L.asks_again;
-      return stepItem(step.number, status, step.action, tag, step.status === "pending" && step.asks_again ? "asks" : "");
-    });
+  // A step of an approved plan, with where it stands, and why it failed if it did.
+  function stepStatus(step) {
+    const asks = step.status === "pending" && step.asks_again;
+    const tag = asks ? L.asks_again : L["step_" + step.status] || "";
+    const item = stepItem(step.number, step.status, step.action, tag, asks ? "asks" : step.status);
+    if (step.error) {
+      const body = element("div", "step-body");
+      body.append(element("p", "step-note", step.error));
+      item.append(body);
+    }
+    return item;
+  }
+
+  // The badge of an approved plan, and its tone, by the plan's status.
+  const PLAN_BADGES = {
+    running: [L.approved, "working"],
+    finished: [L.done, "done"],
+    stopped: [L.plan_stopped_badge, "failed"],
+    expired: [L.expired, ""],
+    replaced: [L.plan_replaced_badge, ""],
+  };
+
+  function planNote(plan) {
+    const failed = plan.steps.find((step) => step.status === "failed");
+    if (plan.status === "finished") return [L.plan_finished, "done"];
+    if (plan.status === "stopped") return [format(L.plan_stopped, failed ? failed.number : ""), "failed"];
+    if (plan.status === "expired") return [L.plan_expired, ""];
+    if (plan.status === "replaced") return [L.plan_replaced, ""];
+    return [L.approved_note, "working"];
+  }
+
+  // While an approved plan runs, its card asks the server where it stands, as its steps run in
+  // calls of their own that the card doesn't see, until the plan ends. It asks every `every` ms,
+  // and every `slowly` ms once no step has changed for `slowAfter` ms (the user may be confirming
+  // a step); checkPlan() picks between the two after each answer, so the first change speeds it up
+  // again.
+  const WATCH = { tool: "get_plan_progress", every: 5000, slowly: 15000, slowAfter: 60000 };
+  const watch = { on: false, timer: null, seen: "", changed: 0, stopped: false };
+
+  function watchPlan() {
+    const plan = planProgress();
+    if (watch.on || watch.stopped || card.state !== "done" || !plan || plan.step || plan.status !== "running") return;
+    if (!host.serverTools) return;
+    Object.assign(watch, { on: true, seen: planKey(plan), changed: Date.now() });
+    watch.timer = setTimeout(checkPlan, WATCH.every);
+  }
+
+  async function checkPlan() {
+    const plan = planProgress();
+    let data = null;
+    try {
+      const result = await request("tools/call", { name: WATCH.tool, arguments: { plan_id: plan.plan_id } });
+      data = result.isError ? null : resultData(result);
+    } catch (error) {
+      // Stop, showing the plan as it was last seen.
+    }
+    if (watch.stopped || !data || !Array.isArray(data.steps)) return stopWatching();
+    card.result = { ...card.result, ...data };
+    if (planKey(data) !== watch.seen) Object.assign(watch, { seen: planKey(data), changed: Date.now() });
+    render();
+    if (data.status !== "running") return stopWatching();
+    const wait = Date.now() - watch.changed > WATCH.slowAfter ? WATCH.slowly : WATCH.every;
+    watch.timer = setTimeout(checkPlan, wait);
+  }
+
+  function stopWatching() {
+    clearTimeout(watch.timer);
+    Object.assign(watch, { on: false, timer: null, stopped: true });
+  }
+
+  function planKey(plan) {
+    return plan.status + plan.steps.map((step) => step.status).join();
   }
 
   function stepItem(number, status, title, tag, tagClass) {

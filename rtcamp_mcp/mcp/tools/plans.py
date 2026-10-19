@@ -5,7 +5,7 @@ step by step (see rtcamp_mcp/mcp/plans.py).
 start_plan previews every step and, once the user confirms, starts the plan. run_plan_step runs its
 steps in order, one call each. A step that creates or changes records runs on the plan's approval;
 one that submits, cancels or deletes returns its own preview to confirm first, as a call of its tool
-on its own would.
+on its own would. get_plan_progress is the approval card's, which shows the plan's steps as they run.
 """
 
 from typing import ClassVar
@@ -133,6 +133,25 @@ class RunPlanStep(MCPTool):
         plan = get_plan(plan_id)
         current = step_to_run(plan, step)
         return None if current.asks_again else step_change_id(plan, current)
+
+
+@register
+class GetPlanProgress(MCPTool):
+    """Where a plan stands, step by step. Only the approval card calls this."""
+
+    name = "get_plan_progress"
+    title = "Get plan progress"
+    meta: ClassVar[dict] = {"ui": {"visibility": ["app"]}}
+    # The card asks every few seconds while the plan runs, to show each step as it does: reads that
+    # say nothing of what the AI did, so they aren't logged.
+    log_success = False
+
+    def execute(self, plan_id: str) -> dict:
+        """
+        Args:
+            plan_id: The plan_id start_plan returned.
+        """
+        return progress(get_plan(plan_id))
 
 
 def _next(plan) -> str:

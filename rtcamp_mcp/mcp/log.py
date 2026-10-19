@@ -1,5 +1,7 @@
 """
-The MCP Action Log: one row per tool call, whatever came of it (see as_server_tool in access.py).
+The MCP Action Log: one row per tool call, whatever came of it (see as_server_tool in access.py),
+but for the successful calls of a tool that turns off MCPTool.log_success, which the approval card
+calls over and over to show a plan's progress.
 
 A row records who called which tool, from which client, on which record, and what came of it:
 Success; Preview, when a tool that changes data returned a preview to be confirmed instead (see

@@ -178,7 +178,9 @@ with the others on its topic whatever its kind, and add a module only for a new 
 wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access on every call,
 validates the arguments against the schema, runs the call in a read-only or a write transaction
 with the statement time limit, converts the result to plain JSON, and logs the call in the MCP
-Action Log (`mcp/log.py`).
+Action Log (`mcp/log.py`). The only calls left out of the log are the successful ones of a tool
+with `log_success = False`, which is for a tool the approval card calls over and over to refresh
+what it shows (`get_plan_progress`); never set it on a tool the AI calls.
 
 - **`kind` decides how a tool runs.** A `read` tool runs in a read-only transaction, where any
   write fails. Every other kind (`write`, `irreversible`, `destructive`) is offered only to users
@@ -332,7 +334,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
 | `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
-| `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan` and `run_plan_step` |
+| `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan_step`, and the card's `get_plan_progress` |
 | `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |

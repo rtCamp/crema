@@ -5,6 +5,8 @@ They run on the record tools' test DocTypes (see test_document_tools). Each call
 fixtures are committed in setUpClass and deleted by a class cleanup.
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now
@@ -12,6 +14,7 @@ from frappe.utils import now
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp.plans import KEY_PREFIX, get_plan, save_plan
 from rtcamp_mcp.mcp.registry import get_server
+from rtcamp_mcp.mcp.tools.documents import CreateDocument
 from rtcamp_mcp.tests.test_document_tools import (
     CLERK,
     CLERK_ROLE,
@@ -277,6 +280,7 @@ class TestPlans(IntegrationTestCase):
             step=1,
         )
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Too late"}))
+        self.assertEqual(self.ask("get_plan_progress", plan_id=plan["plan_id"])["status"], "expired")
 
     def test_clearing_the_cache_keeps_running_plans(self):
         self.assertIn(KEY_PREFIX + "*", frappe.get_hooks("persistent_cache_keys"))
@@ -286,6 +290,33 @@ class TestPlans(IntegrationTestCase):
         self.refused("run_plan_step", "Step 1 is done already. Step 2 is next.", plan_id=plan["plan_id"], step=1)
         self.run_step(plan, 2)
         self.assertTrue(frappe.db.exists(ORDER, {"customer_name": "After the clear-cache"}))
+
+    def test_the_card_follows_the_plan_without_logging_each_look(self):
+        plan = self.approve([create("Watched 1"), create("Watched 2")])
+        plan_id = plan["plan_id"]
+        original, seen = CreateDocument.execute, []
+
+        def watched(tool, **arguments):
+            seen.append(get_plan(plan_id).steps[0].status)
+            return original(tool, **arguments)
+
+        with patch.object(CreateDocument, "execute", watched):
+            self.run_step(plan, 1)
+        self.assertEqual(seen, ["running"])  # while it ran
+
+        looks = {"tool": "get_plan_progress"}
+        logged = frappe.db.count(ACTION_LOG_DOCTYPE, looks)
+        progress = self.ask("get_plan_progress", plan_id=plan_id)
+        self.assertEqual([step["status"] for step in progress["steps"]], ["done", "pending"])
+        self.assertEqual((progress["status"], progress["next_step"]), ("running", 2))
+        # The card asks every few seconds: the looks that succeed aren't logged, the others are.
+        self.assertEqual(frappe.db.count(ACTION_LOG_DOCTYPE, looks), logged)
+        self.refused("get_plan_progress", f"There is no plan {plan_id} of yours.", as_user=OUTSIDER, plan_id=plan_id)
+        self.assertEqual(frappe.db.count(ACTION_LOG_DOCTYPE, {**looks, "user": OUTSIDER, "result": "Error"}), 1)
+
+        # Only the card calls it: MCP Apps clients hide it from the AI.
+        tools = {tool["name"]: tool for tool in rpc(get_server(), "tools/list")["result"]["tools"]}
+        self.assertEqual(tools["get_plan_progress"]["_meta"], {"ui": {"visibility": ["app"]}})
 
     def test_approving_a_new_plan_ends_the_earlier_one(self):
         earlier = self.approve([create("Old 1"), create("Old 2")])

@@ -10,7 +10,8 @@ clients ignore the card, and the AI shows the user the preview as text (see conf
 change that can be undone is done, the card offers Undo, which shows undo_change's preview to
 confirm in the same way (see undo.py). A plan's preview lists its steps, and each step that runs shows
 where the plan stands; once the user approves a plan, or confirms one of its steps, in the card, the
-card says so in the chat for them, so the AI goes on with the next step (see plans.py).
+card says so in the chat for them, so the AI goes on with the next step (see plans.py). While an
+approved plan runs, its card calls get_plan_progress every few seconds to show each step as it runs.
 
 The card is one HTML file, ui/approval_card.html, with no outside scripts, styles or fonts. The
 client's colours and fonts replace its defaults, and its text is put in, in the user's language,
@@ -107,9 +108,17 @@ def card_labels() -> dict[str, str]:
         # Plans: the steps the user approves at once, then each step as it runs (see plans.py).
         "approved": _("Approved"),
         "approved_note": _("Approved. The steps run one at a time, and each shows here as it does."),
+        "plan_finished": _("Every step is done."),
+        "plan_stopped": _("The plan stopped at step {0}, which wasn't done. The steps before it stay done."),
+        "plan_stopped_badge": _("Stopped"),
+        "plan_expired": _("No step ran for a while, so the plan expired. Ask in the chat to go on."),
+        "plan_replaced": _("A newer plan replaced this one."),
+        "plan_replaced_badge": _("Replaced"),
         "plan_of": _("Plan · {0} steps"),
         "step_of": _("Step {0} of {1}"),
+        "step_starting": _("Starting step {0}…"),
         "asks_again": _("Asks again"),
+        "step_running": _("Running…"),
         "step_done": _("Done"),
         "step_failed": _("Not done"),
         # Sent in the chat as the user, so the AI goes on with the plan.

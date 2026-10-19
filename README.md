@@ -122,6 +122,7 @@ Every tool returns only what the user may see.
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
 | `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
 | `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user declines a change. Clients that support MCP Apps hide it from the AI |
+| `get_plan_progress` | Only the approval card calls it, to show a [plan](#plans)'s steps as they run. Clients that support MCP Apps hide it from the AI |
 
 **Server instructions** tell the AI how to use the tools. They are a standard [skill](#skills), `rtcamp_mcp/mcp_skills/erp-tools.md`, which admins can edit in Desk. For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
@@ -183,6 +184,7 @@ A request that takes two or more changes ("create a project, add three tasks to 
 2. The preview is the whole plan: each step's own preview, checked as the tool checks it, with the problems of every step listed at once. A step that uses an earlier result can only be checked when it runs, so its preview shows what it is given. The approval card lists the steps; other clients get them as text.
 3. The user approves the plan once. If they want something changed, the AI proposes a new plan, which replaces the old one.
 4. The AI then runs the steps in order with `run_plan_step`, one call each, and says how each went. Creates and updates run on the plan's approval. A step that submits, cancels, deletes or removes something returns its own preview first, for the user to confirm, as it would on its own. When the user approves the plan, or confirms one of its steps, in the approval card, the card says so in the chat for them, so the AI goes on without them having to type.
+5. The plan's card follows the plan as it runs: every 5 seconds (every 15 seconds once no step has changed for a minute) it asks the server where the plan stands (`get_plan_progress`) and shows each step as pending, running, done or not done, until the plan is done, stops or expires. Each step also has a small card of its own, with the record it changed and its **Undo**, or the Confirm of a step that asks again.
 
 Each step runs as a call of its tool would on its own: in a transaction of its own, as the user, logged as that tool's call with the plan's ID, and with its own `change_id` for **Undo**. Only the steps the user approved run, in their order, each once, and only for that user. A step is refused if the record its preview showed has changed since the approval, unless an earlier step of the plan changed it.
 
@@ -334,7 +336,7 @@ Log time daily, against the project's tasks.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
 - No tool returns the Hidden DocTypes and Fields in MCP Settings, even to users who can read them. New sites start with OAuth tokens, authorization codes and clients, and password reset keys.
 - Every endpoint the app adds needs a role, except OAuth client registration, which is rate-limited.
-- Every tool call is recorded in the MCP Action Log, refused and failed calls included (see [Action log](#action-log)).
+- Every tool call is recorded in the MCP Action Log, refused and failed calls included, apart from the approval card's successful checks of a plan's progress (see [Action log](#action-log)).
 - Skills are text. A prompt's arguments are filled in by plain text replacement: no template code runs.
 
 ## Configuration
@@ -359,7 +361,7 @@ The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so is the plan's approval, as `start_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. The one exception is `get_plan_progress`, which the approval card calls every few seconds while a plan runs: its calls are logged only when they are refused or fail. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so is the plan's approval, as `start_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
@@ -405,7 +407,7 @@ rtcamp_mcp
 │       ├── collaboration.py # comments, assignments, tags, notifications
 │       ├── confirmation.py  # the approval card's Decline
 │       ├── undo.py          # undo_change
-│       └── plans.py         # start_plan and run_plan_step
+│       └── plans.py         # start_plan, run_plan_step, and get_plan_progress for the card
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes

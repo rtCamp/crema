@@ -61,8 +61,9 @@ TOOLS = {
     "global_search",
     "get_tree",
     "get_skill",
-    # Only the approval card calls it: MCP Apps clients hide it from the AI.
+    # Only the approval card calls them: MCP Apps clients hide them from the AI.
     "discard_confirmation",
+    "get_plan_progress",
 }
 # This app's tools that change data, which users who may write get as well.
 WRITE_TOOLS = {

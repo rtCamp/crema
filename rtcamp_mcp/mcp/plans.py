@@ -59,7 +59,9 @@ PLAN_TOOLS = frozenset({"start_plan", "run_plan_step"})
 
 # What has come of a plan, and of each of its steps.
 RUNNING, FINISHED, STOPPED, REPLACED = "running", "finished", "stopped", "replaced"
-PENDING, DONE, FAILED = "pending", "done", "failed"
+PENDING, IN_PROGRESS, DONE, FAILED = "pending", "running", "done", "failed"
+# What progress() says of a plan no step of which has run for too long.
+EXPIRED = "expired"
 
 
 @dataclass
@@ -95,7 +97,7 @@ class Plan:
 
     @property
     def next_step(self) -> Step | None:
-        return next((step for step in self.steps if step.status == PENDING), None)
+        return next((step for step in self.steps if step.status in (PENDING, IN_PROGRESS)), None)
 
     def expired(self) -> bool:
         return self.status == RUNNING and time.time() - self.last_run > get_setting("plan_idle_minutes") * 60
@@ -276,6 +278,9 @@ def claim(plan: Plan, step: Step) -> None:
         (claimed,) = pipe.execute()
     if not claimed:
         frappe.throw(_("Step {0} is being run already.").format(step.number))
+    # Kept at once, whatever comes of the call's transaction, so the approval card shows it running.
+    step.status = IN_PROGRESS
+    save_plan(plan)
 
 
 def step_call(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
@@ -340,16 +345,17 @@ def step_failed(plan: Plan, step: Step, error: Exception) -> Exception:
 
 
 def progress(plan: Plan) -> dict:
-    """Where the plan stands, step by step."""
+    """Where the plan stands, step by step, and why a step that failed did."""
     following = plan.next_step
+    steps = []
+    for step in plan.steps:
+        shown = {"number": step.number, "action": step.action, "status": step.status, "asks_again": step.asks_again}
+        steps.append({**shown, "error": step.error} if step.error else shown)
     return {
         "plan_id": plan.plan_id,
         "title": plan.title,
-        "status": plan.status,
-        "steps": [
-            {"number": step.number, "action": step.action, "status": step.status, "asks_again": step.asks_again}
-            for step in plan.steps
-        ],
+        "status": EXPIRED if plan.expired() else plan.status,
+        "steps": steps,
         "next_step": following.number if following else None,
     }
 
