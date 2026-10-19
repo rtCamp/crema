@@ -30,7 +30,7 @@ from rtcamp_mcp.mcp.changes import (
     values_preview,
     writable_document,
 )
-from rtcamp_mcp.mcp.preview import make_preview, record_details, record_of, record_tables
+from rtcamp_mcp.mcp.preview import make_preview, new_record_subject, record_details, record_of, record_tables
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
     get_meta_for_mcp,
@@ -284,7 +284,8 @@ class CreateDocument(MCPTool):
         doc = new_document(doctype, values)
         details, tables = values_preview(doc.meta, values)
         note = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
-        return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables)
+        subject = new_record_subject(doc.meta, values)
+        return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables, subject)
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _created_draft(doctype, name, modified)

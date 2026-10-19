@@ -104,6 +104,13 @@
   .step-tag { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
   .step-tag.asks { color: var(--color-text-warning); }
   .step-body { display: flex; flex-direction: column; gap: 8px; padding-left: 28px; }
+  /* A step of the plan to approve: its line, which opens on what it sets. */
+  #steps summary { list-style: none; cursor: pointer; border-radius: var(--border-radius-sm); }
+  #steps summary::-webkit-details-marker { display: none; }
+  #steps summary:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
+  #steps details > .step-body { margin-top: 6px; }
+  .chevron { flex: none; width: 6px; height: 6px; margin: 0 4px 2px; border-right: 1.5px solid var(--color-text-tertiary); border-bottom: 1.5px solid var(--color-text-tertiary); transform: rotate(45deg); transition: transform 0.15s ease; }
+  details:not([open]) > summary .chevron { transform: rotate(-45deg); }
   .step-body dl div { padding: 4px 0; font-size: 12px; }
   .step-note { margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
   .note { margin: 0; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -504,8 +511,10 @@
       // The DocType, unless the action already names it, as "Submit Timesheet" does.
       const doctype = record && record.doctype && !action.includes(record.doctype) ? record.doctype : "";
       const step = preview && preview.step ? format(L.step_of, preview.step.number, preview.step.of) : "";
-      show($("action"), [step, ...(record ? [action, doctype] : [])].filter(Boolean).join(" · "));
-      show($("title"), record ? recordTitle(record) : action);
+      // What a change with no record yet is about, such as the title of the record it creates.
+      const subject = !record && preview ? preview.subject : "";
+      show($("action"), [step, ...(record || subject ? [action, doctype] : [])].filter(Boolean).join(" · "));
+      show($("title"), record ? recordTitle(record) : subject || action);
     }
     renderProgress(progress);
     renderSteps(progress, preview, asking);
@@ -687,6 +696,8 @@
   // list is drawn again only when a step has changed, so the running step's ring spins on.
   let stepsShown = "";
   const statusShown = {};
+  // The most lines a plan's preview shows with its steps open; a longer one starts with them shut.
+  const PLAN_OPEN_LINES = 15;
 
   function renderSteps(progress, preview, asking) {
     const key = progress ? JSON.stringify([progress.steps, asking]) : preview && preview.steps ? card.confirmation.confirmation_token : "";
@@ -694,15 +705,21 @@
     stepsShown = key;
     let steps = [];
     if (progress) steps = progress.steps.map((step) => stepStatus(step, asking));
-    else if (preview && preview.steps) steps = preview.steps.map(stepPreview);
+    else if (preview && preview.steps) {
+      // A long plan shows each step as its line, which the user opens to see what it sets.
+      const open = previewLines(preview.steps) <= PLAN_OPEN_LINES;
+      steps = preview.steps.map((step) => stepPreview(step, open));
+    }
     $("steps").replaceChildren(...steps);
     $("steps").hidden = !steps.length;
   }
 
   // A step of a plan waiting for approval: its own preview.
-  function stepPreview(step) {
-    const record = step.record;
-    const title = record ? step.action + " · " + recordTitle(record) : step.action;
+  // A step of the plan to approve: its line, with the record it acts on or the one it creates,
+  // which opens on what it sets. `open` says whether it starts open.
+  function stepPreview(step, open) {
+    const about = step.record ? recordTitle(step.record) : step.subject;
+    const title = about ? step.action + " · " + about : step.action;
     const item = stepItem(step.number, "", title, step.asks_again ? L.asks_again : "", "asks");
     const body = element("div", "step-body");
     if ((step.details || []).length) {
@@ -712,8 +729,22 @@
     }
     body.append(...(step.tables || []).map(tableSection));
     if (step.note) body.append(element("p", "step-note", step.note));
-    if (body.childElementCount) item.append(body);
+    if (!body.childElementCount) return item;
+    const head = item.firstChild;
+    const summary = element("summary", head.className);
+    summary.append(...head.childNodes, element("span", "chevron"));
+    const fold = element("details");
+    fold.open = open;
+    fold.append(summary, body);
+    item.replaceChildren(fold);
     return item;
+  }
+
+  // The lines a plan's preview takes with every step open: a step's own, its details, and each
+  // table's heading and rows.
+  function previewLines(steps) {
+    const tableLines = (tables) => tables.reduce((lines, table) => lines + 1 + (table.rows || []).length, 0);
+    return steps.reduce((lines, step) => lines + 1 + (step.details || []).length + tableLines(step.tables || []), 0);
   }
 
   // A step of an approved plan: where it stands, the record it made or changed once done, and why

@@ -34,11 +34,12 @@ from typing import Any
 
 import frappe
 from frappe import _
+from frappe.model import table_fields
 
 from rtcamp_mcp.mcp.access import arguments_schema, check_arguments, with_message
 from rtcamp_mcp.mcp.confirm import confirmation_id
 from rtcamp_mcp.mcp.log import current_call
-from rtcamp_mcp.mcp.preview import as_text, make_preview
+from rtcamp_mcp.mcp.preview import as_text, make_preview, make_table
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -194,22 +195,42 @@ def _uses_preview(tool: MCPTool, arguments: dict, summary: str | None, uses: lis
     checked when it runs."""
     doctype = arguments.get("doctype")
     meta = get_meta_for_mcp(doctype) if isinstance(doctype, str) else None
-    details = []
+    details, tables = [], []
     for key, value in arguments.items():
-        if isinstance(value, dict):
-            details.extend((_label(meta, fieldname), _shown(item)) for fieldname, item in value.items())
-        else:
+        if not isinstance(value, dict):
             details.append((_("DocType") if key == "doctype" else frappe.unscrub(key), _shown(value)))
+            continue
+        for fieldname, item in value.items():
+            df = meta.get_field(fieldname) if meta else None
+            if df and df.fieldtype in table_fields and _are_rows(item):
+                tables.append(_rows_table(df, item))
+            else:
+                details.append((_label(meta, fieldname), _shown(item)))
     action = summary or tool.title or frappe.unscrub(tool.name)
     note = _("Checked when it runs, since it uses the result of step {0}.").format(
         ", ".join(str(used) for used in uses)
     )
-    return make_preview(action, None, details, note)
+    values = arguments.get("values")
+    title = values.get(meta.get_title_field()) if meta and isinstance(values, dict) else None
+    subject = _shown(title) if title not in (None, "") else None
+    return make_preview(action, None, details, note, tables, subject)
 
 
 def _label(meta, fieldname: str) -> str:
     df = meta.get_field(fieldname) if meta else None
     return _(df.label) if df and df.label else frappe.unscrub(fieldname)
+
+
+def _are_rows(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(row, dict) for row in value)
+
+
+def _rows_table(df, rows: list[dict]) -> dict:
+    """Child rows a step sets, as a table with a column for each field the rows give."""
+    child = frappe.get_meta(df.options)
+    keys = list(dict.fromkeys(key for row in rows for key in row))
+    cells = [[_shown(row[key]) if row.get(key) is not None else "" for key in keys] for row in rows]
+    return make_table(_(df.label), [_label(child, key) for key in keys], cells)
 
 
 def _shown(value: Any) -> str:

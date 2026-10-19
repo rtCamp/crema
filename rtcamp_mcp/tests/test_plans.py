@@ -8,6 +8,7 @@ fixtures are committed in setUpClass and deleted by a class cleanup.
 from unittest.mock import patch
 
 import frappe
+from frappe.model.meta import Meta
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now
 
@@ -111,7 +112,10 @@ class TestPlans(IntegrationTestCase):
         steps = [
             create("Plan A", amount=5),
             update(existing, amount=9),
-            {**create("Plan B", previous_order="{{step1.name}}"), "summary": "Create the follow-up order"},
+            {
+                **create("Plan B", previous_order="{{step1.name}}", items=[{"item": "{{step1.name}}", "qty": 2}]),
+                "summary": "Create the follow-up order",
+            },
             submit("{{step1.name}}"),
         ]
         preview = self.ask("start_plan", steps=steps, title="Two orders")["preview"]
@@ -127,10 +131,27 @@ class TestPlans(IntegrationTestCase):
         self.assertEqual((third["action"], third["uses"]), ("Create the follow-up order", [1]))
         self.assertIn({"label": "Previous Order", "value": "name from step 1"}, third["details"])
         self.assertEqual(third["note"], "Checked when it runs, since it uses the result of step 1.")
+        # Child rows as a table, as in any other preview, not as their JSON.
+        table = {"label": "Items", "columns": ["Item", "Qty"], "rows": [["name from step 1", "2"]], "total_rows": 1}
+        self.assertEqual(third["tables"], [table])
+        self.assertNotIn("Items", [detail["label"] for detail in third["details"]])
         self.assertEqual((fourth["asks_again"], fourth["uses"]), (True, [1]))
 
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["in", ["Plan A", "Plan B"]]}))
         self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 1)
+
+    def test_a_step_that_creates_a_record_says_its_title(self):
+        title_field = Meta.get_title_field
+        steps = [
+            create("Plan C"),
+            create("Plan D", previous_order="{{step1.name}}"),
+            update("{{step1.name}}", amount=1),
+        ]
+        with patch.object(
+            Meta, "get_title_field", lambda meta: "customer_name" if meta.name == ORDER else title_field(meta)
+        ):
+            preview = self.ask("start_plan", steps=steps)["preview"]
+        self.assertEqual([step.get("subject") for step in preview["steps"]], ["Plan C", "Plan D", None])
 
     def test_problems_in_every_step_are_listed_at_once(self):
         steps = [

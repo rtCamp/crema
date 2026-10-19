@@ -14,8 +14,9 @@ are (arguments_preview). A preview is a dict:
         "note": "...",                                # what the user must know, e.g. it can't be undone
     }
 
-`record` and `note` may be None. A preview checks the permission execute() will need, as
-record_preview() does, so the user is never asked to confirm a change that would be refused.
+`record` and `note` may be None. A change with no record yet may have a `subject`, what it is
+about, such as the title of the record it creates. A preview checks the permission execute() will
+need, as record_preview() does, so the user is never asked to confirm a change that would be refused.
 
 A plan's preview (see plans.py) also has a `title` and its `steps`, each a step's preview with its
 `number`, whether it `asks_again` and the earlier steps it `uses`; a step that asks again is shown
@@ -48,6 +49,7 @@ def make_preview(
     details: list[tuple[str, Any]] = (),
     note: str | None = None,
     tables: list[dict] = (),
+    subject: str | None = None,
 ) -> dict:
     """A preview. Details without a value are left out.
 
@@ -57,8 +59,9 @@ def make_preview(
         details: (label, value) pairs: what it will set, in order.
         note: What the user must know before confirming.
         tables: Child rows it will set, from make_table().
+        subject: What it is about when there's no record yet, e.g. from new_record_subject().
     """
-    return {
+    preview = {
         "action": action,
         "record": record,
         "details": [
@@ -67,6 +70,15 @@ def make_preview(
         "tables": list(tables),
         "note": note,
     }
+    if subject:
+        preview["subject"] = subject
+    return preview
+
+
+def new_record_subject(meta, values: dict) -> str | None:
+    """What a new record is called, from the value given for its title field, if any."""
+    value = values.get(meta.get_title_field())
+    return as_text(value) if value not in (None, "") else None
 
 
 def make_table(label: str, columns: list[str], rows: list[list[Any]]) -> dict:
