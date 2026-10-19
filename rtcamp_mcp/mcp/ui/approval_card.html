@@ -49,6 +49,8 @@
   .badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--border-radius-full); font-size: 12px; font-weight: var(--font-weight-medium); white-space: nowrap; background: var(--color-background-secondary); color: var(--color-text-secondary); }
   .badge.pending { background: var(--color-background-warning); color: var(--color-text-warning); }
   .badge.working { background: var(--color-background-info); color: var(--color-text-info); }
+  /* A beating dot while something runs. */
+  .badge.working::before { content: ""; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; animation: beat 1.2s ease-in-out infinite; }
   .badge.done { background: var(--color-background-success); color: var(--color-text-success); }
   .badge.failed { background: var(--color-background-danger); color: var(--color-text-danger); }
   .heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -66,15 +68,37 @@
   th { font-weight: var(--font-weight-medium); color: var(--color-text-tertiary); white-space: nowrap; }
   td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   .more { margin: 6px 0 0; font-size: 12px; color: var(--color-text-tertiary); }
+  /* An approved plan: how many of its steps are done, and a bar that fills as they are. */
+  .progress { display: flex; flex-direction: column; gap: 6px; }
+  .progress-text { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+  .bar { position: relative; height: 6px; overflow: hidden; border-radius: var(--border-radius-full); background: var(--color-background-secondary); }
+  .bar-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--color-text-tertiary); transition: width 0.5s ease; }
+  .bar.working .bar-fill { background: var(--color-text-info); }
+  .bar.done .bar-fill { background: var(--color-text-success); }
+  .bar.failed .bar-fill { background: var(--color-text-danger); }
+  /* While steps run, a light sweeps along the bar. */
+  .bar.working::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent); animation: sweep 1.4s ease-in-out infinite; }
   /* A plan's steps: each step's preview while it waits for approval, then where each stands. */
   #steps { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border-primary); }
   #steps > li { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--color-border-primary); }
   .step-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-  .step-number { flex: none; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--border-radius-full); background: var(--color-background-secondary); color: var(--color-text-secondary); font-size: 11px; font-weight: var(--font-weight-medium); }
+  .step-number { position: relative; flex: none; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--border-radius-full); background: var(--color-background-secondary); color: var(--color-text-secondary); font-size: 11px; font-weight: var(--font-weight-medium); }
   .step-number.done { background: var(--color-background-success); color: var(--color-text-success); }
   .step-number.failed { background: var(--color-background-danger); color: var(--color-text-danger); }
   .step-number.running { background: var(--color-background-info); color: var(--color-text-info); }
+  .step-number.asking { background: var(--color-background-warning); color: var(--color-text-warning); }
+  /* A ring that spins round the step that runs, and one that pulses round the step that waits. */
+  .step-number.running::after, .step-number.asking::after { content: ""; position: absolute; inset: -3px; border-radius: var(--border-radius-full); }
+  .step-number.running::after { border: 2px solid transparent; border-top-color: var(--color-text-info); animation: spin 0.8s linear infinite; }
+  .step-number.asking::after { border: 2px solid var(--color-text-warning); animation: ping 1.6s ease-out infinite; }
+  /* A step whose status has just changed pops. */
+  #steps li.changed .step-number { animation: pop 0.35s ease-out; }
   .step-tag.running { color: var(--color-text-info); }
+  .step-tag.done { color: var(--color-text-success); }
+  .step-tag.failed { color: var(--color-text-danger); }
+  .step-tag.asking { color: var(--color-text-warning); font-weight: var(--font-weight-medium); }
+  .step-link { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  #ask-title { margin: 0; font-size: 13px; font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
   .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #steps li.pending .step-title { color: var(--color-text-secondary); }
   .step-tag { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
@@ -97,6 +121,14 @@
   .small { margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
   #link { font-size: 13px; }
   a { color: var(--color-text-info); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes ping { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.5); opacity: 0; } }
+  @keyframes pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  @keyframes beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
   /* Last, so it wins over the display rules above. */
   [hidden] { display: none !important; }
 </style>
@@ -111,9 +143,14 @@
     <span id="action" hidden></span>
     <span id="title" hidden></span>
   </div>
+  <div class="progress" id="progress" hidden>
+    <div class="progress-text"><span id="progress-text"></span><span id="progress-now"></span></div>
+    <div class="bar" id="bar" role="progressbar" aria-valuemin="0"><span class="bar-fill" id="bar-fill"></span></div>
+  </div>
+  <ol id="steps" hidden></ol>
+  <p id="ask-title" hidden></p>
   <dl id="details" hidden></dl>
   <div id="tables" hidden></div>
-  <ol id="steps" hidden></ol>
   <p class="note" id="note" aria-live="polite" hidden></p>
   <div class="buttons" id="buttons" hidden>
     <button type="button" id="confirm"></button>
@@ -136,7 +173,8 @@
   // otherwise it ends cancelled (the user declined), or expired once the confirmation runs out.
   // A done change with a change_id can be undone: Undo shows the undo's preview in the card, as
   // undo_change returns it, to confirm in turn. Declined, refused or expired, the card goes back
-  // to the change, saying why when the undo was refused.
+  // to the change, saying why when the undo was refused. A plan the user approves in the card runs
+  // in it (see runPlan()).
   const card = {
     state: "waiting",
     input: null, // the tool's arguments
@@ -147,10 +185,12 @@
     result: null, // what the tool returned once it ran
     message: "", // why it wasn't done
     previous: null, // while an undo is shown, the change's card to go back to
-    notice: "", // why the change couldn't be undone
-    hint: "", // what the user should do in the chat, when the card couldn't tell the AI to go on
+    notice: "", // why the change couldn't be undone, or the plan run
+    plan: null, // where an approved plan stands, as last seen
+    running: false, // whether the card's own run_plan call is running the plan's steps
   };
   const UNDO_TOOL = "undo_change";
+  const RUN_TOOL = "run_plan";
   let host = {}; // the client's capabilities
   const hostContext = {};
   let timer = null;
@@ -227,8 +267,10 @@
     if (isConfirmation(data)) {
       showConfirmation(data);
     } else {
-      // The tool ran: the AI called it with the token after the user confirmed in the chat.
+      // The tool ran: the AI called it with the token after the user confirmed in the chat, or ran
+      // the steps of a plan the user approved.
       card.result = data || {};
+      if (isPlan(card.result)) setPlan(card.result);
       card.state = "done";
     }
     render();
@@ -262,10 +304,16 @@
       if (result.isError) return notDone(errorText(result), action);
       card.result = resultData(result) || {};
       card.state = "done";
+      if (isPlan(card.result)) {
+        // The user approved the plan, or confirmed one of its steps, here: the card runs the rest.
+        setPlan(card.result);
+        render();
+        tellModel(format(L.told_plan_running, card.plan.title));
+        return runPlan();
+      }
       render();
       if (card.previous) return tellModel(format(L.told_undone, changeAction(), JSON.stringify(card.result)));
       tellModel(format(L.told_done, action, JSON.stringify(card.result)));
-      goOnWithPlan();
     } catch (error) {
       notDone(format(L.call_failed, error.message), action);
     }
@@ -288,7 +336,8 @@
     } else {
       card.state = "cancelled";
       render();
-      tellModel(format(L.told_cancelled, card.confirmation.preview.action));
+      if (card.plan && askedStep()) tellPlan(L.told_step_declined);
+      else tellModel(format(L.told_cancelled, card.confirmation.preview.action));
     }
     try {
       await request("tools/call", { name: "discard_confirmation", arguments: { confirmation_token: token } });
@@ -341,18 +390,47 @@
     render();
   }
 
-  // Once the user has approved a plan, or confirmed one of its steps, in the card, have the AI go on
-  // with the next step: a message in the chat from the user starts its turn, as their reply would.
-  async function goOnWithPlan() {
-    const plan = planProgress();
-    if (!plan || !plan.next_step) return;
-    const text = plan.step ? format(L.go_on_step, plan.step) : L.go_on_plan;
+  // Run the plan the user has approved, or confirmed a step of, in the card: one run_plan call runs
+  // its steps as far as they go, while the card shows each as it runs (see watchPlan()). It stops
+  // before a step that asks the user again, whose preview the card then shows here, among the steps,
+  // to confirm, which runs it and goes on (see confirm()). The AI is told how it went, so the user
+  // needn't say anything in the chat.
+  async function runPlan() {
+    const plan = card.plan;
+    if (plan.status !== "running" || !host.serverTools) return tellPlan(L.told_plan_ran);
+    const input = { plan_id: plan.plan_id };
+    card.running = true;
+    card.notice = "";
+    render();
+    let result;
     try {
-      await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+      result = await request("tools/call", { name: RUN_TOOL, arguments: input });
     } catch (error) {
-      card.hint = L.go_on_failed;
-      renderFooter();
+      result = { isError: true, content: [{ type: "text", text: format(L.call_failed, error.message) }] };
     }
+    card.running = false;
+    const data = resultData(result);
+    if (result.isError) {
+      card.notice = errorText(result);
+    } else if (isConfirmation(data)) {
+      Object.assign(card, { tool: RUN_TOOL, input });
+      showConfirmation(data);
+      render();
+      return tellPlan(L.told_plan_waiting);
+    } else if (isPlan(data)) {
+      setPlan(data);
+      const next = data.steps.find((step) => step.number === data.next_step);
+      // Stopped before a step that asks again: called again, run_plan returns its preview.
+      if (data.status === "running" && next && next.asks_again) return runPlan();
+    }
+    render();
+    tellPlan(L.told_plan_ran);
+  }
+
+  // Tell the AI where the plan the card runs stands.
+  function tellPlan(text) {
+    const told = format(text, card.plan.title, JSON.stringify(card.plan), askedStep());
+    tellModel(card.notice ? told + "\n" + card.notice : told);
   }
 
   // Tell the AI what the user did in the card, which it can't see, for its next turn.
@@ -390,6 +468,7 @@
       if (card.previous) return backToChange(L.undo_expired);
       card.state = "expired";
       render();
+      if (card.plan && askedStep()) tellPlan(L.told_step_expired);
     }, 1000);
   }
 
@@ -403,40 +482,43 @@
   function render() {
     const state = card.state;
     const preview = card.confirmation ? card.confirmation.preview : null;
-    const record = (preview && preview.record) || resultRecord();
     const progress = planProgress();
-    const action = preview ? preview.action : (progress && progress.action) || toolTitle();
-    // The whole plan, to approve or once approved, rather than one of its steps.
-    const plan = progress && !progress.step ? progress : preview && preview.steps ? preview : null;
+    // A plan's record links are on its steps.
+    const record = progress ? null : (preview && preview.record) || resultRecord();
+    const action = preview ? preview.action : toolTitle();
+    // The whole plan, once approved or to approve, rather than one of its steps.
+    const plan = progress || (preview && preview.steps ? preview : null);
+    // The step of the approved plan whose preview the card shows, for the user to confirm.
+    const asking = progress && (state === "pending" || state === "working") ? askedStep() : 0;
 
     $("mark").textContent = L.mark || "";
     $("who").textContent = card.user ? L.site + " · " + card.user : L.site || "";
-    const [badge, badgeTone] = state === "done" && plan ? PLAN_BADGES[plan.status] || PLAN_BADGES.running : [];
-    $("badge").textContent = badge || (state === "done" && isUndo() ? L.undone : L[state]) || "";
-    $("badge").className = "badge " + (badge ? badgeTone : state);
+    let [badge, badgeTone] = [state === "done" && isUndo() ? L.undone : L[state], state];
+    if (progress && (state === "done" || state === "waiting")) [badge, badgeTone] = planBadge(progress);
+    $("badge").textContent = badge || "";
+    $("badge").className = "badge " + badgeTone;
     if (plan) {
       show($("action"), format(L.plan_of, (plan.steps || []).length));
       show($("title"), plan.title || action);
     } else {
       // The DocType, unless the action already names it, as "Submit Timesheet" does.
       const doctype = record && record.doctype && !action.includes(record.doctype) ? record.doctype : "";
-      const step = stepLabel(preview, progress);
+      const step = preview && preview.step ? format(L.step_of, preview.step.number, preview.step.of) : "";
       show($("action"), [step, ...(record ? [action, doctype] : [])].filter(Boolean).join(" · "));
       show($("title"), record ? recordTitle(record) : action);
     }
+    renderProgress(progress);
+    renderSteps(progress, preview, asking);
 
-    const details = (preview && preview.details) || [];
+    // A change's preview; for an approved plan, only that of the step the card asks about.
+    const shown = progress ? (asking ? preview : null) : preview;
+    show($("ask-title"), asking ? askTitle(preview) : "");
+    const details = (shown && shown.details) || [];
     $("details").replaceChildren(...details.map(detailRow));
     $("details").hidden = !details.length;
-    const tables = (preview && preview.tables) || [];
+    const tables = (shown && shown.tables) || [];
     $("tables").replaceChildren(...tables.map(tableSection));
     $("tables").hidden = !tables.length;
-    // Before the approval, what each step will do; after it, where each stands. A step's own card
-    // leaves that to the plan's.
-    let steps = preview && preview.steps ? preview.steps.map(stepPreview) : [];
-    if (plan && progress) steps = progress.steps.map(stepStatus);
-    $("steps").replaceChildren(...steps);
-    $("steps").hidden = !steps.length;
 
     const [note, tone] = noteFor(state, preview);
     show($("note"), note);
@@ -455,25 +537,29 @@
   }
 
   function noteFor(state, preview) {
+    const plan = planProgress();
+    const asked = plan ? askedStep() : 0;
     switch (state) {
       case "waiting":
         if (card.previous) return [L.undo_preparing, "working"];
+        // The AI's run_plan call, while it runs the plan's steps.
+        if (plan) return planNote(plan);
         if (card.input && card.input.confirmation_token) return [L.working_note, "working"];
-        // A step of a plan: one that runs on the plan's approval, or asks first.
-        if (card.input && card.input.plan_id && card.input.step) return [format(L.step_starting, card.input.step), "working"];
+        if (card.input && card.input.plan_id) return [L.plan_starting, "working"];
         return [L.preparing, ""];
       case "pending":
+        if (asked) return [[format(L.plan_asks, asked), preview.note].filter(Boolean).join("\n"), "pending"];
         return [preview.note || "", "pending"];
       case "working":
-        return [L.working_note, "working"];
+        return [asked ? format(L.plan_going_on, asked) : L.working_note, "working"];
       case "done":
         if (card.notice) return [card.notice, "failed"];
-        if (planProgress() && !planProgress().step) return planNote(planProgress());
+        if (plan) return planNote(plan);
         return [card.user ? format(isUndo() ? L.undone_note : L.done_note, card.user) : "", "done"];
       case "cancelled":
-        return [L.cancelled_note, ""];
+        return [asked ? format(L.plan_declined, asked) : L.cancelled_note, ""];
       case "expired":
-        return [L.expired_note, ""];
+        return [asked ? format(L.plan_ask_expired, asked) : L.expired_note, ""];
       default:
         return [card.message, "failed"];
     }
@@ -500,7 +586,7 @@
   }
 
   function renderFooter() {
-    if (card.state !== "pending") return show($("footer"), card.state === "done" ? card.hint : "");
+    if (card.state !== "pending") return show($("footer"), "");
     const left = Math.max(0, Math.ceil((card.deadline - Date.now()) / 1000));
     const expires = format(L.expires_in, Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
     show($("footer"), canAct() ? expires : L.confirm_in_chat + " " + expires);
@@ -534,20 +620,83 @@
     return section;
   }
 
-  // Where the plan stands, from what start_plan or run_plan_step returned.
-  function planProgress() {
-    const result = card.result;
-    if (!result) return null;
-    if (result.plan && Array.isArray(result.plan.steps)) return result.plan;
-    if (result.plan_id && Array.isArray(result.steps)) return result;
-    return null;
+  // Plans. An approved plan's card shows how many of its steps are done, and where each stands.
+
+  function isPlan(data) {
+    return Boolean(data && data.plan_id && Array.isArray(data.steps));
   }
 
-  // "Step 2 of 4", for a step of a plan shown on its own.
-  function stepLabel(preview, progress) {
-    if (preview && preview.step) return format(L.step_of, preview.step.number, preview.step.of);
-    if (progress && progress.step) return format(L.step_of, progress.step, progress.steps.length);
-    return "";
+  // Where the approved plan stands, as start_plan or run_plan returned it, or the card last asked.
+  function planProgress() {
+    return card.plan;
+  }
+
+  // Keep where the plan stands, unless it is an older look, answered after a newer one: steps only
+  // go forward, from pending to running to done or not done.
+  function setPlan(plan) {
+    if (card.plan && planRank(plan) < planRank(card.plan)) return;
+    if (!card.plan || planKey(plan) !== planKey(card.plan)) watch.changed = Date.now();
+    card.plan = plan;
+  }
+
+  const STEP_RANK = { pending: 0, running: 1, done: 2, failed: 2 };
+
+  function planRank(plan) {
+    return plan.steps.reduce((rank, step) => rank + (STEP_RANK[step.status] || 0), plan.status === "running" ? 0 : 1000);
+  }
+
+  function planKey(plan) {
+    return plan.status + plan.steps.map((step) => step.status).join();
+  }
+
+  // The step of the approved plan whose own preview the card shows, for the user to confirm it.
+  function askedStep() {
+    const preview = card.plan && card.confirmation ? card.confirmation.preview : null;
+    return preview && preview.step && !preview.steps ? preview.step.number : 0;
+  }
+
+  // "Step 4 of 5 · Submit Sales Order · SO-0001"
+  function askTitle(preview) {
+    const parts = [format(L.step_of, preview.step.number, preview.step.of), preview.action];
+    if (preview.record) parts.push(recordTitle(preview.record));
+    return parts.join(" · ");
+  }
+
+  // Whether a call is running the plan's steps now: the card's own, or the AI's it waits for.
+  function busy() {
+    return card.running || card.state === "waiting" || card.state === "working";
+  }
+
+  // "3 of 5 done", and the bar, which fills as steps are done.
+  function renderProgress(plan) {
+    $("progress").hidden = !plan;
+    if (!plan) return;
+    const total = plan.steps.length;
+    const done = plan.steps.filter((step) => step.status === "done").length;
+    const now = plan.steps.find((step) => step.status === "running");
+    $("progress-text").textContent = format(L.plan_progress, done, total);
+    $("progress-now").textContent = now && plan.status === "running" ? format(L.step_now, now.number) : "";
+    $("bar-fill").style.width = (total ? (done / total) * 100 : 0) + "%";
+    const tone = { finished: "done", stopped: "failed" }[plan.status] || (plan.status === "running" && busy() ? "working" : "");
+    $("bar").className = "bar " + tone;
+    $("bar").setAttribute("aria-valuemax", String(total));
+    $("bar").setAttribute("aria-valuenow", String(done));
+  }
+
+  // The steps: each one's preview while the plan waits for approval, then where each stands. The
+  // list is drawn again only when a step has changed, so the running step's ring spins on.
+  let stepsShown = "";
+  const statusShown = {};
+
+  function renderSteps(progress, preview, asking) {
+    const key = progress ? JSON.stringify([progress.steps, asking]) : preview && preview.steps ? card.confirmation.confirmation_token : "";
+    if (key === stepsShown) return;
+    stepsShown = key;
+    let steps = [];
+    if (progress) steps = progress.steps.map((step) => stepStatus(step, asking));
+    else if (preview && preview.steps) steps = preview.steps.map(stepPreview);
+    $("steps").replaceChildren(...steps);
+    $("steps").hidden = !steps.length;
   }
 
   // A step of a plan waiting for approval: its own preview.
@@ -567,11 +716,32 @@
     return item;
   }
 
-  // A step of an approved plan, with where it stands, and why it failed if it did.
-  function stepStatus(step) {
-    const asks = step.status === "pending" && step.asks_again;
-    const tag = asks ? L.asks_again : L["step_" + step.status] || "";
-    const item = stepItem(step.number, step.status, step.action, tag, asks ? "asks" : step.status);
+  // A step of an approved plan: where it stands, the record it made or changed once done, and why
+  // it failed if it did.
+  function stepStatus(step, asking) {
+    let status = step.status;
+    let tag = L["step_" + status] || "";
+    if (status === "pending" && step.number === asking) [status, tag] = ["asking", L.step_asking];
+    else if (status === "pending" && step.asks_again) tag = L.asks_again;
+    const mark = { done: "✓", failed: "✕" }[status] || String(step.number);
+    const changed = statusShown[step.number] && statusShown[step.number] !== status;
+    statusShown[step.number] = status;
+    const item = stepItem(mark, status, step.action, tag, status === "pending" && tag ? "asks" : status);
+    if (changed) item.classList.add("changed");
+    const result = step.result || {};
+    if (isWebUrl(result.form_url) && result.name) {
+      const link = element("a", "step-link", result.name);
+      link.href = result.form_url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.title = format(L.open_record, result.name, L.site);
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        openLink(result.form_url);
+      });
+      const head = item.firstChild;
+      head.insertBefore(link, head.querySelector(".step-tag"));
+    }
     if (step.error) {
       const body = element("div", "step-body");
       body.append(element("p", "step-note", step.error));
@@ -582,63 +752,79 @@
 
   // The badge of an approved plan, and its tone, by the plan's status.
   const PLAN_BADGES = {
-    running: [L.approved, "working"],
     finished: [L.done, "done"],
     stopped: [L.plan_stopped_badge, "failed"],
     expired: [L.expired, ""],
     replaced: [L.plan_replaced_badge, ""],
   };
 
+  function planBadge(plan) {
+    if (plan.status === "running") return busy() ? [L.running, "working"] : [L.approved, "working"];
+    return PLAN_BADGES[plan.status] || [L.approved, "working"];
+  }
+
   function planNote(plan) {
     const failed = plan.steps.find((step) => step.status === "failed");
+    const next = plan.steps.find((step) => step.number === plan.next_step);
     if (plan.status === "finished") return [L.plan_finished, "done"];
     if (plan.status === "stopped") return [format(L.plan_stopped, failed ? failed.number : ""), "failed"];
     if (plan.status === "expired") return [L.plan_expired, ""];
     if (plan.status === "replaced") return [L.plan_replaced, ""];
+    if (busy()) return [L.plan_running, "working"];
+    if (next && next.asks_again) return [format(L.plan_waits, next.number), "pending"];
     return [L.approved_note, "working"];
   }
 
-  // While an approved plan runs, its card asks the server where it stands, as its steps run in
-  // calls of their own that the card doesn't see, until the plan ends. It asks every `every` ms,
-  // and every `slowly` ms once no step has changed for `slowAfter` ms (the user may be confirming
-  // a step); checkPlan() picks between the two after each answer, so the first change speeds it up
-  // again.
-  const WATCH = { tool: "get_plan_progress", every: 5000, slowly: 15000, slowAfter: 60000 };
-  const watch = { on: false, timer: null, seen: "", changed: 0, stopped: false };
+  // While a plan runs, the card asks the server where it stands, as its steps run in a call whose
+  // result comes only at the end, until the plan ends or waits for the user. It asks every
+  // `running` ms while a call is running steps; otherwise, as when the AI runs the plan from
+  // another card, every `every` ms, and every `slowly` ms once no step has changed for `slowAfter`
+  // ms (the user may be confirming a step). Each answer picks the wait before the next.
+  const WATCH = { tool: "get_plan_progress", running: 2000, every: 5000, slowly: 15000, slowAfter: 60000 };
+  const watch = { on: false, timer: null, due: 0, changed: 0, ended: false };
+
+  // The plan to follow, if any: the approved plan while it runs, or, while the card waits for the
+  // AI's run_plan call, the plan that call runs.
+  function watchedPlan() {
+    if (["cancelled", "expired", "failed"].includes(card.state) || card.previous) return "";
+    const waitsForUser = card.state === "pending" && askedStep();
+    if (card.plan) return card.plan.status === "running" && !waitsForUser ? card.plan.plan_id : "";
+    return card.state === "waiting" && card.input ? card.input.plan_id || "" : "";
+  }
 
   function watchPlan() {
-    const plan = planProgress();
-    if (watch.on || watch.stopped || card.state !== "done" || !plan || plan.step || plan.status !== "running") return;
-    if (!host.serverTools) return;
-    Object.assign(watch, { on: true, seen: planKey(plan), changed: Date.now() });
-    watch.timer = setTimeout(checkPlan, WATCH.every);
+    if (watch.ended || !host.serverTools || !watchedPlan()) return;
+    if (!watch.changed) watch.changed = Date.now();
+    const wait = busy() ? WATCH.running : Date.now() - watch.changed > WATCH.slowAfter ? WATCH.slowly : WATCH.every;
+    // A look on its way stays; one waiting longer than now needed, as when a run has just started, is
+    // brought forward.
+    if (watch.on && (!watch.timer || watch.due <= Date.now() + wait)) return;
+    clearTimeout(watch.timer);
+    Object.assign(watch, { on: true, due: Date.now() + wait, timer: setTimeout(checkPlan, wait) });
   }
 
   async function checkPlan() {
-    const plan = planProgress();
+    watch.timer = null;
+    const planId = watchedPlan();
     let data = null;
-    try {
-      const result = await request("tools/call", { name: WATCH.tool, arguments: { plan_id: plan.plan_id } });
-      data = result.isError ? null : resultData(result);
-    } catch (error) {
-      // Stop, showing the plan as it was last seen.
+    if (planId) {
+      try {
+        const result = await request("tools/call", { name: WATCH.tool, arguments: { plan_id: planId } });
+        data = result.isError ? null : resultData(result);
+      } catch (error) {
+        // Stop, showing the plan as it was last seen.
+      }
+      if (!isPlan(data) || data.plan_id !== planId) return stopWatching();
     }
-    if (watch.stopped || !data || !Array.isArray(data.steps)) return stopWatching();
-    card.result = { ...card.result, ...data };
-    if (planKey(data) !== watch.seen) Object.assign(watch, { seen: planKey(data), changed: Date.now() });
+    watch.on = false;
+    if (watch.ended) return;
+    if (data && watchedPlan() === planId) setPlan(data);
     render();
-    if (data.status !== "running") return stopWatching();
-    const wait = Date.now() - watch.changed > WATCH.slowAfter ? WATCH.slowly : WATCH.every;
-    watch.timer = setTimeout(checkPlan, wait);
   }
 
   function stopWatching() {
     clearTimeout(watch.timer);
-    Object.assign(watch, { on: false, timer: null, stopped: true });
-  }
-
-  function planKey(plan) {
-    return plan.status + plan.steps.map((step) => step.status).join();
+    Object.assign(watch, { on: false, timer: null, ended: true });
   }
 
   function stepItem(number, status, title, tag, tagClass) {

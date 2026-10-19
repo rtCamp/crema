@@ -210,13 +210,16 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   undo goes through Frappe as the user, so it needs the permissions the reverse action needs.
 - **A request with two or more changes runs as a plan** (`mcp/plans.py`, `mcp/tools/plans.py`).
   `start_plan` previews every step with its tool's own `preview()` and, once confirmed, keeps the
-  plan in Redis; `run_plan_step` then runs the steps in order. A step runs without a
-  `confirmation_token` when the tool's `approval()` says the user already approved it, which only
-  `run_plan_step` does, for steps whose tool's `asks_again_in_plan()` is false (kind `write`, by
-  default). The step is logged as a call of its own tool (`Call.run_as`), so its row, `change_id`
-  and undo are the same as for the tool on its own. A new tool that changes data needs nothing
-  more to be a step; override `asks_again_in_plan()` only when its kind alone doesn't say
-  whether the user should confirm it again, as `undo_change` does.
+  plan in Redis; `run_plan` then runs the steps in order, in one call, each as a call of its own
+  within it (`access.call_within`). A call runs without a `confirmation_token` when the tool's
+  `approval()` says the user already approved it, which only `run_plan` does, for steps whose
+  tool's `asks_again_in_plan()` is false (kind `write`, by default); it stops before any other
+  step, which it previews to confirm like any change. The step is logged as a call of its own tool
+  (`Call.run_as`), so its row, `change_id` and undo are the same as for the tool on its own. When
+  the user approves the plan in the approval card, the card calls `run_plan` itself and shows each
+  step as it runs. A new tool that changes data needs nothing more to be a step; override
+  `asks_again_in_plan()` only when its kind alone doesn't say whether the user should confirm it
+  again, as `undo_change` does.
 - **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
   `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
   Confirm it calls the tool again with the token; on Decline, `discard_confirmation`. Put any text it
@@ -296,8 +299,9 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
 - **Raw SQL:** `mcp/access.py` reads `@@session.max_statement_time`, a MariaDB session variable
   the query builder can't express. It reads no data.
-- **Commits in tool calls:** `read_only_transaction` and `write_transaction` commit on purpose, to
-  isolate each tool call in its own transaction (see their docstrings).
+- **Commits in tool calls:** `read_only_transaction`, `write_transaction` and `call_within` commit
+  on purpose, to isolate each tool call, and each step of a plan, in its own transaction (see
+  their docstrings).
 
 ## Settings and switches
 
@@ -335,7 +339,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
 | `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
-| `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan_step`, and the card's `get_plan_progress` |
+| `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
 | `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |

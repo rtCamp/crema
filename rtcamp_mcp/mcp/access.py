@@ -188,7 +188,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
 
     A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
     changes nothing: it returns the tool's preview, made in a read-only transaction, and a new
-    token, unless the user has already approved the call, as a step of a plan (see
+    token, unless the user has already approved the call, as the steps of a plan (see
     MCPTool.approval). With one, the token is checked and used up. Either way the tool then runs in
     `write_transaction`, so a call that fails leaves nothing behind. A change the tool recorded how
     to undo gets a change_id in its result, to undo it by (see undo.py). Clients that support MCP
@@ -262,6 +262,27 @@ def as_server_tool(tool: MCPTool) -> Tool:
                 log_call(call)
 
     return Tool(tool.name, description, input_schema, guarded, tool.get_annotations(), meta)
+
+
+@contextmanager
+def call_within(tool: MCPTool, arguments: dict, confirmation: str) -> Iterator[Call]:
+    """Run the block as a call of its own, within the tool call running it, for a change the user
+    has already approved: as run_plan runs each step of a plan (see plans.py). Like a confirmed call,
+    it runs in a transaction of its own and is logged in a row of its own, which is committed at
+    once, so it is kept whatever comes of the calls after it."""
+    call = Call(tool, arguments, gate=FRAPPE_PERMISSION, confirmation=confirmation)
+    outer_call, frappe.flags.mcp_call = frappe.flags.get("mcp_call"), call
+    try:
+        with write_transaction():
+            yield call
+    except BaseException as e:
+        call.error = e
+        raise
+    finally:
+        frappe.flags.mcp_call = outer_call
+        log_call(call)
+        # The row, kept whatever comes of the calls after it.
+        frappe.db.commit()  # nosemgrep
 
 
 def arguments_schema(tool: MCPTool) -> dict:

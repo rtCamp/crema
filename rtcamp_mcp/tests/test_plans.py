@@ -1,5 +1,5 @@
-"""Plans: two or more changes the user approves at once with start_plan, which the AI then runs step
-by step with run_plan_step.
+"""Plans: two or more changes the user approves at once with start_plan, which run_plan then runs, as
+far as the steps go.
 
 They run on the record tools' test DocTypes (see test_document_tools). Each call commits, so the
 fixtures are committed in setUpClass and deleted by a class cleanup.
@@ -29,7 +29,7 @@ from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, mc
 from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRITE_ROLE
 
 USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER)
-PLAN_TOOLS = {"start_plan", "run_plan_step"}
+PLAN_TOOLS = {"start_plan", "run_plan"}
 
 
 def create(customer_name: str, **values) -> dict:
@@ -94,15 +94,17 @@ class TestPlans(IntegrationTestCase):
         self.plans.append(approved["plan_id"])
         return approved
 
-    def run_step(self, plan: dict, step: int, as_user: str = CLERK) -> dict:
-        return self.ask("run_plan_step", as_user, plan_id=plan["plan_id"], step=step)
+    def run_plan(self, plan: dict, as_user: str = CLERK, **arguments) -> dict:
+        return self.ask("run_plan", as_user, plan_id=plan["plan_id"], **arguments)
 
     def log_row(self, confirmation: str) -> dict:
-        return frappe.get_all(
+        """The one row of the change `confirmation`, which undo_change finds it by."""
+        [row] = frappe.get_all(
             ACTION_LOG_DOCTYPE,
             filters={"confirmation": confirmation, "result": "Success"},
             fields=["tool", "ref_doctype", "ref_name", "plan", "plan_step"],
-        )[0]
+        )
+        return row
 
     def test_the_plan_previews_every_step_and_changes_nothing(self):
         existing = make_order("Planned", amount=1)
@@ -152,96 +154,104 @@ class TestPlans(IntegrationTestCase):
         with mcp_settings(max_plan_steps=2):
             self.refused("start_plan", "A plan takes at most 2 steps.", steps=[create("1"), create("2"), create("3")])
 
-    def test_an_approved_plan_runs_step_by_step(self):
+    def test_an_approved_plan_runs_in_one_call_up_to_a_step_that_asks_again(self):
         existing = make_order("Existing")
         steps = [
             create("Parent", amount=1),
             create("Child", previous_order="{{step1.name}}", remarks="Follows {{step1.name}}"),
             update(existing, amount=7),
             submit("{{step2.name}}"),
+            create("After the submit", previous_order="{{step2.name}}"),
         ]
         plan = self.approve(steps, title="Parent and child")
         self.assertEqual((plan["status"], plan["next_step"]), ("running", 1))
-        self.assertEqual([step["status"] for step in plan["steps"]], ["pending"] * 4)
+        self.assertEqual([step["status"] for step in plan["steps"]], ["pending"] * 5)
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Parent"}))
         approval = frappe.get_all(ACTION_LOG_DOCTYPE, {"plan": plan["plan_id"], "tool": "start_plan"}, pluck="result")
         self.assertEqual(approval, ["Success"])
 
-        # Creates and updates run on the plan's approval, each with its own change_id.
-        parent = self.run_step(plan, 1)
-        self.assertEqual(parent["plan"]["message"], "Run step 2 next.")
+        # Creates and updates run on the plan's approval, in one call, each with its own change_id.
+        ran = self.run_plan(plan)
+        self.assertEqual([step["status"] for step in ran["steps"]], ["done", "done", "done", "pending", "pending"])
+        self.assertEqual((ran["status"], ran["next_step"]), ("running", 4))
+        self.assertEqual(ran["message"], "Step 4 asks the user to confirm it: call run_plan again for its preview.")
+        parent, child, updated = (step["result"] for step in ran["steps"][:3])
         self.assertEqual(frappe.db.get_value(ORDER, parent["name"], "customer_name"), "Parent")
+        self.assertIn(parent["name"], parent["form_url"])
+        values = frappe.db.get_value(ORDER, child["name"], ["previous_order", "remarks"], as_dict=True)
+        self.assertEqual((values.previous_order, values.remarks), (parent["name"], f"Follows {parent['name']}"))
+        self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 7)
         row = self.log_row(parent["change_id"])
         self.assertEqual(
             (row["tool"], row["ref_doctype"], row["plan"], row["plan_step"]),
             ("create_document", ORDER, plan["plan_id"], 1),
         )
 
-        child = self.run_step(plan, 2)
-        values = frappe.db.get_value(ORDER, child["name"], ["previous_order", "remarks"], as_dict=True)
-        self.assertEqual((values.previous_order, values.remarks), (parent["name"], f"Follows {parent['name']}"))
-
-        updated = self.run_step(plan, 3)
-        self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 7)
-        self.assertIn("Step 4 asks the user to confirm it", updated["plan"]["message"])
-
-        # A submit asks again, with its own preview.
-        asked = self.ask("run_plan_step", plan_id=plan["plan_id"], step=4)
+        # The submit asks again, with its own preview, and once confirmed, the plan goes on.
+        asked = self.run_plan(plan)
         self.assertEqual(asked["status"], "awaiting_confirmation")
         self.assertEqual(
             (asked["preview"]["action"], asked["preview"]["record"]["name"]), (f"Submit {ORDER}", child["name"])
         )
-        self.assertEqual(asked["preview"]["step"], {"number": 4, "of": 4})
+        self.assertEqual(asked["preview"]["step"], {"number": 4, "of": 5})
         self.assertEqual(frappe.db.get_value(ORDER, child["name"], "docstatus"), 0)
-        token = asked["confirmation_token"]
-        submitted = self.ask("run_plan_step", plan_id=plan["plan_id"], step=4, confirmation_token=token)
-        self.assertEqual(submitted["docstatus"], "Submitted")
-        self.assertEqual(
-            (submitted["plan"]["status"], submitted["plan"]["message"]), ("finished", "Every step of the plan is done.")
-        )
-        self.assertEqual(self.log_row(submitted["change_id"])["tool"], "submit_document")
-        self.refused("run_plan_step", "Every step of this plan is done.", plan_id=plan["plan_id"], step=4)
+        finished = self.run_plan(plan, confirmation_token=asked["confirmation_token"])
+        self.assertEqual((finished["status"], finished["message"]), ("finished", "Every step of the plan is done."))
+        self.assertEqual(frappe.db.get_value(ORDER, child["name"], "docstatus"), 1)
+        after = finished["steps"][4]["result"]
+        self.assertEqual(frappe.db.get_value(ORDER, after["name"], "previous_order"), child["name"])
+        self.refused("run_plan", "Every step of this plan is done.", plan_id=plan["plan_id"])
 
-        # Each step is undone on its own, like any change.
+        # Each step is logged as its tool's call, and run_plan's calls as calls of their own.
+        rows = frappe.get_all(
+            ACTION_LOG_DOCTYPE,
+            {"plan": plan["plan_id"], "result": "Success"},
+            ["tool", "plan_step"],
+            order_by="creation, plan_step",
+        )
+        self.assertEqual(
+            [row["tool"] for row in rows if row["plan_step"]],
+            ["create_document", "create_document", "update_document", "submit_document", "create_document"],
+        )
+        self.assertEqual([row["tool"] for row in rows if not row["plan_step"]], ["start_plan", "run_plan", "run_plan"])
+
+        # Each step is undone on its own, like any change: the confirmed submit by its confirmation.
+        self.assertEqual(self.log_row(finished["steps"][3]["result"]["change_id"])["tool"], "submit_document")
         undo = {"change_id": updated["change_id"]}
         token = self.ask("undo_change", **undo)["confirmation_token"]
         self.ask("undo_change", **undo, confirmation_token=token)
         self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 0)
 
-    def test_steps_run_in_order_once_and_only_for_their_user(self):
+    def test_a_plan_runs_once_and_only_for_its_user(self):
         plan = self.approve([create("First"), create("Second")])
         plan_id = plan["plan_id"]
-        self.refused("run_plan_step", "Step 1 is next.", plan_id=plan_id, step=2)
-        self.refused(
-            "run_plan_step", f"There is no plan {plan_id} of yours.", as_user=OUTSIDER, plan_id=plan_id, step=1
-        )
+        self.refused("run_plan", f"There is no plan {plan_id} of yours.", as_user=OUTSIDER, plan_id=plan_id)
+        # Nor does a confirmation_token stand in for the plan's approval.
+        self.refused("run_plan", "confirmation_token has expired", plan_id=plan_id, confirmation_token="x" * 32)
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "First"}))
 
-        self.run_step(plan, 1)
-        self.refused("run_plan_step", "Step 1 is done already. Step 2 is next.", plan_id=plan_id, step=1)
-        self.assertEqual(frappe.db.count(ORDER, {"customer_name": "First"}), 1)
-        # Nor does a confirmation_token stand in for the plan's approval.
-        self.refused(
-            "run_plan_step", "confirmation_token has expired", plan_id=plan_id, step=2, confirmation_token="x" * 32
-        )
+        self.run_plan(plan)
+        self.refused("run_plan", "Every step of this plan is done.", plan_id=plan_id)
+        self.assertEqual(frappe.db.count(ORDER, {"customer_name": ["in", ["First", "Second"]]}), 2)
 
     def test_a_failed_step_stops_the_plan_and_keeps_the_done_ones(self):
         existing = make_order("Deleted midway")
         plan = self.approve([create("Kept"), update(existing, amount=3), create("Never")])
-        kept = self.run_step(plan, 1)
         frappe.delete_doc(ORDER, existing, ignore_permissions=True)
         frappe.db.commit()  # nosemgrep
 
-        self.refused(
-            "run_plan_step",
+        stopped = self.run_plan(plan)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual([step["status"] for step in stopped["steps"]], ["done", "failed", "pending"])
+        self.assertIn(existing, stopped["steps"][1]["error"])
+        for message in (
             "Step 2 was not done, so the plan stopped:",
             "Steps done: 1.",
             "Steps not done: 2, 3. If the user still wants them, propose them as a new plan.",
-            plan_id=plan["plan_id"],
-            step=2,
-        )
-        self.assertTrue(frappe.db.exists(ORDER, kept["name"]))
-        self.refused("run_plan_step", "This plan stopped at step 2", plan_id=plan["plan_id"], step=3)
+        ):
+            self.assertIn(message, stopped["message"])
+        self.assertTrue(frappe.db.exists(ORDER, stopped["steps"][0]["result"]["name"]))
+        self.refused("run_plan", "This plan stopped at step 2", plan_id=plan["plan_id"])
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Never"}))
         failed = frappe.get_all(ACTION_LOG_DOCTYPE, {"plan": plan["plan_id"], "plan_step": 2}, ["tool", "result"])
         self.assertEqual(failed, [{"tool": "update_document", "result": "Error"}])
@@ -251,19 +261,17 @@ class TestPlans(IntegrationTestCase):
         plan = self.approve([update(existing, amount=4), create("After the edit")])
         frappe.db.set_value(ORDER, existing, "remarks", "Edited by hand")  # updates modified
         frappe.db.commit()  # nosemgrep
-        self.refused(
-            "run_plan_step",
-            f"{ORDER} {existing} has changed since the user approved the plan.",
-            plan_id=plan["plan_id"],
-            step=1,
+        stopped = self.run_plan(plan)
+        self.assertEqual(
+            stopped["steps"][0]["error"], f"{ORDER} {existing} has changed since the user approved the plan."
         )
         self.assertEqual(frappe.db.get_value(ORDER, existing, "amount"), 0)
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "After the edit"}))
 
         # Unless an earlier step of the plan changed it.
         twice = make_order("Changed twice")
         plan = self.approve([update(twice, amount=5), update(twice, remarks="Then this")])
-        self.run_step(plan, 1)
-        self.run_step(plan, 2)
+        self.assertEqual(self.run_plan(plan)["status"], "finished")
         self.assertEqual(frappe.db.get_value(ORDER, twice, ["amount", "remarks"]), (5, "Then this"))
 
     def test_an_idle_plan_expires(self):
@@ -273,42 +281,44 @@ class TestPlans(IntegrationTestCase):
         stored.last_run -= 31 * 60
         save_plan(stored)
         self.refused(
-            "run_plan_step",
+            "run_plan",
             "This plan expired, as no step of it ran for 30 minutes.",
             "Steps not done: 1, 2.",
             plan_id=plan["plan_id"],
-            step=1,
         )
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Too late"}))
         self.assertEqual(self.ask("get_plan_progress", plan_id=plan["plan_id"])["status"], "expired")
 
     def test_clearing_the_cache_keeps_running_plans(self):
         self.assertIn(KEY_PREFIX + "*", frappe.get_hooks("persistent_cache_keys"))
-        plan = self.approve([create("Before the clear-cache"), create("After the clear-cache")])
-        self.run_step(plan, 1)
+        plan = self.approve([create("Before the clear-cache"), submit("{{step1.name}}")])
+        self.run_plan(plan)
         frappe.clear_cache()
-        self.refused("run_plan_step", "Step 1 is done already. Step 2 is next.", plan_id=plan["plan_id"], step=1)
-        self.run_step(plan, 2)
-        self.assertTrue(frappe.db.exists(ORDER, {"customer_name": "After the clear-cache"}))
+        # Still there, with step 1 done, so the user can go on with step 2.
+        progress = self.ask("get_plan_progress", plan_id=plan["plan_id"])
+        self.assertEqual([step["status"] for step in progress["steps"]], ["done", "pending"])
+        self.assertEqual(self.run_plan(plan)["preview"]["step"], {"number": 2, "of": 2})
 
-    def test_the_card_follows_the_plan_without_logging_each_look(self):
-        plan = self.approve([create("Watched 1"), create("Watched 2")])
+    def test_the_card_sees_each_step_as_it_runs_without_logging_each_look(self):
+        plan = self.approve([create("Watched 1"), create("Watched 2"), submit("{{step2.name}}")])
         plan_id = plan["plan_id"]
         original, seen = CreateDocument.execute, []
 
         def watched(tool, **arguments):
-            seen.append(get_plan(plan_id).steps[0].status)
+            # What the card is told while the step runs: each step is kept as soon as it is done.
+            seen.append([step.status for step in get_plan(plan_id).steps])
             return original(tool, **arguments)
 
         with patch.object(CreateDocument, "execute", watched):
-            self.run_step(plan, 1)
-        self.assertEqual(seen, ["running"])  # while it ran
+            self.run_plan(plan)
+        self.assertEqual(seen, [["running", "pending", "pending"], ["done", "running", "pending"]])
 
         looks = {"tool": "get_plan_progress"}
         logged = frappe.db.count(ACTION_LOG_DOCTYPE, looks)
         progress = self.ask("get_plan_progress", plan_id=plan_id)
-        self.assertEqual([step["status"] for step in progress["steps"]], ["done", "pending"])
-        self.assertEqual((progress["status"], progress["next_step"]), ("running", 2))
+        self.assertEqual([step["status"] for step in progress["steps"]], ["done", "done", "pending"])
+        self.assertEqual((progress["status"], progress["next_step"]), ("running", 3))
+        self.assertEqual(set(progress["steps"][0]["result"]), {"doctype", "name", "form_url", "change_id"})
         # The card asks every few seconds: the looks that succeed aren't logged, the others are.
         self.assertEqual(frappe.db.count(ACTION_LOG_DOCTYPE, looks), logged)
         self.refused("get_plan_progress", f"There is no plan {plan_id} of yours.", as_user=OUTSIDER, plan_id=plan_id)
@@ -321,8 +331,8 @@ class TestPlans(IntegrationTestCase):
     def test_approving_a_new_plan_ends_the_earlier_one(self):
         earlier = self.approve([create("Old 1"), create("Old 2")])
         later = self.approve([create("New 1"), create("New 2")])
-        self.refused("run_plan_step", "replaced by a newer one", plan_id=earlier["plan_id"], step=1)
-        self.run_step(later, 1)
+        self.refused("run_plan", "replaced by a newer one", plan_id=earlier["plan_id"])
+        self.run_plan(later)
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Old 1"}))
 
     def test_a_plan_undoes_earlier_changes(self):
@@ -347,8 +357,7 @@ class TestPlans(IntegrationTestCase):
         self.assertEqual([step["asks_again"] for step in steps["preview"]["steps"]], [False, False, True])
 
         plan = self.approve(undo_all)
-        self.run_step(plan, 1)
-        self.run_step(plan, 2)
+        self.assertEqual(self.run_plan(plan)["status"], "finished")
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["like", "Undo me%"]}))
 
     def test_only_users_who_may_write_get_the_plan_tools(self):
@@ -360,7 +369,7 @@ class TestPlans(IntegrationTestCase):
 
         plan = self.approve([create("Not theirs"), create("Nor this")])
         frappe.set_user(NO_WRITE_ROLE)  # reaching the tool anyway, they are told only that they may not
-        refused = call_tool("run_plan_step", server=server, plan_id=plan["plan_id"], step=1)
+        refused = call_tool("run_plan", server=server, plan_id=plan["plan_id"])
         self.assertIn("not allowed to create or change records", refused["content"][0]["text"])
 
         frappe.set_user("Guest")

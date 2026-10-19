@@ -7,12 +7,14 @@ as the tool checks it, so the user sees every change before approving any of the
 an earlier step's result, such as the name of the record step 1 creates ("{{step1.name}}"), can only
 be checked when it runs, so its preview shows what it is given.
 
-Once the user confirms the plan, it is kept here, in Redis, for the user who approved it, and the AI
-runs the steps in order with run_plan_step, one call each, telling the user how each went. A step
-whose tool creates or changes records (kind write) runs on the plan's approval; any other asks the
-user to confirm it when it is reached, with its own preview (MCPTool.asks_again_in_plan). Each step
-runs as a call of its tool would on its own: in a transaction of its own, logged as that tool's
-call with the plan's ID, and with its own change_id to undo it by.
+Once the user confirms the plan, it is kept here, in Redis, for the user who approved it, and
+run_plan runs its steps in order, in one call, as far as they go: the approval card makes that call
+itself when the user approves the plan in it, and shows each step as it runs. A step whose tool
+creates or changes records (kind write) runs on the plan's approval; run_plan stops before any
+other, which asks the user to confirm it with its own preview (MCPTool.asks_again_in_plan), and
+goes on from it once they do. Each step runs as a call of its tool would on its own: in a
+transaction of its own, logged as that tool's call with the plan's ID, and with its own change_id
+to undo it by.
 
 A plan stops at the first step that fails or is refused, and the steps done stay done; the AI
 proposes the rest as a new plan if the user still wants them. A plan no step of which has run for
@@ -55,13 +57,15 @@ PLAN_ID_LENGTH = 16
 # "{{step1.name}}" in a step's arguments: the value of `name` in step 1's result.
 REFERENCE = re.compile(r"\{\{\s*step(\d+)\.(\w+)\s*\}\}")
 # The tools that run plans, which can't be steps of one.
-PLAN_TOOLS = frozenset({"start_plan", "run_plan_step"})
+PLAN_TOOLS = frozenset({"start_plan", "run_plan"})
 
 # What has come of a plan, and of each of its steps.
 RUNNING, FINISHED, STOPPED, REPLACED = "running", "finished", "stopped", "replaced"
 PENDING, IN_PROGRESS, DONE, FAILED = "pending", "running", "done", "failed"
 # What progress() says of a plan no step of which has run for too long.
 EXPIRED = "expired"
+# What progress() shows of a done step's result: the record it made or changed, and its change_id.
+SHOWN_RESULT = ("doctype", "name", "form_url", "list_url", CHANGE_ID)
 
 
 @dataclass
@@ -244,8 +248,8 @@ def save_plan(plan: Plan) -> None:
     frappe.cache.set_value(KEY_PREFIX + plan.plan_id, asdict(plan), expires_in_sec=KEEP_SECONDS)
 
 
-def step_to_run(plan: Plan, number: int) -> Step:
-    """Step `number` of the plan, or raise unless it is the one to run next."""
+def next_to_run(plan: Plan) -> Step:
+    """The plan's next step, or raise, saying why, if the plan has ended."""
     if plan.status == REPLACED:
         frappe.throw(_("This plan was replaced by a newer one the user approved."))
     if plan.status == FINISHED:
@@ -260,12 +264,13 @@ def step_to_run(plan: Plan, number: int) -> Step:
         frappe.throw(
             _("This plan expired, as no step of it ran for {0} minutes.").format(minutes) + " " + standing(plan)
         )
-    step = plan.next_step
-    if number != step.number:
-        if 0 < number <= len(plan.steps) and plan.steps[number - 1].status == DONE:
-            frappe.throw(_("Step {0} is done already. Step {1} is next.").format(number, step.number))
-        frappe.throw(_("Step {0} is next.").format(step.number))
-    return step
+    return plan.next_step
+
+
+def run_id(plan: Plan, step: Step) -> str:
+    """The ID of a call of run_plan that starts at `step` on the plan's approval: not a change of its
+    own, as each step it runs is logged with the change's own ID."""
+    return confirmation_id(f"{plan.plan_id}:run:{step.number}")
 
 
 def claim(plan: Plan, step: Step) -> None:
@@ -283,17 +288,38 @@ def claim(plan: Plan, step: Step) -> None:
     save_plan(plan)
 
 
+def run_step(plan: Plan, step: Step) -> None:
+    """Run the step in the call running it (see access.call_within), and record what came of it. A
+    step that asks the user again was checked when they confirmed its preview; any other is refused
+    if its record has changed since the plan's approval."""
+    claim(plan, step)
+    try:
+        tool, arguments = step_call(plan, step)
+        if not step.asks_again:
+            check_unchanged_since_approval(plan, step, tool, arguments)
+        result = tool.execute(**arguments)
+    except Exception as e:
+        raise step_failed(plan, step, e) from e
+    step_done(plan, step, result)
+
+
 def step_call(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
-    """The tool the step calls, and its arguments, with the earlier results they use filled in.
-    The call is logged as the tool's own, with the plan's ID and the step's number."""
+    """The tool the step calls and its arguments (see step_arguments), with the call logged as the
+    tool's own, with the plan's ID and the step's number."""
+    tool, arguments = step_arguments(plan, step)
+    if call := current_call():
+        call.run_as(tool, arguments, plan.plan_id, step.number)
+    return tool, arguments
+
+
+def step_arguments(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
+    """The tool the step calls, and its arguments, with the earlier results they use filled in."""
     tool = step_tools().get(step.tool)
     if tool is None:
         frappe.throw(_("{0} is no longer a tool the AI may use.").format(step.tool))
     arguments = resolved(step.arguments, plan)
     if step.uses:
         check_arguments(arguments_schema(tool), arguments)
-    if call := current_call():
-        call.run_as(tool, arguments, plan.plan_id, step.number)
     return tool, arguments
 
 
@@ -345,12 +371,17 @@ def step_failed(plan: Plan, step: Step, error: Exception) -> Exception:
 
 
 def progress(plan: Plan) -> dict:
-    """Where the plan stands, step by step, and why a step that failed did."""
+    """Where the plan stands, step by step: what each done step made or changed, and why a step that
+    failed did."""
     following = plan.next_step
     steps = []
     for step in plan.steps:
         shown = {"number": step.number, "action": step.action, "status": step.status, "asks_again": step.asks_again}
-        steps.append({**shown, "error": step.error} if step.error else shown)
+        if step.result:
+            shown["result"] = {key: step.result[key] for key in SHOWN_RESULT if key in step.result}
+        if step.error:
+            shown["error"] = step.error
+        steps.append(shown)
     return {
         "plan_id": plan.plan_id,
         "title": plan.title,

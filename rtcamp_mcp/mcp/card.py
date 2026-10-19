@@ -8,10 +8,11 @@ client. When the user confirms, it calls the tool again with the confirmation_to
 they decline, it calls discard_confirmation. Either way it tells the AI what the user chose. Other
 clients ignore the card, and the AI shows the user the preview as text (see confirm.py). Once a
 change that can be undone is done, the card offers Undo, which shows undo_change's preview to
-confirm in the same way (see undo.py). A plan's preview lists its steps, and each step that runs shows
-where the plan stands; once the user approves a plan, or confirms one of its steps, in the card, the
-card says so in the chat for them, so the AI goes on with the next step (see plans.py). While an
-approved plan runs, its card calls get_plan_progress every few seconds to show each step as it runs.
+confirm in the same way (see undo.py). A plan's preview lists its steps. Once the user approves the
+plan in the card, the card runs it, calling run_plan itself, and shows how many steps are done and
+where each stands, asking get_plan_progress every 2 seconds while steps run. It stops before a
+step that asks the user again, whose preview it shows among the steps to confirm, and goes on once
+they do; the AI is told what came of it, so the user needn't say anything in the chat (see plans.py).
 
 The card is one HTML file, ui/approval_card.html, with no outside scripts, styles or fonts. The
 client's colours and fonts replace its defaults, and its text is put in, in the user's language,
@@ -107,7 +108,19 @@ def card_labels() -> dict[str, str]:
         "told_not_undone": _("The user asked in the approval card to undo “{0}”, but it was not undone: {1}"),
         # Plans: the steps the user approves at once, then each step as it runs (see plans.py).
         "approved": _("Approved"),
-        "approved_note": _("Approved. The steps run one at a time, and each shows here as it does."),
+        "running": _("Running"),
+        "approved_note": _("Approved. Each step shows here as it runs."),
+        "plan_starting": _("Starting the plan…"),
+        "plan_running": _("Running the steps, one at a time."),
+        "plan_waits": _("Step {0} asks you to confirm it before it runs."),
+        "plan_asks": _("Step {0} needs your confirmation. The steps after it run once you confirm."),
+        "plan_going_on": _("Running step {0} and the steps after it…"),
+        "plan_declined": _("You declined step {0}, so it and the steps after it weren't run."),
+        "plan_ask_expired": _(
+            "Step {0} wasn't confirmed in time, so it and the steps after it weren't run. Ask in the chat to go on."
+        ),
+        "plan_progress": _("{0} of {1} done"),
+        "step_now": _("Step {0} running"),
         "plan_finished": _("Every step is done."),
         "plan_stopped": _("The plan stopped at step {0}, which wasn't done. The steps before it stay done."),
         "plan_stopped_badge": _("Stopped"),
@@ -116,13 +129,29 @@ def card_labels() -> dict[str, str]:
         "plan_replaced_badge": _("Replaced"),
         "plan_of": _("Plan · {0} steps"),
         "step_of": _("Step {0} of {1}"),
-        "step_starting": _("Starting step {0}…"),
         "asks_again": _("Asks again"),
+        "step_asking": _("Waiting for you"),
         "step_running": _("Running…"),
         "step_done": _("Done"),
         "step_failed": _("Not done"),
-        # Sent in the chat as the user, so the AI goes on with the plan.
-        "go_on_plan": _("I approved the plan. Go ahead with its steps."),
-        "go_on_step": _("I confirmed step {0}. Go on with the plan."),
-        "go_on_failed": _("Tell the AI in the chat to go on with the plan."),
+        # What the AI is told of a plan the card runs: its title, where it stands, and the step it asks about.
+        "told_plan_running": _(
+            "The plan “{0}” is running in the approval card, as the user approved it there. Don't call run_plan for it."
+        ),
+        "told_plan_ran": _(
+            "The user approved the plan “{0}” in the approval card, which ran it as far as it went: {1}. Don't call "
+            "run_plan for it again."
+        ),
+        "told_plan_waiting": _(
+            "The approval card ran the plan “{0}” up to step {2}, and shows that step's preview for the user to "
+            "confirm there: {1}. Don't call run_plan for it: the card goes on once they confirm."
+        ),
+        "told_step_declined": _(
+            "The user declined step {2} of the plan “{0}” in the approval card, so it and the steps after it weren't "
+            "run: {1}"
+        ),
+        "told_step_expired": _(
+            "Step {2} of the plan “{0}” wasn't confirmed in time in the approval card, so it and the steps after it "
+            "weren't run: {1}"
+        ),
     }

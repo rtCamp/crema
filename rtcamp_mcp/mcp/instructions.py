@@ -24,8 +24,9 @@ WRITE_TOOLS_TEXT = (
 # Added when the user has the plan tools.
 PLAN_TEXT = (
     "When a request takes two or more changes, propose them all as one plan with start_plan, which is "
-    "previewed and confirmed like any change. Once the user approves it, run its steps with run_plan_step: "
-    "a step that creates or changes records needs no confirmation_token, as the plan's approval covers it."
+    "previewed and confirmed like any change. Once the user approves it, call run_plan once with its plan_id, "
+    "unless they approved it in the approval card, which runs it: the steps run in order without asking again, "
+    "but for one that submits, cancels or deletes, which run_plan previews for the user to confirm."
 )
 PLAN_TOOL = "start_plan"
 

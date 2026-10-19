@@ -148,7 +148,7 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `delete_document` | Deletes a Draft, keeping a copy in Deleted Documents | The user can delete it, and no other record links to it |
 | `undo_change` | Undoes a change made through the AI, by the `change_id` in its result | Whatever undoing it does (below) |
 | `start_plan` | Previews two or more changes as one plan, and starts it once the user approves | What each step's tool checks (below) |
-| `run_plan_step` | Runs the next step of an approved plan | What the step's tool checks |
+| `run_plan` | Runs an approved plan's steps in order, in one call, as far as they go | What each step's tool checks |
 
 The record tools work on any DocType the user may change in the desk, with these exceptions:
 
@@ -184,8 +184,8 @@ A request that takes two or more changes ("create a project, add three tasks to 
 1. The AI proposes every step at once with `start_plan`: for each, a tool that changes data and its arguments, in the order they run. A step that needs an earlier step's result, such as the name of the project step 1 creates, writes `{{step1.name}}` in its place.
 2. The preview is the whole plan: each step's own preview, checked as the tool checks it, with the problems of every step listed at once. A step that uses an earlier result can only be checked when it runs, so its preview shows what it is given. The approval card lists the steps; other clients get them as text.
 3. The user approves the plan once. If they want something changed, the AI proposes a new plan, which replaces the old one.
-4. The AI then runs the steps in order with `run_plan_step`, one call each, and says how each went. Creates and updates run on the plan's approval. A step that submits, cancels, deletes or removes something returns its own preview first, for the user to confirm, as it would on its own. When the user approves the plan, or confirms one of its steps, in the approval card, the card says so in the chat for them, so the AI goes on without them having to type.
-5. The plan's card follows the plan as it runs: every 5 seconds (every 15 seconds once no step has changed for a minute) it asks the server where the plan stands (`get_plan_progress`) and shows each step as pending, running, done or not done, until the plan is done, stops or expires. Each step also has a small card of its own, with the record it changed and its **Undo**, or the Confirm of a step that asks again.
+4. `run_plan` then runs the steps in order, in one call. Creates and updates run on the plan's approval. It stops before a step that submits, cancels, deletes or removes something: called again, it returns that step's own preview, for the user to confirm as they would on its own, and once they do, it runs that step and goes on with the rest. It returns where each step stands, with the record each done step made or changed and its `change_id`.
+5. When the user approves the plan in the approval card, the card runs it there, calling `run_plan` itself, so the user doesn't have to say anything in the chat. The card shows how many steps are done, with a bar that fills as they are, and each step as pending, running, done (with a link to its record) or not done, asking the server where the plan stands (`get_plan_progress`) every 2 seconds while steps run. A step that asks again shows its preview in the same card, among the steps, with its own Confirm. The AI is told what came of the plan. When the user approves in the chat instead, the AI calls `run_plan`, and its card follows the steps the same way.
 
 Each step runs as a call of its tool would on its own: in a transaction of its own, as the user, logged as that tool's call with the plan's ID, and with its own `change_id` for **Undo**. Only the steps the user approved run, in their order, each once, and only for that user. A step is refused if the record its preview showed has changed since the approval, unless an earlier step of the plan changed it.
 
@@ -362,7 +362,7 @@ The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. The one exception is `get_plan_progress`, which the approval card calls every few seconds while a plan runs: its calls are logged only when they are refused or fail. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so is the plan's approval, as `start_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. The one exception is `get_plan_progress`, which the approval card calls every few seconds while a plan runs: its calls are logged only when they are refused or fail. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so are the plan's approval, as `start_plan`, and each call that ran it, as `run_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
@@ -408,7 +408,7 @@ rtcamp_mcp
 │       ├── collaboration.py # comments, assignments, tags, notifications
 │       ├── confirmation.py  # the approval card's Decline
 │       ├── undo.py          # undo_change
-│       └── plans.py         # start_plan, run_plan_step, and get_plan_progress for the card
+│       └── plans.py         # start_plan, run_plan, and get_plan_progress for the card
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes
