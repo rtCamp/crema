@@ -219,7 +219,8 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   the user approves the plan in the approval card, the card calls `run_plan` itself and shows each
   step as it runs. A new tool that changes data needs nothing more to be a step; override
   `asks_again_in_plan()` only when its kind alone doesn't say whether the user should confirm it
-  again, as `undo_change` does.
+  again, as `undo_change` does, and implement `check_planned()` to check, before approval, what it
+  can of a step whose arguments use an earlier step's result, as the record tools do.
 - **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
   `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
   Confirm it calls the tool again with the token; on Decline, `discard_confirmation`. Put any text it

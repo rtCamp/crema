@@ -147,12 +147,9 @@ class TestDocumentTools(IntegrationTestCase):
             "due_date": "next friday",
             "items": [{"item": "Bolt", "price": 3}],
         }
-        self.refused(
+        text = self.refused(
             "create_document",
-            "computed can't be set through the AI assistant.",
-            "assignee_name can't be set",
-            "hidden_note can't be set",
-            "secret can't be set",
+            "You are not allowed to set Secret (secret).",
             "docstatus can't be set",
             "owner can't be set",
             f"{ORDER} has no field nope.",
@@ -163,7 +160,37 @@ class TestDocumentTools(IntegrationTestCase):
             doctype=ORDER,
             values=values,
         )
+        # What the form fills in itself is left out, not refused.
+        for fieldname in ("computed", "assignee_name", "hidden_note"):
+            self.assertNotIn(fieldname, text)
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Sneaky"}))
+
+    def test_values_for_fields_the_form_fills_in_are_left_out(self):
+        values = {"customer_name": "Filled in", "computed": "x", "assignee_name": "Someone", "hidden_note": "y"}
+        preview = self.ask("create_document", doctype=ORDER, values=values)["preview"]
+        self.assertEqual(
+            preview["note"],
+            "It is saved as a Draft, to be submitted later. Left out, as the form fills them in itself: "
+            "Computed: x; Assignee Name: Someone; Hidden Note: y.",
+        )
+        self.assertEqual([detail["label"] for detail in preview["details"]], ["Customer Name"])
+        name = self.confirm("create_document", doctype=ORDER, values=values)["name"]
+        saved = frappe.db.get_value(ORDER, name, ["computed", "assignee_name", "hidden_note"], as_dict=True)
+        self.assertEqual(saved, {"computed": None, "assignee_name": None, "hidden_note": None})
+
+        # The same on an update, which changes the rest.
+        update = {"doctype": ORDER, "name": name, "values": {"computed": "z", "amount": 4}}
+        preview = self.ask("update_document", **update)["preview"]
+        self.assertEqual(preview["note"], "Left out, as the form fills them in itself: Computed: z.")
+        self.confirm("update_document", **update)
+        self.assertEqual(frappe.db.get_value(ORDER, name, ["amount", "computed"]), (4, None))
+
+    def test_describe_doctype_says_what_the_form_fills_in(self):
+        fields = {field["fieldname"]: field for field in self.ask("describe_doctype", doctype=ORDER)["fields"]}
+        self.assertEqual(fields["status"]["default"], "Open")
+        self.assertTrue(fields["computed"]["read_only"])
+        self.assertEqual(fields["assignee_name"]["fetched_from"], "assignee.full_name")
+        self.assertNotIn("default", fields["amount"])
 
     def test_password_fields_are_never_set_nor_logged(self):
         self.refused(

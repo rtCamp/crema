@@ -4,8 +4,9 @@ Plans: a request that takes two or more changes, approved by the user once and r
 The AI proposes every step at once with start_plan (tools/plans.py): for each, a tool that changes
 data and its arguments, in the order they run. The plan's preview is each step's own preview, checked
 as the tool checks it, so the user sees every change before approving any of them. A step that uses
-an earlier step's result, such as the name of the record step 1 creates ("{{step1.name}}"), can only
-be checked when it runs, so its preview shows what it is given.
+an earlier step's result, such as the name of the record step 1 creates ("{{step1.name}}"), is
+checked as far as it can be without that result (MCPTool.check_planned), such as which fields it
+sets, and in full when it runs; its preview shows what it is given.
 
 Once the user confirms the plan, it is kept here, in Redis, for the user who approved it, and
 run_plan runs its steps in order, in one call, as far as they go: the approval card makes that call
@@ -37,6 +38,7 @@ from frappe import _
 from frappe.model import table_fields
 
 from rtcamp_mcp.mcp.access import arguments_schema, check_arguments, with_message
+from rtcamp_mcp.mcp.changes import form_filled, left_out_note
 from rtcamp_mcp.mcp.confirm import confirmation_id
 from rtcamp_mcp.mcp.log import current_call
 from rtcamp_mcp.mcp.preview import as_text, make_preview, make_table
@@ -179,6 +181,7 @@ def _plan_step(number: int, proposed: dict, tools: dict[str, MCPTool]) -> tuple[
         frappe.throw(_("A step can only use the results of the steps before it, not of step {0}.").format(later[0]))
 
     if uses:
+        tool.check_planned(**unknown_results(arguments))
         preview = _uses_preview(tool, arguments, proposed.get("summary"), uses)
         # By its kind: what it would ask depends on values only known once it runs.
         asks_again, record, version = MCPTool.asks_again_in_plan(tool, **arguments), None, None
@@ -195,6 +198,10 @@ def _uses_preview(tool: MCPTool, arguments: dict, summary: str | None, uses: lis
     checked when it runs."""
     doctype = arguments.get("doctype")
     meta = get_meta_for_mcp(doctype) if isinstance(doctype, str) else None
+    left_out = []
+    if meta and isinstance(arguments.get("values"), dict):
+        values, left_out = form_filled(meta, arguments["values"])
+        arguments = {**arguments, "values": values}
     details, tables = [], []
     for key, value in arguments.items():
         if not isinstance(value, dict):
@@ -207,9 +214,11 @@ def _uses_preview(tool: MCPTool, arguments: dict, summary: str | None, uses: lis
             else:
                 details.append((_label(meta, fieldname), _shown(item)))
     action = summary or tool.title or frappe.unscrub(tool.name)
-    note = _("Checked when it runs, since it uses the result of step {0}.").format(
+    note = _("Checked in full when it runs, since it uses the result of step {0}.").format(
         ", ".join(str(used) for used in uses)
     )
+    if left_out:
+        note += " " + left_out_note(left_out)
     values = arguments.get("values")
     title = values.get(meta.get_title_field()) if meta and isinstance(values, dict) else None
     subject = _shown(title) if title not in (None, "") else None
@@ -430,6 +439,18 @@ def references(value: Any) -> set[int]:
         return {int(number) for number, _key in REFERENCE.findall(value)}
     items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
     return set().union(*(references(item) for item in items))
+
+
+def unknown_results(value: Any) -> Any:
+    """`value`, a step's arguments, with each value that uses an earlier step's result as None, as
+    MCPTool.check_planned takes them."""
+    if isinstance(value, str):
+        return None if REFERENCE.search(value) else value
+    if isinstance(value, dict):
+        return {key: unknown_results(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [unknown_results(item) for item in value]
+    return value
 
 
 def resolved(value: Any, plan: Plan) -> Any:

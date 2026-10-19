@@ -14,7 +14,14 @@ writes:
   on a submitted one, any field not allowed on submit; and on a cancelled one, nothing.
 
 The preview checks the values as the form would before saving: their types, Select options,
-required fields and links to records that exist. Frappe checks the rest when the change is made.
+required fields and links to records that exist. Frappe checks the rest when the change is made. A
+step of a plan whose values use earlier steps' results is checked as far as it can be before those
+are known (check_planned_values).
+
+A value given for a field the form fills in itself, read-only, fetched or hidden there, is left out
+rather than refused (form_filled), and the preview says so: the AI may give one, such as a Series it
+assumes, and the change goes ahead with what the form fills in. Any other field the AI may not set is
+refused, saying why.
 """
 
 from typing import Any
@@ -26,7 +33,7 @@ from frappe.model.document import Document
 from frappe.model.meta import Meta
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 
-from rtcamp_mcp.mcp.preview import display_value, make_table
+from rtcamp_mcp.mcp.preview import as_text, display_value, make_table
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields, read_only_doctypes
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
@@ -59,13 +66,8 @@ def record_name(doctype: str, name: str | None) -> str:
 def new_document(doctype: str, values: dict) -> Document:
     """A new record of `doctype` with `values`, not saved, once the values are found fit and the
     user may create it."""
-    meta = get_writable_meta(doctype)
-    if meta.issingle:
-        frappe.throw(_("{0} is a settings page: change it with update_document.").format(_(doctype)))
-    if meta.in_create or not frappe.has_permission(doctype, "create"):
-        frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
-    if (meta.autoname or "").lower() == "prompt":
-        frappe.throw(_("{0} records are named by hand, so they are created in the ERP.").format(_(doctype)))
+    meta = _creatable_meta(doctype)
+    values = form_filled(meta, values)[0]
     check_values(meta, values)
     doc = frappe.new_doc(doctype)
     set_values(doc, values)
@@ -76,12 +78,88 @@ def new_document(doctype: str, values: dict) -> Document:
     return doc
 
 
+def check_planned_values(
+    doctype: str, values: dict, name: str | None = None, remove_rows: dict | None = None, create: bool = False
+) -> None:
+    """For a step of a plan whose values use earlier steps' results, raise, listing every problem,
+    unless the AI may create or change `doctype`'s records and set each of `values`. A value that
+    comes from an earlier step is given as None, so only its field is checked; the step is checked
+    in full when it runs."""
+    if create:
+        meta = _creatable_meta(doctype)
+        check_values(meta, form_filled(meta, values)[0])
+    elif name is None:
+        # The record is one an earlier step makes.
+        meta = get_writable_meta(doctype)
+        if not frappe.has_permission(doctype, "write"):
+            frappe.throw(_("You are not allowed to change {0}.").format(_(doctype)), frappe.PermissionError)
+        check_values(meta, form_filled(meta, values)[0], remove_rows=remove_rows)
+    else:
+        doc = writable_document(doctype, record_name(doctype, name), "write")
+        check_values(doc.meta, form_filled(doc.meta, values)[0], doc, remove_rows)
+
+
+def form_filled(meta: Meta, values: dict) -> tuple[dict, list[str]]:
+    """`values` without those given for fields the form fills in itself, read-only, fetched or
+    hidden there, and what was left out, as "Series: HR-EMP-", for the preview to say. Child rows
+    lose theirs the same way."""
+    kept, left_out = {}, []
+    for fieldname, value in values.items():
+        df = meta.get_field(fieldname) if isinstance(fieldname, str) else None
+        if _filled_by_form(meta, df):
+            left_out.append(_("{0}: {1}").format(_(df.label or fieldname), as_text(value)))
+            continue
+        if df and df.fieldtype in table_fields and isinstance(value, list):
+            child, rows = frappe.get_meta(df.options), []
+            for number, row in enumerate(value, 1):
+                if isinstance(row, dict):
+                    row, dropped = form_filled(child, row)
+                    left_out.extend(_("{0} row {1}: {2}").format(_(df.label), number, item) for item in dropped)
+                rows.append(row)
+            value = rows
+        kept[fieldname] = value
+    return kept, left_out
+
+
+def left_out_note(left_out: list[str]) -> str | None:
+    """What a preview says of the values form_filled() left out."""
+    if not left_out:
+        return None
+    return _("Left out, as the form fills them in itself: {0}.").format("; ".join(left_out))
+
+
+def _filled_by_form(meta: Meta, df) -> bool:
+    """Whether the form fills the field in itself: one with a value, read-only, fetched or hidden
+    there. Never a password, nor a field MCP Settings hides, which are refused as ever."""
+    return bool(
+        df
+        and df.fieldtype not in table_fields
+        and df.fieldtype not in no_value_fields
+        and df.fieldtype != "Password"
+        and df.fieldname not in hidden_fields(meta.name)
+        and (df.read_only or df.hidden or df.is_virtual or (df.fetch_from and not df.fetch_if_empty))
+    )
+
+
+def _creatable_meta(doctype: str) -> Meta:
+    """The meta of `doctype`, or raise unless the user may create its records through the AI."""
+    meta = get_writable_meta(doctype)
+    if meta.issingle:
+        frappe.throw(_("{0} is a settings page: change it with update_document.").format(_(doctype)))
+    if meta.in_create or not frappe.has_permission(doctype, "create"):
+        frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
+    if (meta.autoname or "").lower() == "prompt":
+        frappe.throw(_("{0} records are named by hand, so they are created in the ERP.").format(_(doctype)))
+    return meta
+
+
 def changed_document(
     doctype: str, name: str, values: dict, remove_rows: dict | None = None
 ) -> tuple[Document, list[tuple[str, str]], list[dict]]:
     """The record with `values` set and `remove_rows` removed, not saved, once they are found fit
     and the user may change it, with what changes as a preview's details and tables."""
     doc = writable_document(doctype, name, "write")
+    values = form_filled(doc.meta, values)[0]
     check_values(doc.meta, values, doc, remove_rows)
     details, tables = changes_preview(doc, values, remove_rows)
     set_values(doc, values, remove_rows)
@@ -351,7 +429,7 @@ def _check_rows(meta: Meta, df, rows: Any, doc: Document | None, submitted: bool
             if fieldname == "name":
                 continue
             if not field or field.fieldtype in table_fields:
-                problems.append(prefix + _cant_set(child, fieldname))
+                problems.append(prefix + _cant_set(child, fieldname, parenttype=meta.name))
             elif submitted and not field.allow_on_submit:
                 problems.append(prefix + _("{0} can't be changed once the record is submitted.").format(_(field.label)))
             else:
@@ -359,11 +437,20 @@ def _check_rows(meta: Meta, df, rows: Any, doc: Document | None, submitted: bool
     return problems
 
 
-def _cant_set(meta: Meta, fieldname: str) -> str:
+def _cant_set(meta: Meta, fieldname: str, parenttype: str | None = None) -> str:
+    """Why the AI may not set the field. One the form fills in itself is left out before this (see
+    form_filled)."""
     df = meta.get_field(fieldname)
-    if (df and (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)) or fieldname in default_fields:
+    if not (
+        (df and (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)) or fieldname in default_fields
+    ):
+        return _("{0} has no field {1}.").format(meta.name, fieldname)
+    # Standard fields, passwords and the fields MCP Settings hides: never set, and nothing more said.
+    if not df or df.fieldtype == "Password" or fieldname in hidden_fields(meta.name):
         return _("{0} can't be set through the AI assistant.").format(fieldname)
-    return _("{0} has no field {1}.").format(meta.name, fieldname)
+    if df.permlevel not in meta.get_permlevel_access("write", parenttype=parenttype):
+        return _("You are not allowed to set {0} ({1}).").format(_(df.label or fieldname), fieldname)
+    return _("{0} can't be set through the AI assistant.").format(fieldname)
 
 
 def _same(df, before: Any, after: Any) -> bool:

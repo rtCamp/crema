@@ -4,7 +4,7 @@ type: resource
 description: Use before create_document, update_document, submit_document, cancel_document, delete_document or undo_change.
 roles: [MCP Write User]
 ---
-- Call describe_doctype first, then ask the user in one message for the required fields they haven't given. Give only fields the user can fill in: not those it marks read_only, fetched_from or hidden, which the form fills in itself. Find a Link field's value with search_documents, and give a Select field one of its options as it is written.
+- Call describe_doctype first, then ask the user in one message for the required fields they haven't given. Give only fields the user can fill in: not those it marks read_only, fetched_from or hidden, which the form fills in itself. Leave out a field with a default, such as a Series, unless the user asks for another value: never assume a standard default, as each site sets its own. Find a Link field's value with search_documents, and give a Select field one of its options as it is written.
 - A settings page (a DocType describe_doctype marks is_single, such as "Stock Settings") is changed with update_document, without a name.
 - Submit only when the user asks: create_document saves a record that can be submitted as a Draft, and submit_document is a step of its own.
 - To change or remove child table rows, get their names with get_document first.

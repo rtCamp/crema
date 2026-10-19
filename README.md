@@ -113,7 +113,7 @@ Every tool returns only what the user may see.
 | --- | --- |
 | `get_current_user` | The user and their roles |
 | `get_user_defaults` | Today, and the user's company, currency, fiscal year and employee ID where the site has them |
-| `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields |
+| `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields, with what the form fills in itself: read-only, fetched and hidden fields, and defaults |
 | `list_documents`, `count_documents`, `search_documents` | Records, a count, or a text search |
 | `get_document` | One record with its child tables, and its link in the ERP |
 | `aggregate_documents` | Count, sum, average, min or max, grouped by fields or by period |
@@ -155,7 +155,7 @@ The record tools work on any DocType the user may change in the desk, with these
 - Never the **Read-only DocTypes** in MCP Settings (see [Configuration](#configuration)). New sites start with Salary Slip, Payroll Entry and Journal Entry, where the site has them.
 - Nor the **Hidden DocTypes**, which no tool reads, nor MCP Settings itself, so the AI can never loosen its own limits or lists.
 - Settings pages (Single DocTypes, such as Stock Settings or Document Naming Settings) are changed with `update_document`, as the user, like any record, but never created or deleted. To keep one from the AI, add it to the Read-only DocTypes.
-- They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once.
+- They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once. A value given for a field the form fills in itself (read-only, fetched or hidden there), such as a Series a site has made read-only, is left out rather than refused: the change goes ahead with what the form fills in, and the preview says what was left out. Any other field is refused, saying why.
 
 Before the user confirms, the preview checks the values as the form would: their types, Select options, required fields and links to records that exist. It shows a new record's values, an update as each field's old and new value, and for submit, cancel and delete, what sums the record up and its child rows. A confirmation is refused if someone has changed the record since its preview.
 
@@ -182,7 +182,7 @@ Only the user who made a change can undo it, once. Nothing is undone, and the us
 A request that takes two or more changes ("create a project, add three tasks to it, and submit my timesheet") runs as one **plan**, so the user approves it once instead of change by change, and the AI doesn't lose track halfway.
 
 1. The AI proposes every step at once with `start_plan`: for each, a tool that changes data and its arguments, in the order they run. A step that needs an earlier step's result, such as the name of the project step 1 creates, writes `{{step1.name}}` in its place.
-2. The preview is the whole plan: each step's own preview, checked as the tool checks it, with the problems of every step listed at once. A step that uses an earlier result can only be checked when it runs, so its preview shows what it is given. The approval card lists the steps; other clients get them as text.
+2. The preview is the whole plan: each step's own preview, checked as the tool checks it, with the problems of every step listed at once. A step that uses an earlier result is checked as far as it can be without it, such as which fields it sets and their other values, so the plan isn't approved only to stop there, and in full when it runs; its preview shows what it is given. The approval card lists the steps; other clients get them as text.
 3. The user approves the plan once. If they want something changed, the AI proposes a new plan, which replaces the old one.
 4. `run_plan` then runs the steps in order, in one call. Creates and updates run on the plan's approval. It stops before a step that submits, cancels, deletes or removes something: called again, it returns that step's own preview, for the user to confirm as they would on its own, and once they do, it runs that step and goes on with the rest. It returns where each step stands, with the record each done step made or changed and its `change_id`.
 5. When the user approves the plan in the approval card, the card runs it there, calling `run_plan` itself, so the user doesn't have to say anything in the chat. The card shows how many steps are done, with a bar that fills as they are, and each step as pending, running, done (with a link to its record) or not done, asking the server where the plan stands (`get_plan_progress`) every 2 seconds while steps run. A step that asks again shows its preview in the same card, among the steps, with its own Confirm. The AI is told what came of the plan. When the user approves in the chat instead, the AI calls `run_plan`, and its card follows the steps the same way.

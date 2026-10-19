@@ -103,6 +103,12 @@ class MCPTool:
         confirmation_token, and its change is undone by this ID."""
         return None
 
+    def check_planned(self, **arguments: Any) -> None:
+        """For a step of a plan whose arguments use earlier steps' results, raise, saying what is
+        wrong, if the call can't work whatever those results are, so the user isn't asked to approve
+        a plan that would stop at it. A value that comes from an earlier step is given as None. The
+        step's own preview checks it in full when it runs."""
+
     def asks_again_in_plan(self, **arguments: Any) -> bool:
         """Whether this call, as a step of a plan the user approved, still asks them to confirm it
         when the step is reached. Creates and updates (kind write) run on the plan's approval; what

@@ -130,7 +130,7 @@ class TestPlans(IntegrationTestCase):
         # Checked only when it runs: step 1's record doesn't exist yet.
         self.assertEqual((third["action"], third["uses"]), ("Create the follow-up order", [1]))
         self.assertIn({"label": "Previous Order", "value": "name from step 1"}, third["details"])
-        self.assertEqual(third["note"], "Checked when it runs, since it uses the result of step 1.")
+        self.assertEqual(third["note"], "Checked in full when it runs, since it uses the result of step 1.")
         # Child rows as a table, as in any other preview, not as their JSON.
         table = {"label": "Items", "columns": ["Item", "Qty"], "rows": [["name from step 1", "2"]], "total_rows": 1}
         self.assertEqual(third["tables"], [table])
@@ -174,6 +174,38 @@ class TestPlans(IntegrationTestCase):
         self.refused("start_plan", "Invalid arguments", steps=[create("Alone")])
         with mcp_settings(max_plan_steps=2):
             self.refused("start_plan", "A plan takes at most 2 steps.", steps=[create("1"), create("2"), create("3")])
+
+    def test_steps_that_use_earlier_results_are_checked_before_approval(self):
+        # As far as they can be without those results: the fields they set, and the other values.
+        existing = make_order("Checked early")
+        steps = [
+            create("Parent"),
+            create("Child", previous_order="{{step1.name}}", computed="x", status="Shipped"),
+            update("{{step1.name}}", hidden_note="x", amount="lots"),
+            update(existing, remarks="Follows {{step1.name}}", secret="x"),
+            create("Rows", items=[{"item": "{{step1.name}}", "lock_code": "1"}]),
+        ]
+        text = self.refused(
+            "start_plan",
+            "Step 2: Status must be one of: Open, Closed.",
+            "Step 3: Amount takes a number.",
+            "Step 4: You are not allowed to set Secret (secret).",
+            "Step 5: Items row 1: lock_code can't be set through the AI assistant.",
+            steps=steps,
+        )
+        # What the form fills in itself is left out, not refused.
+        for fieldname in ("Step 1", "computed", "hidden_note"):
+            self.assertNotIn(fieldname, text)
+        # A value from an earlier step isn't checked until it runs: step 1's record doesn't exist yet.
+        steps = [create("Parent"), update("{{step1.name}}", amount=2, computed="x")]
+        second = self.ask("start_plan", steps=steps)["preview"]["steps"][1]
+        self.assertEqual(second["uses"], [1])
+        self.assertEqual(
+            second["note"],
+            "Checked in full when it runs, since it uses the result of step 1. Left out, as the form fills them "
+            "in itself: Computed: x.",
+        )
+        self.assertNotIn("Computed", [detail["label"] for detail in second["details"]])
 
     def test_an_approved_plan_runs_in_one_call_up_to_a_step_that_asks_again(self):
         existing = make_order("Existing")

@@ -22,7 +22,10 @@ from frappe.utils import get_url_to_form, get_url_to_list
 
 from rtcamp_mcp.mcp.changes import (
     changed_document,
+    check_planned_values,
+    form_filled,
     get_writable_meta,
+    left_out_note,
     new_document,
     record_name,
     record_version,
@@ -280,10 +283,16 @@ class CreateDocument(MCPTool):
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
+    def check_planned(self, doctype: str | None = None, values: dict | None = None) -> None:
+        if doctype:
+            check_planned_values(doctype, values or {}, create=True)
+
     def preview(self, doctype: str, values: dict) -> dict:
         doc = new_document(doctype, values)
+        values, left_out = form_filled(doc.meta, values)
         details, tables = values_preview(doc.meta, values)
-        note = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
+        draft = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
+        note = _notes(draft, left_out_note(left_out))
         subject = new_record_subject(doc.meta, values)
         return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables, subject)
 
@@ -320,6 +329,7 @@ class UpdateDocument(MCPTool):
         """
         name = record_name(doctype, name)
         before = frappe.get_doc(doctype, name)
+        values = form_filled(before.meta, values)[0]
         doc = changed_document(doctype, name, values, remove_rows)[0]
         doc.save()
         remember_undo(
@@ -334,10 +344,24 @@ class UpdateDocument(MCPTool):
         self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
     ) -> dict:
         doc, details, tables = changed_document(doctype, record_name(doctype, name), values, remove_rows)
-        return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, None, tables)
+        note = left_out_note(form_filled(doc.meta, values)[1])
+        return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, note, tables)
 
     def version(self, doctype: str, name: str | None = None, **arguments) -> str:
         return record_version(doctype, record_name(doctype, name))
+
+    def check_planned(
+        self,
+        doctype: str | None = None,
+        values: dict | None = None,
+        name: str | None = None,
+        remove_rows: dict[str, list[str]] | None = None,
+    ) -> None:
+        if not doctype:
+            return
+        # A settings page has no name; any other record's may be one an earlier step makes.
+        single = get_meta_for_mcp(doctype).issingle
+        check_planned_values(doctype, values or {}, doctype if single else name, remove_rows)
 
     def undo_preview(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
         check_unchanged(doctype, name, modified)
@@ -585,6 +609,11 @@ def _result(doc: Document) -> dict:
     return result
 
 
+def _notes(*notes: str | None) -> str | None:
+    """A preview's notes, as one."""
+    return " ".join(note for note in notes if note) or None
+
+
 def _describe_field(df) -> dict:
     field = {"fieldname": df.fieldname, "label": df.label, "fieldtype": df.fieldtype}
     if df.options:
@@ -598,6 +627,9 @@ def _describe_field(df) -> dict:
         field["read_only"] = True
     if df.hidden:
         field["hidden"] = True
+    # What the form fills in when the field is left out, such as a Series.
+    if df.default not in (None, ""):
+        field["default"] = df.default
     return field
 
 
