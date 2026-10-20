@@ -78,7 +78,8 @@
   .bar.failed .bar-fill { background: var(--color-text-danger); }
   /* While steps run, a light sweeps along the bar. */
   .bar.working::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent); animation: sweep 1.4s ease-in-out infinite; }
-  /* A plan's steps: each step's preview while it waits for approval, then where each stands. */
+  /* A plan's steps: each step's preview while it waits for approval, then where each stands, over the
+     preview the user approved. */
   #steps { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border-primary); }
   #steps > li { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--color-border-primary); }
   .step-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -104,8 +105,8 @@
   .step-tag { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
   .step-tag.asks { color: var(--color-text-warning); }
   .step-body { display: flex; flex-direction: column; gap: 8px; padding-left: 28px; }
-  /* A step of the plan to approve: its line, which opens on what it sets. */
-  #steps summary { list-style: none; cursor: pointer; border-radius: var(--border-radius-sm); }
+  /* A step's line, and why it failed if it did, which opens on what its preview sets. */
+  #steps summary { display: flex; flex-direction: column; gap: 6px; list-style: none; cursor: pointer; border-radius: var(--border-radius-sm); }
   #steps summary::-webkit-details-marker { display: none; }
   #steps summary:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
   #steps details > .step-body { margin-top: 6px; }
@@ -194,6 +195,7 @@
     previous: null, // while an undo is shown, the change's card to go back to
     notice: "", // why the change couldn't be undone, or the plan run
     plan: null, // where an approved plan stands, as last seen
+    approved: null, // the previews of the plan's steps the user approved here, by step number
     running: false, // whether the card's own run_plan call is running the plan's steps
   };
   const UNDO_TOOL = "undo_change";
@@ -313,6 +315,7 @@
       card.state = "done";
       if (isPlan(card.result)) {
         // The user approved the plan, or confirmed one of its steps, here: the card runs the rest.
+        keepApproved(card.confirmation.preview);
         setPlan(card.result);
         render();
         tellModel(format(L.told_plan_running, card.plan.title));
@@ -658,6 +661,13 @@
     return plan.status + plan.steps.map((step) => step.status).join();
   }
 
+  // Keep the previews the user approved, to show under where each step stands: the plan's, then
+  // the own preview of each step they confirm again.
+  function keepApproved(preview) {
+    if (preview.steps) card.approved = Object.fromEntries(preview.steps.map((step) => [step.number, step]));
+    else if (preview.step && card.approved) card.approved = { ...card.approved, [preview.step.number]: preview };
+  }
+
   // The step of the approved plan whose own preview the card shows, for the user to confirm it.
   function askedStep() {
     const preview = card.plan && card.confirmation ? card.confirmation.preview : null;
@@ -692,10 +702,12 @@
     $("bar").setAttribute("aria-valuenow", String(done));
   }
 
-  // The steps: each one's preview while the plan waits for approval, then where each stands. The
-  // list is drawn again only when a step has changed, so the running step's ring spins on.
+  // The steps: each one's preview while the plan waits for approval, then where each stands, with
+  // the preview the user approved folded under it. The list is drawn again only when a step has
+  // changed, so the running step's ring spins on, and each step stays open or shut as the user left it.
   let stepsShown = "";
   const statusShown = {};
+  const stepsOpen = {};
   // The most lines a plan's preview shows with its steps open; a longer one starts with them shut.
   const PLAN_OPEN_LINES = 15;
 
@@ -714,25 +726,33 @@
     $("steps").hidden = !steps.length;
   }
 
-  // A step of a plan waiting for approval: its own preview.
-  // A step of the plan to approve: its line, with the record it acts on or the one it creates,
-  // which opens on what it sets. `open` says whether it starts open.
+  // A step of the plan to approve: its line, which opens on what it sets. `open` says whether it
+  // starts open.
   function stepPreview(step, open) {
-    const about = step.record ? recordTitle(step.record) : step.subject;
-    const title = about ? step.action + " · " + about : step.action;
-    const item = stepItem(step.number, "", title, step.asks_again ? L.asks_again : "", "asks");
+    const item = stepItem(step.number, "", stepTitle(step), step.asks_again ? L.asks_again : "", "asks");
+    return withPreview(item, step, open);
+  }
+
+  // What a step's preview does, with the record it acts on or the one it creates.
+  function stepTitle(preview) {
+    const about = preview.record ? recordTitle(preview.record) : preview.subject;
+    return about ? preview.action + " · " + about : preview.action;
+  }
+
+  // A step's line, and what is under it, made to open on what the step's preview sets, if anything.
+  function withPreview(item, preview, open) {
     const body = element("div", "step-body");
-    if ((step.details || []).length) {
+    if ((preview.details || []).length) {
       const details = element("dl");
-      details.append(...step.details.map(detailRow));
+      details.append(...preview.details.map(detailRow));
       body.append(details);
     }
-    body.append(...(step.tables || []).map(tableSection));
-    if (step.note) body.append(element("p", "step-note", step.note));
+    body.append(...(preview.tables || []).map(tableSection));
+    if (preview.note) body.append(element("p", "step-note", preview.note));
     if (!body.childElementCount) return item;
-    const head = item.firstChild;
-    const summary = element("summary", head.className);
-    summary.append(...head.childNodes, element("span", "chevron"));
+    item.firstChild.append(element("span", "chevron"));
+    const summary = element("summary");
+    summary.append(...item.childNodes);
     const fold = element("details");
     fold.open = open;
     fold.append(summary, body);
@@ -747,8 +767,10 @@
     return steps.reduce((lines, step) => lines + 1 + (step.details || []).length + tableLines(step.tables || []), 0);
   }
 
-  // A step of an approved plan: where it stands, the record it made or changed once done, and why
-  // it failed if it did.
+  // A step of an approved plan: where it stands, the record it made or changed once done, why it
+  // failed if it did, and, when the user approved the plan here, the preview they approved, which
+  // opens of itself on a step that failed. The step the card asks about shows its own preview below
+  // the steps instead.
   function stepStatus(step, asking) {
     let status = step.status;
     let tag = L["step_" + status] || "";
@@ -757,10 +779,14 @@
     const mark = { done: "✓", failed: "✕" }[status] || String(step.number);
     const changed = statusShown[step.number] && statusShown[step.number] !== status;
     statusShown[step.number] = status;
-    const item = stepItem(mark, status, step.action, tag, status === "pending" && tag ? "asks" : status);
-    if (changed) item.classList.add("changed");
+    const approved = card.approved && card.approved[step.number];
     const result = step.result || {};
-    if (isWebUrl(result.form_url) && result.name) {
+    const linked = isWebUrl(result.form_url) && result.name;
+    // Once done, the link names the record.
+    const title = approved && !linked ? stepTitle(approved) : step.action;
+    const item = stepItem(mark, status, title, tag, status === "pending" && tag ? "asks" : status);
+    if (changed) item.classList.add("changed");
+    if (linked) {
       const link = element("a", "step-link", result.name);
       link.href = result.form_url;
       link.target = "_blank";
@@ -778,6 +804,11 @@
       body.append(element("p", "step-note", step.error));
       item.append(body);
     }
+    if (!approved || status === "asking") return item;
+    const open = step.number in stepsOpen ? stepsOpen[step.number] : status === "failed";
+    withPreview(item, approved, open);
+    const fold = item.querySelector(":scope > details");
+    if (fold) fold.addEventListener("toggle", () => (stepsOpen[step.number] = fold.open));
     return item;
   }
 
