@@ -1,10 +1,12 @@
 """
-Limits of the MCP server, set in MCP Settings (/app/mcp-settings).
+Limits of the MCP server, and the lists that keep data from the AI, set in MCP Settings
+(/app/mcp-settings).
 
-A setting falls back to its default in `rtcamp_mcp.utils.contants` when MCP Settings has no valid
-value for it, for example on a site not yet migrated since the DocType was added. Values come
-from the document cache, which Frappe clears when the settings are saved, so a change applies
-from the next tool call.
+A limit falls back to its default in `rtcamp_mcp.utils.contants` when MCP Settings has no valid
+value for it, for example on a site not yet migrated since the DocType was added. A list has no
+fallback: what it starts with is added once, on install, so an admin may clear it.
+Values come from the document cache, which Frappe clears when the settings are saved, so a change
+applies from the next tool call.
 """
 
 import frappe
@@ -24,6 +26,30 @@ def get_setting(name: str):
         return value.strip() if isinstance(value, str) and value.strip() else default
     number = cint(value) if isinstance(value, int | float | str) and not isinstance(value, bool) else 0
     return number if number > 0 else default
+
+
+def read_only_doctypes() -> frozenset[str]:
+    """The DocTypes the AI may read but not write."""
+    return frozenset(row.document_type for row in listed("read_only_doctypes"))
+
+
+def hidden_doctypes() -> frozenset[str]:
+    """The DocTypes no tool reads, lists or searches, even for users who may read them."""
+    return frozenset(row.document_type for row in listed("hidden_doctypes"))
+
+
+def hidden_fields(doctype: str) -> frozenset[str]:
+    """The fields of `doctype` that no tool returns, filters or sorts on."""
+    return frozenset(row.fieldname for row in listed("hidden_fields") if row.document_type == doctype)
+
+
+def listed(fieldname: str) -> list:
+    """The rows of the list `fieldname` in MCP Settings, or none if the DocType is not installed yet."""
+    try:
+        settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
+    except frappe.DoesNotExistError:
+        return []
+    return settings.get(fieldname) or []
 
 
 def stored_settings() -> dict:

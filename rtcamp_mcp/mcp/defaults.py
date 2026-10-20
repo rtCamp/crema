@@ -5,7 +5,8 @@ The desk evaluates expressions such as `frappe.datetime.add_months(frappe.dateti
 or `frappe.defaults.get_user_default("Company")` in the browser. This module understands that
 small, fixed vocabulary (dates, user defaults, fiscal year, session user) so MCP runs use the same
 filters the desk would. It never executes JavaScript: anything outside the vocabulary is reported
-as unresolved.
+as unresolved. The names of ERPNext's JS helpers are understood, for its reports' filters, but
+answered from the site's data: no other app's code is imported.
 """
 
 import re
@@ -54,14 +55,15 @@ def get_user_defaults() -> dict:
     """The defaults the desk uses to fill report filters for the session user."""
     user = frappe.session.user
     company = frappe.defaults.get_user_default("Company")
+    # Company, Employee and Fiscal Year come from other apps (ERPNext, HRMS): their values are only
+    # given on sites that have those DocTypes.
     defaults = {
         "user": user,
         "today": today(),
         "time_zone": frappe.utils.get_system_timezone(),
         "date_format": frappe.db.get_default("date_format"),
         "company": company,
-        "currency": (company and frappe.get_cached_value("Company", company, "default_currency"))
-        or frappe.db.get_default("currency"),
+        "currency": _currency(company),
         "employee": frappe.db.get_value("Employee", {"user_id": user}, "name") if _has_doctype("Employee") else None,
     }
     if (fiscal_year := _fiscal_year(today(), with_dates=True)) is not None:
@@ -153,21 +155,35 @@ def _date(value=None) -> str:
 
 
 def _fiscal_year(date=None, with_dates=False):
-    try:
-        from erpnext.accounts.utils import get_fiscal_year
-    except ImportError:
+    """The enabled Fiscal Year that covers `date` for the user's default company, the latest if
+    several do: one that lists no companies covers them all. Read from the DocType, so no other
+    app's code is needed. None when the site has no Fiscal Year DocType, or no year covers the
+    date (the desk leaves such a filter empty too)."""
+    if not _has_doctype("Fiscal Year"):
         return None
-    fiscal_year = get_fiscal_year(
-        date or today(),
-        company=frappe.defaults.get_user_default("Company"),
-        raise_on_missing=False,
-        verbose=0,
+    date = getdate(date or today())
+    years = frappe.get_all(
+        "Fiscal Year",
+        filters={"disabled": 0, "year_start_date": ["<=", date], "year_end_date": [">=", date]},
+        fields=["name", "year_start_date", "year_end_date"],
+        order_by="year_start_date desc",
     )
-    if not fiscal_year:
-        # No fiscal year covers the date; the desk leaves such a filter empty too.
+    if not years:
         return None
-    name, start, end = fiscal_year[:3]
-    return [name, _date(start), _date(end)] if with_dates else name
+
+    companies: dict[str, set[str]] = {}
+    for row in frappe.get_all(
+        "Fiscal Year Company",
+        filters={"parenttype": "Fiscal Year", "parent": ["in", [year.name for year in years]]},
+        fields=["parent", "company"],
+    ):
+        companies.setdefault(row.parent, set()).add(row.company)
+    company = frappe.defaults.get_user_default("Company")
+    for year in years:
+        listed = companies.get(year.name)
+        if not listed or company in listed:
+            return [year.name, _date(year.year_start_date), _date(year.year_end_date)] if with_dates else year.name
+    return None
 
 
 def _has_doctype(doctype: str) -> bool:
@@ -188,7 +204,9 @@ def _global_default(key):
 
 def _currency(company=None):
     company = company or frappe.defaults.get_user_default("Company")
-    return frappe.get_cached_value("Company", company, "default_currency")
+    if company and _has_doctype("Company"):
+        return frappe.get_cached_value("Company", company, "default_currency")
+    return frappe.db.get_default("currency")
 
 
 FUNCTIONS = {

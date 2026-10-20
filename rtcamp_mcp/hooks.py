@@ -8,7 +8,8 @@ app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 # Apps
 # ------------------
 
-required_apps = ["erpnext", "hrms"]
+# Works on any Frappe site: no other app is required.
+required_apps = []
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
@@ -90,6 +91,15 @@ after_install = "rtcamp_mcp.install.after_install"
 
 after_migrate = "rtcamp_mcp.migrate.after_migrate"
 
+# Cache
+# ------------
+
+# Redis keys that hold state, not cache, so frappe.clear_cache() (bench clear-cache) keeps them:
+# previews waiting for the user's confirmation (mcp/confirm.py) and approved plans (mcp/plans.py).
+# rtcamp_mcp:registry_version is left out on purpose: clearing it has every worker load the tools
+# again (mcp/registry.py).
+persistent_cache_keys = ["rtcamp_mcp:confirmation:*", "rtcamp_mcp:plan:*"]
+
 # Uninstallation
 # ------------
 
@@ -102,7 +112,8 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # Name of the app being installed is passed as an argument
 
 # before_app_install = "rtcamp_mcp.utils.before_app_install"
-# after_app_install = "rtcamp_mcp.utils.after_app_install"
+# Another app's standard skills (rtcamp_mcp_skills) are synced when it is installed.
+after_app_install = "rtcamp_mcp.mcp.skills.after_app_change"
 
 # Integration Cleanup
 # -------------------
@@ -110,7 +121,8 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "rtcamp_mcp.utils.before_app_uninstall"
-# after_app_uninstall = "rtcamp_mcp.utils.after_app_uninstall"
+# ...and removed when it is uninstalled, apart from the ones an admin has edited.
+after_app_uninstall = "rtcamp_mcp.mcp.skills.after_app_change"
 
 # Desk Notifications
 # ------------------
@@ -180,8 +192,8 @@ after_migrate = "rtcamp_mcp.migrate.after_migrate"
 # ------------------------------
 #
 override_whitelisted_methods = {
-    # Also accept Claude Code's http://localhost sign-in callback; see rtcamp_mcp/oauth.py.
-    "frappe.integrations.oauth2.register_client": "rtcamp_mcp.oauth.register_client",
+    # Also accept Claude Code's http://localhost sign-in callback; see rtcamp_mcp/mcp/oauth.py.
+    "frappe.integrations.oauth2.register_client": "rtcamp_mcp.mcp.oauth.register_client",
 }
 #
 # each overriding function accepts a `data` argument;
@@ -202,7 +214,7 @@ override_whitelisted_methods = {
 
 # Request Events
 # ----------------
-before_request = ["rtcamp_mcp.endpoint.route_mcp_requests"]
+before_request = ["rtcamp_mcp.mcp.endpoint.route_mcp_requests"]
 # after_request = ["rtcamp_mcp.utils.after_request"]
 
 # Job Events
@@ -237,26 +249,26 @@ before_request = ["rtcamp_mcp.endpoint.route_mcp_requests"]
 # Authentication and authorization
 # --------------------------------
 
-auth_hooks = ["rtcamp_mcp.auth.authenticate_mcp_request"]
+auth_hooks = ["rtcamp_mcp.mcp.auth.authenticate_mcp_request"]
 
 # Automatically update python controller files with type annotations for this app.
 export_python_type_annotations = True
 
-# default_log_clearing_doctypes = {
-# 	"Logging DocType Name": 30  # days to retain logs
-# }
+# Days to keep each log's rows. Log Settings deletes older ones daily, and System Managers can change
+# the days there. Keep in step with ACTION_LOG_RETENTION_DAYS in utils/contants.py.
+default_log_clearing_doctypes = {"MCP Action Log": 90}
+# Log rows link to users and records, but must not stop them from being deleted.
+ignore_links_on_delete = ["MCP Action Log"]
 
 # MCP tools
 # ---------
 
-# This app's tools that change data, served like the ones other apps list here: only to users with
-# the MCP Write User role, each call checked again, then by Frappe's own permission checks.
-rtcamp_mcp_write_tools = [
-    "rtcamp_mcp.mcp.write_tools.add_comment",
-    "rtcamp_mcp.mcp.write_tools.assign_to",
-    "rtcamp_mcp.mcp.write_tools.remove_assignment",
-    "rtcamp_mcp.mcp.write_tools.complete_assignment",
-    "rtcamp_mcp.mcp.write_tools.add_tag",
-    "rtcamp_mcp.mcp.write_tools.remove_tag",
-    "rtcamp_mcp.mcp.write_tools.mark_notifications_read",
-]
+# This app's own tools are MCPTool classes in the modules OWN_TOOL_MODULES lists (mcp/registry.py).
+# Other apps list theirs in rtcamp_mcp_tools and rtcamp_mcp_write_tools.
+
+# MCP skills
+# ----------
+
+# Folders of standard skills, as .md files: the server instructions this app ships. Other apps can
+# list theirs too. See mcp/skills.py.
+rtcamp_mcp_skills = ["rtcamp_mcp/mcp_skills"]

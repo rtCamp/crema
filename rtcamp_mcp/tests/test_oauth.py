@@ -16,7 +16,7 @@ from werkzeug.exceptions import NotFound
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
-from rtcamp_mcp import oauth
+from rtcamp_mcp.mcp import oauth
 
 REGISTER = "frappe.integrations.oauth2.register_client"
 CALLBACK = "http://localhost:41234/callback"
@@ -77,7 +77,7 @@ class TestLocalhostRegistration(IntegrationTestCase):
         return response.status_code, json.loads(response.get_data())
 
     def test_the_override_is_registered(self):
-        self.assertEqual(frappe.override_whitelisted_method(REGISTER), "rtcamp_mcp.oauth.register_client")
+        self.assertEqual(frappe.override_whitelisted_method(REGISTER), "rtcamp_mcp.mcp.oauth.register_client")
 
     def test_a_localhost_callback_is_registered_with_or_without_developer_mode(self):
         for developer_mode in (False, True):

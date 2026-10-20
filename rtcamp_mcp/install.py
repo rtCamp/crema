@@ -8,23 +8,39 @@ Ref:
 
 import frappe
 
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE, SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
+from rtcamp_mcp.mcp.skills import sync_standard_skills
+from rtcamp_mcp.utils.contants import (
+    MCP_MANAGER_ROLE,
+    MCP_USER_ROLE,
+    MCP_WRITE_ROLE,
+    SETTINGS_DEFAULTS,
+    SETTINGS_DOCTYPE,
+    SETTINGS_LIST_DEFAULTS,
+)
+
+# Each role, and whether it gives Desk access: MCP Manager edits skills in Desk.
+MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1}
 
 
 def after_install():
     create_mcp_roles()
     create_mcp_settings()
+    set_settings_lists_default()
+    sync_standard_skills()
 
 
 def create_mcp_roles():
-    """Create the roles that grant access to the MCP server, and to creating or changing data
-    through it, if they do not exist yet.
+    """Create the roles that grant access to the MCP server, to creating or changing data
+    through it, and to editing its skills, if they do not exist yet.
 
-    Neither grants desk access, so assigning them never turns a website user into a system user.
+    The first two don't grant desk access, so assigning them never turns a website user into a
+    system user.
     """
-    for role in (MCP_USER_ROLE, MCP_WRITE_ROLE):
+    for role, desk_access in MCP_ROLES.items():
         if not frappe.db.exists("Role", role):
-            frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 0}).insert(ignore_permissions=True)
+            frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": desk_access}).insert(
+                ignore_permissions=True
+            )
 
 
 def create_mcp_settings():
@@ -43,3 +59,30 @@ def create_mcp_settings():
     settings = frappe.get_single(SETTINGS_DOCTYPE)
     settings.update(missing)
     settings.save(ignore_permissions=True)
+
+
+def set_settings_lists_default():
+    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has.
+
+    Runs once, on install: an admin may change or clear these lists, and they must stay that way.
+    """
+    settings = frappe.get_single(SETTINGS_DOCTYPE)
+    added = False
+    for fieldname, rows in SETTINGS_LIST_DEFAULTS.items():
+        for row in rows:
+            listed = any(
+                all(entry.get(key) == value for key, value in row.items()) for entry in settings.get(fieldname)
+            )
+            if not listed and _site_has(row):
+                settings.append(fieldname, row)
+                added = True
+    if added:
+        # Install sets the app up, for no user in particular.
+        settings.save(ignore_permissions=True)
+
+
+def _site_has(row: dict) -> bool:
+    """Whether the DocType, or the field, a row of the lists names exists on this site."""
+    if not frappe.db.exists("DocType", row["document_type"]):
+        return False
+    return "fieldname" not in row or frappe.get_meta(row["document_type"]).has_field(row["fieldname"])

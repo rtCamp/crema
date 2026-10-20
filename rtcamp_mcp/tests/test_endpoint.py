@@ -8,7 +8,7 @@ from frappe.tests import UnitTestCase
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
-from rtcamp_mcp.endpoint import MCP_METHOD_PATH, route_mcp_requests
+from rtcamp_mcp.mcp.endpoint import MCP_METHOD_PATH, route_mcp_requests
 from rtcamp_mcp.utils.contants import MCP_METHOD
 
 
@@ -22,7 +22,7 @@ def routed(path: str) -> Request:
 
 class TestMCPRoute(UnitTestCase):
     def test_the_hook_is_registered(self):
-        self.assertIn("rtcamp_mcp.endpoint.route_mcp_requests", frappe.get_hooks("before_request"))
+        self.assertIn("rtcamp_mcp.mcp.endpoint.route_mcp_requests", frappe.get_hooks("before_request"))
 
     def test_mcp_is_handed_to_the_mcp_method(self):
         for path in ("/mcp", "/mcp/"):

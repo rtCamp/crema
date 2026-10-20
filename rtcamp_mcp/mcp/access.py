@@ -1,34 +1,38 @@
 """
 Who may use the MCP server, and how its tools are run.
 
-Every tool is registered through `read_only_tool` or `write_tool`, which re-check access on each
-call. A read-only tool runs inside `read_only_transaction`, so the database rejects any write the
-tool attempts. A write tool, which only users who may write get (see `can_write`), runs in a
-transaction of its own, rolled back if the tool fails. Both stop any single query that runs longer
-than the max_statement_seconds setting. Each call is logged to the call_log file (user, tool,
-arguments, outcome, duration), never to the database.
-
-Write tools are listed in apps' rtcamp_mcp_write_tools hook, this app's own (mcp/write_tools.py)
-included, and served only to users who may write (see get_server in mcp/__init__.py).
+Every tool is served through `as_server_tool`, which re-checks access on each call. A read tool
+runs inside `read_only_transaction`, so the database rejects any write the tool attempts. A tool
+of any other kind, which only users who may write get (see `can_write`), runs in a transaction of
+its own, rolled back if the tool fails, and only once the user has confirmed its preview (see
+confirm.py). Both stop any single query that runs longer than the max_statement_seconds setting.
+Each call, whatever came of it, is logged in the MCP Action Log (see log.py).
 """
 
 import functools
 import json
-import logging
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 import frappe
 from frappe import _
 from frappe.utils import strip_html
-from frappe_mcp import MCP, ToolAnnotations
-from frappe_mcp.server.tools import ToolOptions, get_tool
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
 
+from rtcamp_mcp.mcp.card import TOOL_META
+from rtcamp_mcp.mcp.confirm import (
+    TOKEN_ARGUMENT,
+    check_confirmation,
+    confirmation_id,
+    request_confirmation,
+    token_schema,
+)
+from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, SUCCESS, WRITE_ACCESS, Call, log_call
+from rtcamp_mcp.mcp.server import Tool
 from rtcamp_mcp.mcp.settings import get_setting
-from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
+from rtcamp_mcp.mcp.tool import MCPTool
+from rtcamp_mcp.utils.contants import CHANGE_ID, MCP_USER_ROLE, MCP_WRITE_ROLE
 
 
 def check_mcp_access(user: str | None = None) -> None:
@@ -67,9 +71,9 @@ def has_roles(*roles: str, user: str | None = None) -> bool:
 
 
 def can_write(user: str | None = None) -> bool:
-    """Whether `user` may have the AI create or change data: prefill forms, and call the tools
-    that change data. They need both the MCP User role, which lets them use the
-    MCP server at all, and the MCP Write User role. Administrator needs neither.
+    """Whether `user` may have the AI create or change data, through the tools that change data.
+    They need both the MCP User role, which lets them use the MCP server at all, and the MCP Write
+    User role. Administrator needs neither.
 
     Users with just the MCP User role can only read, and the MCP Write User role alone grants
     nothing. Either way, the user's own permissions decide what they may create or change.
@@ -138,7 +142,7 @@ def read_only_transaction() -> Iterator[None]:
 def write_transaction() -> Iterator[None]:
     """Run the block in a transaction of its own: committed if it succeeds, rolled back if not.
 
-    frappe-mcp turns a tool's error into a normal response, which Frappe would commit, so without
+    The server turns a tool's error into a normal response, which Frappe would commit, so without
     the rollback a failed call would keep whatever it wrote before failing. Whatever the request
     did before the block is committed first, so the rollback can't undo it.
     """
@@ -173,115 +177,150 @@ def statement_time_limit() -> Iterator[None]:
         _limit_statement_time(previous_timeout)
 
 
-def read_only_tool(mcp: MCP, *, title: str, read_only_hint: bool = True, meta: dict | None = None) -> Callable:
-    """Register the decorated function on `mcp` as a read-only tool.
+def as_server_tool(tool: MCPTool) -> Tool:
+    """`tool` as the server offers it, with every call guarded.
 
-    Each call is re-authorised, validated against the tool's input schema, and run inside
-    `read_only_transaction` (on the read replica when one is configured). The result is
-    converted to plain JSON types, since frappe-mcp cannot serialise dates or decimals.
+    Each call is re-authorised (for a tool that changes data, `can_write` as well), validated
+    against the input schema, which allows no other arguments, and logged in the MCP Action Log,
+    with the gate that refused it if one did (but for the successful calls of a tool that turns
+    off MCPTool.log_success). A read tool runs inside `read_only_transaction`, on
+    the read replica when one is configured.
 
-    `read_only_hint=False` tells clients that the tool can start background work (run_report
-    queues runs of background reports). Its own database access is read-only all the same.
-
-    `meta` is the tool's MCP `_meta`, e.g. `{"ui": {"resourceUri": ...}}` to have MCP Apps
-    clients show its result in that UI resource.
+    A tool that changes data also takes a confirmation_token (see confirm.py). Without one, the call
+    changes nothing: it returns the tool's preview, made in a read-only transaction, and a new
+    token, unless the user has already approved the call, as the steps of a plan (see
+    MCPTool.approval). With one, the token is checked and used up. Either way the tool then runs in
+    `write_transaction`, so a call that fails leaves nothing behind. A change the tool recorded how
+    to undo gets a change_id in its result, to undo it by (see undo.py). Clients that support MCP
+    Apps show its results in the approval card (see card.py). The result is converted to plain JSON
+    types, so dates and decimals reach the client as strings and numbers.
     """
-    annotations = ToolAnnotations(
-        title=title,
-        readOnlyHint=read_only_hint,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=False,
-    )
+    description = tool.describe()[0]
+    input_schema = arguments_schema(tool)
+    meta = tool.meta
+    if tool.writes:
+        input_schema.setdefault("properties", {})[TOKEN_ARGUMENT] = token_schema()
+        meta = {**TOOL_META, **(meta or {})}
 
-    def run(fn: Callable, arguments: dict):
-        def read():
-            with read_only_transaction():
-                return fn(**arguments)
-
-        return frappe.read_only()(read)()
-
-    return _tool(mcp, annotations, run, meta=meta)
-
-
-def write_tool(mcp: MCP, *, title: str) -> Callable:
-    """Register the decorated function on `mcp` as a tool that changes data.
-
-    Only users who may write (`can_write`) may call it: anyone else is told only that they are not
-    allowed. It is annotated as changing data, so clients ask the user before calling it, and the
-    server instructions name it as a tool the AI must confirm with the user first (see
-    build_server in mcp/__init__.py). Each call runs in `write_transaction`, so a call that fails
-    leaves nothing behind. Otherwise it is handled like a read-only tool: access, arguments, time
-    limit and call log.
-    """
-    annotations = ToolAnnotations(
-        title=title,
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
-    )
-
-    def run(fn: Callable, arguments: dict):
-        with write_transaction():
-            return fn(**arguments)
-
-    return _tool(mcp, annotations, run, writes=True)
-
-
-def _tool(
-    mcp: MCP, annotations: ToolAnnotations, run: Callable, *, meta: dict | None = None, writes: bool = False
-) -> Callable:
-    """Register the decorated function on `mcp` as a tool whose calls `run` runs.
-
-    Each call is re-authorised (for a write tool, `can_write` as well), validated against the
-    tool's input schema, and logged. The result is converted to plain JSON types, since
-    frappe-mcp cannot serialise dates or decimals.
-    """
-
-    def decorator(fn: Callable) -> Callable:
-        tool = get_tool(fn, ToolOptions(annotations=annotations, meta=meta))
-        tool["input_schema"]["additionalProperties"] = False
-
-        @functools.wraps(fn)
-        def guarded(**arguments):
-            started, outcome, size = time.monotonic(), "ok", 0
-            try:
-                check_mcp_access()
-                if writes and not can_write():
+    def guarded(**arguments):
+        call = Call(tool, arguments)
+        outer_call, frappe.flags.mcp_call = frappe.flags.get("mcp_call"), call
+        try:
+            check_mcp_access()
+            if tool.writes:
+                call.gate = WRITE_ACCESS
+                if not can_write():
                     frappe.throw(not_allowed_to_write(), frappe.PermissionError)
-                try:
-                    validate(instance=arguments, schema=tool["input_schema"])
-                except SchemaValidationError as e:
-                    frappe.throw(_("Invalid arguments: {0}").format(e.message))
+            call.gate = None
+            check_arguments(input_schema, arguments)
 
-                response = frappe.as_json(run(fn, arguments), indent=None)
-                size = len(response)
-                return json.loads(response)
-            except Exception as e:
-                error = _with_message(e)
-                outcome = f"{type(error).__name__}: {error}"
-                if error is e:
-                    raise
-                raise error from e
-            finally:
-                _log_call(tool["name"], arguments, outcome, started, size, writes)
+            token = arguments.get(TOKEN_ARGUMENT)
+            if token is not None:
+                call.confirmation = confirmation_id(token)
+            # A tool that changes data doesn't get the token, which isn't one of its own arguments. A
+            # read tool that takes one, as discard_confirmation does, gets it.
+            values = arguments
+            if tool.writes:
+                values = {name: value for name, value in arguments.items() if name != TOKEN_ARGUMENT}
+            call.gate = CONFIRMATION
+            approval = tool.approval(**values) if tool.writes and token is None else None
+            if not tool.writes:
+                call.gate = FRAPPE_PERMISSION
+                result = _read_only(tool.execute, values)
+            elif token is None and approval is None:
+                # Nothing changes until the user confirms the preview.
+                call.gate = FRAPPE_PERMISSION
+                preview, version = _read_only(lambda **v: (tool.preview(**v), tool.version(**v)), values)
+                result = request_confirmation(tool, values, preview, version)
+                call.previewed, call.confirmation = True, confirmation_id(result[TOKEN_ARGUMENT])
+            else:
+                if token is not None:
+                    check_confirmation(tool, values, token)
+                else:
+                    call.confirmation = approval
+                call.gate = FRAPPE_PERMISSION
+                with write_transaction():
+                    result = tool.execute(**values)
+                if call.undo and isinstance(result, dict):
+                    result = {**result, CHANGE_ID: call.confirmation}
 
-        tool["fn"] = guarded
-        mcp.add_tool(tool)
-        return fn
+            response = frappe.as_json(result, indent=None)
+            call.response_bytes = len(response)
+            return json.loads(response)
+        except Exception as e:
+            call.error = with_message(e)
+            if call.error is e:
+                raise
+            raise call.error from e
+        except BaseException as e:
+            # A timeout or a shutdown: logged as an error on the way out.
+            call.error = e
+            raise
+        finally:
+            frappe.flags.mcp_call = outer_call
+            if tool.log_success or call.result != SUCCESS:
+                log_call(call)
 
-    return decorator
+    return Tool(tool.name, description, input_schema, guarded, tool.get_annotations(), meta)
 
 
-def _with_message(error: Exception) -> Exception:
+@contextmanager
+def call_within(tool: MCPTool, arguments: dict, confirmation: str) -> Iterator[Call]:
+    """Run the block as a call of its own, within the tool call running it, for a change the user
+    has already approved: as run_plan runs each step of a plan (see plans.py). Like a confirmed call,
+    it runs in a transaction of its own and is logged in a row of its own, which is committed at
+    once, so it is kept whatever comes of the calls after it."""
+    call = Call(tool, arguments, gate=FRAPPE_PERMISSION, confirmation=confirmation)
+    outer_call, frappe.flags.mcp_call = frappe.flags.get("mcp_call"), call
+    try:
+        with write_transaction():
+            yield call
+    except BaseException as e:
+        call.error = e
+        raise
+    finally:
+        frappe.flags.mcp_call = outer_call
+        log_call(call)
+        # The row, kept whatever comes of the calls after it.
+        frappe.db.commit()  # nosemgrep
+
+
+def arguments_schema(tool: MCPTool) -> dict:
+    """The JSON Schema of `tool`'s own arguments, which allows no others."""
+    return {**tool.describe()[1], "additionalProperties": False}
+
+
+def check_arguments(schema: dict, arguments: dict) -> None:
+    """Raise, saying what is wrong, unless `arguments` fit `schema`."""
+    try:
+        validate(instance=arguments, schema=schema)
+    except SchemaValidationError as e:
+        frappe.throw(_("Invalid arguments: {0}").format(e.message))
+
+
+def _read_only(method: Callable, arguments: dict):
+    """Call `method` in a read-only transaction, on the read replica when one is configured."""
+
+    def read():
+        with read_only_transaction():
+            return method(**arguments)
+
+    return frappe.read_only()(read)()
+
+
+def with_message(error: Exception) -> Exception:
     """`error`, or, for a permission error raised without a message, one carrying the message
     Frappe left for the desk to show, e.g. "You need the 'write' permission on ToDo ...". Frappe's
-    document permission checks raise that way, which would leave the AI no reason to give."""
+    document permission checks raise that way, which would leave the AI no reason to give.
+
+    A validation error's message loses the HTML Frappe writes for the desk, such as links to the
+    records that stop a record being cancelled: the AI and the approval card show it as text."""
     if isinstance(error, frappe.PermissionError) and not str(error) and frappe.flags.error_message:
         message = strip_html(frappe.flags.error_message)
         frappe.flags.error_message = None
         return frappe.PermissionError(message)
+    if isinstance(error, frappe.ValidationError) and "<" in str(error):
+        return type(error)(strip_html(str(error)))
     return error
 
 
@@ -292,19 +331,3 @@ def _limit_statement_time(seconds: float | None) -> float | None:
     previous = frappe.db.sql("select @@session.max_statement_time")[0][0]
     frappe.db.set_execution_timeout(seconds)
     return previous
-
-
-def _log_call(tool: str, arguments: dict, outcome: str, started: float, size: int, writes: bool) -> None:
-    entry = {
-        "user": frappe.session.user,
-        "tool": tool,
-        "writes": writes,
-        "arguments": arguments,
-        "outcome": outcome[:500],
-        "ms": round((time.monotonic() - started) * 1000),
-        "response_bytes": size,
-    }
-    logger = frappe.logger(get_setting("call_log"), allow_site=True)
-    # Frappe's loggers default to WARNING (ERROR in production), which would drop these entries.
-    logger.setLevel(logging.INFO)
-    logger.info(json.dumps(entry, default=str))

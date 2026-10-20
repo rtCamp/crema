@@ -4,6 +4,7 @@ Each tool call commits whatever is pending before it starts its READ ONLY transa
 fixtures are committed in setUpClass and deleted again by a class cleanup.
 """
 
+import functools
 import importlib
 import json
 import pkgutil
@@ -13,22 +14,25 @@ from unittest.mock import patch
 import frappe
 from frappe.model.meta import Meta
 from frappe.tests import IntegrationTestCase
-from frappe_mcp import MCP
+from frappe.utils import now
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
 import rtcamp_mcp
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp import get_server, handle_mcp, load_tools, mcp
-from rtcamp_mcp.mcp.access import check_mcp_access, read_only_tool, read_only_transaction
+from rtcamp_mcp.mcp import handle_mcp
+from rtcamp_mcp.mcp.access import check_mcp_access, read_only_transaction, whitelist_for_roles
+from rtcamp_mcp.mcp.registry import build_server, get_server, load_tools
+from rtcamp_mcp.mcp.server import MCPServer
+from rtcamp_mcp.mcp.skills import load_skills
+from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import (
+    ACTION_LOG_DOCTYPE,
     APP_TOOLS_HOOK,
     APP_WRITE_TOOLS_HOOK,
     MCP_USER_ROLE,
     MCP_WRITE_ROLE,
 )
-
-load_tools()
 
 READER = "mcp-reader@example.com"
 WRITER = "mcp-writer@example.com"
@@ -50,19 +54,38 @@ TOOLS = {
     "describe_report",
     "run_report",
     "list_report_runs",
-    "prefill_form",
-    "prefill_status",
     "get_user_defaults",
     "aggregate_documents",
     "get_linked_documents",
     "get_document_history",
     "global_search",
     "get_tree",
-    "leave_balance",
+    "get_skill",
+    # Only the approval card calls them: MCP Apps clients hide them from the AI.
+    "discard_confirmation",
+    "get_plan_progress",
+}
+# This app's tools that change data, which users who may write get as well.
+WRITE_TOOLS = {
+    "add_comment",
+    "assign_to",
+    "remove_assignment",
+    "complete_assignment",
+    "add_tag",
+    "remove_tag",
+    "mark_notifications_read",
+    "create_document",
+    "update_document",
+    "submit_document",
+    "cancel_document",
+    "delete_document",
+    "undo_change",
+    "start_plan",
+    "run_plan",
 }
 
 
-def rpc(server: MCP, method: str, params: dict | None = None) -> dict:
+def rpc(server: MCPServer, method: str, params: dict | None = None) -> dict:
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
     request = Request(EnvironBuilder(method="POST", json=body).get_environ())
     return json.loads(server.handle(request, Response()).get_data())
@@ -87,28 +110,73 @@ def app_endpoints() -> dict:
     return endpoints
 
 
-def call_tool(tool: str, server: MCP = mcp, **arguments) -> dict:
-    return rpc(server, "tools/call", {"name": tool, "arguments": arguments})["result"]
+@functools.cache
+def own_server(may_write: bool = False) -> MCPServer:
+    """This app's own tools alone, whatever the site's hooks list, as a user who may only read (or
+    who may write) gets them, with the site's skills."""
+    return build_server([tool for tool in load_tools((), ()) if may_write or not tool.writes], load_skills())
 
 
-def tool_names(server: MCP) -> set[str]:
+def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:
+    return rpc(server or own_server(), "tools/call", {"name": tool, "arguments": arguments})["result"]
+
+
+def confirmed_call(tool: str, server: MCPServer | None = None, **arguments) -> dict:
+    """Call a tool that changes data as a client does once the user has confirmed its preview: once
+    for the preview and its token, then again with the token. A failed preview is returned as is."""
+    preview = call_tool(tool, server, **arguments)
+    if preview.get("isError"):
+        return preview
+    return call_tool(tool, server, **arguments, confirmation_token=preview["structuredContent"]["confirmation_token"])
+
+
+def last_call_log(user: str = "Administrator") -> dict:
+    """The newest MCP Action Log row of `user`'s calls."""
+    return frappe.get_all(
+        ACTION_LOG_DOCTYPE,
+        filters={"user": user},
+        fields=[
+            "tool",
+            "kind",
+            "user",
+            "result",
+            "gate",
+            "confirmation",
+            "ref_doctype",
+            "ref_name",
+            "message",
+            "arguments",
+        ],
+        order_by="creation desc",
+        limit=1,
+    )[0]
+
+
+def delete_call_logs(since: str, users: tuple[str, ...]) -> None:
+    """Delete the MCP Action Log rows of `users`' calls since `since`: tool calls commit them."""
+    frappe.db.delete(ACTION_LOG_DOCTYPE, {"creation": (">=", since), "user": ("in", users)})
+    frappe.db.commit()  # nosemgrep
+
+
+def tool_names(server: MCPServer) -> set[str]:
     return {tool["name"] for tool in rpc(server, "tools/list")["result"]["tools"]}
 
 
 @contextmanager
 def hooked_tools(*names: str, write: tuple[str, ...] = ()):
-    """Have get_server build its servers afresh, as if the site's apps listed these functions of
-    sample_app_tools in their rtcamp_mcp_tools hook, and those in `write` in rtcamp_mcp_write_tools."""
+    """Have get_server load the tools afresh, as if the site's apps listed these paths in
+    sample_app_tools in their rtcamp_mcp_tools hook, and those in `write` in rtcamp_mcp_write_tools.
+    An empty name stands for the module itself."""
     paths = {
-        APP_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}" for name in names],
-        APP_WRITE_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}" for name in write],
+        APP_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}".rstrip(".") for name in names],
+        APP_WRITE_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}".rstrip(".") for name in write],
     }
     get_hooks = frappe.get_hooks
 
     def hooks(hook=None, *args, **kwargs):
         return paths[hook] if hook in paths else get_hooks(hook, *args, **kwargs)
 
-    with patch("frappe.get_hooks", side_effect=hooks), patch.dict("rtcamp_mcp.mcp._app_servers", clear=True):
+    with patch("frappe.get_hooks", side_effect=hooks), patch.dict("rtcamp_mcp.mcp.registry._registries", clear=True):
         yield
 
 
@@ -118,6 +186,7 @@ class TestMCP(IntegrationTestCase):
         super().setUpClass()
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (READER, WRITER, PREPARER, OUTSIDER, "Administrator"))
 
         create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])
@@ -176,6 +245,8 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(OUTSIDER)
         self.assertRaises(frappe.PermissionError, handle_mcp)
         self.assertIn(MCP_USER_ROLE, self.tool_error("list_documents", doctype="ToDo"))
+        logged = last_call_log(OUTSIDER)
+        self.assertEqual((logged["result"], logged["gate"]), ("Denied", "MCP access"))
 
     def test_disabled_user_is_rejected(self):
         frappe.set_user(READER)
@@ -195,7 +266,7 @@ class TestMCP(IntegrationTestCase):
     # Read-only
 
     def test_only_read_only_tools_are_listed(self):
-        tools = rpc(mcp, "tools/list")["result"]["tools"]
+        tools = rpc(own_server(), "tools/list")["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, TOOLS)
         for tool in tools:
             # run_report can start a background run of a prepared report, so it does not claim to
@@ -208,13 +279,15 @@ class TestMCP(IntegrationTestCase):
             self.assertIn("not found", self.tool_error(name, doctype="ToDo"))
 
     def test_write_inside_a_tool_is_rejected(self):
-        server = MCP("test")
+        class SneakyWrite(MCPTool):
+            """A read tool that tries to write."""
 
-        @read_only_tool(server, title="Sneaky write")
-        def sneaky_write():
-            frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} sneaky"}).insert()
+            name = "sneaky_write"
 
-        result = call_tool("sneaky_write", server=server)
+            def execute(self):
+                frappe.get_doc({"doctype": "ToDo", "description": f"{TODO_PREFIX} sneaky"}).insert()
+
+        result = call_tool("sneaky_write", server=build_server([SneakyWrite()]))
         self.assertTrue(result["isError"])
         self.assertIn("read-only", result["content"][0]["text"])
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} sneaky"}))
@@ -264,35 +337,40 @@ class TestMCP(IntegrationTestCase):
     def test_every_endpoint_of_the_app_is_gated_by_role(self):
         # The two endpoints that can't require a role, because they answer before anyone signs in.
         open_endpoints = {
-            # OAuth clients register before sign-in; it is rate-limited (rtcamp_mcp/oauth.py).
-            "rtcamp_mcp.oauth.register_client",
+            # OAuth clients register before sign-in; it is rate-limited (rtcamp_mcp/mcp/oauth.py).
+            "rtcamp_mcp.mcp.oauth.register_client",
             # Lets guests through only to answer 401, which starts OAuth sign-in; check_mcp_access
             # then requires the MCP User role for everything else.
             "rtcamp_mcp.mcp.handle_mcp",
         }
         endpoints = app_endpoints()
         self.assertTrue(open_endpoints <= set(endpoints), set(endpoints))
-        self.assertIn("rtcamp_mcp.mcp.prefill.get_prefill_draft", endpoints)
         for path, fn in endpoints.items():
             if path not in open_endpoints:
                 self.assertTrue(getattr(fn, "required_roles", None), f"{path} is not gated by role")
-        self.assertEqual(
-            endpoints["rtcamp_mcp.mcp.prefill.record_prefill_saved"].required_roles, (MCP_USER_ROLE, MCP_WRITE_ROLE)
-        )
 
+    def test_an_endpoint_for_roles_refuses_everyone_else(self):
+        @whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, methods=["POST"])
+        def endpoint() -> str:
+            return "ran"
+
+        self.assertIn(endpoint, frappe.whitelisted)
+        self.assertEqual(endpoint.required_roles, (MCP_USER_ROLE, MCP_WRITE_ROLE))
+        frappe.set_user(WRITER)
+        self.assertEqual(endpoint(), "ran")
         frappe.set_user(READER)  # MCP User alone: refused before the endpoint runs
-        with self.assertRaises(frappe.PermissionError):
-            endpoints["rtcamp_mcp.mcp.prefill.get_prefill_draft"]("0" * 32)
+        self.assertRaises(frappe.PermissionError, endpoint)
 
     def test_clients_are_told_how_to_read(self):
-        instructions = rpc(mcp, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
+        instructions = rpc(own_server(), "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
         for rule in (
             "call get_user_defaults first",
             "rather than guessing names",
             "Quote the numbers tools return",
             "give the form_url get_document returns next to the record's data, never a field of the record",
-            "tell them only that they are not allowed to see it",
+            "tell them only that they are not allowed, without suggesting workarounds",
             "They only read, apart from any listed at the end as changing data.",
+            "If no tool does what the user asks",
         ):
             self.assertIn(rule, instructions)
 
@@ -311,7 +389,7 @@ class TestMCP(IntegrationTestCase):
         todo = frappe.get_doc("ToDo", self.reader_todo)
         fields = {**todo.as_dict(), "form_url": "https://example.com/not-the-erp"}
         with (
-            patch("rtcamp_mcp.mcp.tools.get_readable_doc", return_value=todo),
+            patch("rtcamp_mcp.mcp.tools.documents.get_readable_doc", return_value=todo),
             patch.object(todo, "as_dict", return_value=fields),
         ):
             result = self.tool_data("get_document", doctype="ToDo", name=self.reader_todo)
@@ -344,12 +422,30 @@ class TestMCP(IntegrationTestCase):
             self.assertNotIn("api_key", fields)
             self.assertIn("email", fields)
 
-    def test_credential_doctypes_and_fields_are_blocked_for_everyone(self):
+    def test_credential_doctypes_and_fields_are_hidden_as_new_sites_start(self):
         self.assertIn("not available", self.tool_error("list_documents", doctype="OAuth Bearer Token"))
         self.assertNotIn(
             "reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator")["data"]
         )
         self.tool_error("list_documents", doctype="User", fields=["reset_password_key"])
+
+    def test_admins_choose_the_doctypes_and_fields_hidden(self):
+        with mcp_lists(
+            hidden_doctypes=[{"document_type": "ToDo"}], hidden_fields=[{"document_type": "User", "fieldname": "bio"}]
+        ):
+            self.assertIn("not available", self.tool_error("list_documents", doctype="ToDo"))
+            doctypes = self.tool_data("list_doctypes", search="ToDo")["doctypes"]
+            self.assertNotIn("ToDo", [doctype["name"] for doctype in doctypes])
+            self.assertNotIn("bio", self.tool_data("get_document", doctype="User", name="Administrator")["data"])
+            self.tool_error("list_documents", doctype="User", fields=["bio"])
+        # Only what the lists hold: nothing is hidden in code.
+        with mcp_lists():
+            self.assertIn(
+                "OAuth Bearer Token", [d["name"] for d in self.tool_data("list_doctypes", search="OAuth")["doctypes"]]
+            )
+            self.assertIn(
+                "reset_password_key", self.tool_data("get_document", doctype="User", name="Administrator")["data"]
+            )
 
     def test_sql_in_arguments_is_refused(self):
         self.tool_error("list_documents", doctype="ToDo", fields=["count(*)"])
@@ -461,10 +557,10 @@ class TestMCP(IntegrationTestCase):
         self.assertIsInstance(self.tool_data("get_tree", doctype="Department")["nodes"], list)
         self.assertIn("not a tree", self.tool_error("get_tree", doctype="ToDo"))
 
-    # rtCamp shortcuts
+    # Tools from other apps
 
     def test_endpoint_loads_every_apps_hooks(self):
-        # rtcamp patches hrms's leave functions when its hooks module is imported.
+        # Some apps patch other apps' functions when their hooks module is imported.
         with (
             patch("rtcamp_mcp.mcp.frappe.get_module") as get_module,
             patch("rtcamp_mcp.mcp.get_server") as server,  # so no HTTP request is needed
@@ -474,15 +570,12 @@ class TestMCP(IntegrationTestCase):
         self.assertEqual(imported, {f"{app}.hooks" for app in frappe.get_installed_apps()})
         server.return_value.handle.assert_called_once()
 
-    # Tools from other apps
-
     def test_other_apps_add_tools_through_their_hooks(self):
         with hooked_tools("open_todos", "add_todo"):
             server = get_server()
             self.assertIs(get_server(), server)  # built once
         tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
-        self.assertEqual(set(tools), TOOLS | {"open_todos", "add_todo"})
-        self.assertEqual(rpc(server, "prompts/list"), rpc(mcp, "prompts/list"))
+        self.assertEqual(set(tools), TOOLS | WRITE_TOOLS | {"open_todos", "add_todo"})
         open_todos = tools["open_todos"]
         self.assertEqual(open_todos["description"], "ToDos the user may see that are still open.")
         self.assertEqual(open_todos["inputSchema"]["properties"]["limit"]["description"], "Most ToDos to return.")
@@ -502,51 +595,62 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(OUTSIDER)
         self.assertIn(MCP_USER_ROLE, call_tool("open_todos", server=server)["content"][0]["text"])
 
-        # A site has only the tools its own apps list.
+        # A site has only the tools its own apps list (here for OUTSIDER, who may not write).
         with hooked_tools("add_todo"):
             self.assertEqual(tool_names(get_server()), TOOLS | {"add_todo"})
         with hooked_tools():
-            self.assertIs(get_server(), mcp)
-        self.assertEqual(tool_names(mcp), TOOLS)
+            self.assertEqual(tool_names(get_server()), TOOLS)
 
     def test_other_apps_add_write_tools_for_users_who_may_write(self):
-        with hooked_tools("open_todos", write=("add_todo", "add_todo_then_fail")):
+        with hooked_tools("open_todos", "AddTodo", "AddTodoThenFail"):
             frappe.set_user(READER)
             reader_server = get_server()
             frappe.set_user(WRITER)
             server = get_server()
         self.assertEqual(tool_names(reader_server), TOOLS | {"open_todos"})  # MCP User alone only reads
         tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
-        self.assertEqual(set(tools), TOOLS | {"open_todos", "add_todo", "add_todo_then_fail"})
+        self.assertEqual(set(tools), TOOLS | WRITE_TOOLS | {"open_todos", "add_todo", "add_todo_then_fail"})
         add_todo = tools["add_todo"]
         self.assertTrue(add_todo["description"].startswith("Add a ToDo."))  # as the app wrote it
         self.assertFalse(add_todo["annotations"]["readOnlyHint"])
-        self.assertTrue(add_todo["annotations"]["destructiveHint"])
+        self.assertFalse(add_todo["annotations"]["destructiveHint"])
 
         # The instructions name the tools that change data, for those who get them.
         def instructions(server):
             return rpc(server, "initialize", {"clientInfo": {"name": "test"}})["result"]["instructions"]
 
         for rule in (
-            "Tools that change data: add_todo, add_todo_then_fail. They save as soon as they are called.",
-            "ask the user in one message for every other required argument they haven't given",
+            f"Tools that change data: {', '.join(sorted(WRITE_TOOLS, key=list(tools).index))}, add_todo, "
+            "add_todo_then_fail. Before calling one",
+            "ask the user in one message for any other required value they haven't given",
             "never make up a value",
-            "tell them exactly what it will change and wait for them to agree",
-            "If it returns ask_user_for instead of saving, ask the user for those the same way",
+            "Called without confirmation_token, it changes nothing and returns a preview",
+            "wait for a clear yes",
+            "never confirm for them",
+            "If they want something changed, call it again without the token, with the new values",
+            "the user may confirm or cancel it there instead: you are then told what they chose",
+            "If it lists problems with values, fix them or ask the user",
+            "When a request takes two or more changes, propose them all as one plan with start_plan",
+            "Once the user approves it, call run_plan once with its plan_id",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
 
         # A call that succeeds is committed...
-        with patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
-            added = call_tool("add_todo", server=server, description=f"{TODO_PREFIX} written")
-        frappe.db.rollback()
+        added = confirmed_call("add_todo", server=server, description=f"{TODO_PREFIX} written")
+        self.assertEqual(
+            {key: last_call_log(WRITER)[key] for key in ("tool", "kind", "result")},
+            {"tool": "add_todo", "kind": "write", "result": "Success"},
+        )
+        frappe.db.rollback()  # the log row too: the request would commit it
         self.assertTrue(frappe.db.exists("ToDo", added["structuredContent"]["name"]))
-        self.assertTrue(json.loads(logger.return_value.info.call_args.args[0])["writes"])
-        # ...and one that fails leaves nothing behind, though Frappe commits the request.
-        failed = call_tool("add_todo_then_fail", server=server, description=f"{TODO_PREFIX} half-written")
+        # ...and one that fails leaves nothing behind but its log row, though Frappe commits the request.
+        failed = confirmed_call("add_todo_then_fail", server=server, description=f"{TODO_PREFIX} half-written")
         self.assertIn("Something went wrong after the ToDo was added", failed["content"][0]["text"])
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} half-written"}))
+        logged = last_call_log(WRITER)
+        self.assertEqual((logged["tool"], logged["result"]), ("add_todo_then_fail", "Error"))
+        self.assertEqual(logged["message"], "Something went wrong after the ToDo was added")
 
         # Users who may not write are told only that, even when they reach the tool.
         frappe.set_user(READER)
@@ -556,12 +660,14 @@ class TestMCP(IntegrationTestCase):
             "Error calling tool 'add_todo': You are not allowed to create or change records through the AI assistant.",
         )
         self.assertFalse(frappe.db.exists("ToDo", {"description": f"{TODO_PREFIX} refused"}))
+        logged = last_call_log(READER)
+        self.assertEqual((logged["tool"], logged["result"], logged["gate"]), ("add_todo", "Denied", "Write access"))
 
     def test_a_hooked_tool_that_cannot_be_added_is_left_out_and_logged(self):
         bad = ("get_document", "undocumented", "NOT_A_TOOL", "missing")
         with hooked_tools("open_todos", *bad, "open_todos"), patch("frappe.log_error") as log_error:
             server = get_server()
-        self.assertEqual(tool_names(server), TOOLS | {"open_todos"})
+        self.assertEqual(tool_names(server), TOOLS | WRITE_TOOLS | {"open_todos"})
         self.assertEqual(
             [call.args[0] for call in log_error.call_args_list],
             [f"MCP tool {SAMPLE_APP_TOOLS}.{name} was not added" for name in bad],
@@ -570,19 +676,7 @@ class TestMCP(IntegrationTestCase):
         result = call_tool("get_document", server=server, doctype="ToDo", name=self.admin_todo)
         self.assertEqual(result["structuredContent"]["data"]["name"], self.admin_todo)
 
-    def test_leave_balance_needs_a_linked_employee(self):
-        frappe.set_user(READER)
-        self.assertIn("No active employee", self.tool_error("leave_balance"))
-
-    # Prompts, guard rails and logging
-
-    def test_prompts_are_listed_and_filled_in(self):
-        prompts = {p["name"] for p in rpc(mcp, "prompts/list")["result"]["prompts"]}
-        self.assertEqual(
-            prompts, {"monthly_billability_review", "capacity_by_business_unit", "project_health_check", "my_week"}
-        )
-        result = rpc(mcp, "prompts/get", {"name": "project_health_check", "arguments": {"project": "PROJ-1"}})["result"]
-        self.assertIn("PROJ-1", result["messages"][0]["content"]["text"])
+    # Guard rails and logging
 
     def test_a_background_report_without_a_stored_run_is_started(self):
         with background_report(stored=None) as enqueue:
@@ -643,23 +737,35 @@ class TestMCP(IntegrationTestCase):
             self.assertEqual(len(self.tool_data("run_report", report=report, limit=1)["rows"]), 1)
             self.assertEqual(len(self.tool_data("run_report", report=report, limit=10)["rows"]), 2)
 
-    def test_call_log_name_comes_from_mcp_settings(self):
-        with mcp_settings(call_log="mcp_audit"), patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
-            self.tool_data("get_current_user")
-        logger.assert_called_with("mcp_audit", allow_site=True)
-
     def test_tool_calls_are_logged(self):
-        with patch("rtcamp_mcp.mcp.access.frappe.logger") as logger:
-            self.tool_data("get_current_user")
-            self.tool_error("run_report", report="ToDo", stored_run="missing")
-        entries = [json.loads(call.args[0]) for call in logger.return_value.info.call_args_list]
+        self.tool_data("get_current_user")
+        logged = last_call_log()
         self.assertEqual(
-            [(e["tool"], e["user"]) for e in entries],
-            [("get_current_user", "Administrator"), ("run_report", "Administrator")],
+            {key: logged[key] for key in ("tool", "kind", "result", "gate", "message")},
+            {"tool": "get_current_user", "kind": "read", "result": "Success", "gate": "", "message": None},
         )
-        self.assertEqual(entries[0]["outcome"], "ok")
-        self.assertIn("runs live", entries[1]["outcome"])
-        self.assertEqual(entries[1]["arguments"], {"report": "ToDo", "stored_run": "missing"})
+
+        # An error, with its message and the record it was about.
+        self.tool_error("run_report", report="ToDo", stored_run="missing")
+        logged = last_call_log()
+        self.assertEqual((logged["result"], logged["ref_doctype"], logged["ref_name"]), ("Error", "Report", "ToDo"))
+        self.assertIn("runs live", logged["message"])
+        self.assertEqual(json.loads(logged["arguments"]), {"report": "ToDo", "stored_run": "missing"})
+
+        # A refusal, with the gate that refused it.
+        frappe.set_user(READER)
+        self.tool_error("get_document", doctype="ToDo", name=self.admin_todo)
+        logged = last_call_log(READER)
+        self.assertEqual(
+            {key: logged[key] for key in ("result", "gate", "ref_doctype", "ref_name")},
+            {"result": "Denied", "gate": "Frappe permission", "ref_doctype": "ToDo", "ref_name": self.admin_todo},
+        )
+
+    def test_a_call_that_cannot_be_logged_still_answers(self):
+        with patch("rtcamp_mcp.mcp.log.arguments_json", side_effect=Exception("log table missing")):
+            with patch("rtcamp_mcp.mcp.log.frappe.log_error") as log_error:
+                self.assertEqual(self.tool_data("get_current_user")["user"], "Administrator")
+        log_error.assert_called_once_with("MCP call to get_current_user was not logged")
 
 
 @contextmanager
@@ -683,6 +789,14 @@ def background_report(stored):
 def mcp_settings(**values):
     """Temporarily use these MCP Settings values (without saving them)."""
     return patch("rtcamp_mcp.mcp.settings.stored_settings", return_value=values)
+
+
+def mcp_lists(**lists: list[dict]):
+    """Temporarily use these lists in MCP Settings, as rows by field, and leave the others empty."""
+    return patch(
+        "rtcamp_mcp.mcp.settings.listed",
+        side_effect=lambda fieldname: [frappe._dict(row) for row in lists.get(fieldname, ())],
+    )
 
 
 def make_user(email: str, roles: list[str]) -> None:

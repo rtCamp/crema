@@ -1,0 +1,225 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-10-15 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "tool",
+  "kind",
+  "user",
+  "client",
+  "client_id",
+  "column_break_result",
+  "result",
+  "gate",
+  "confirmation",
+  "undone_by",
+  "ref_doctype",
+  "ref_name",
+  "plan",
+  "plan_step",
+  "call_section",
+  "duration_ms",
+  "column_break_call",
+  "response_bytes",
+  "details_section",
+  "message",
+  "arguments",
+  "undo_section",
+  "undo"
+ ],
+ "fields": [
+  {
+   "fieldname": "tool",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tool",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Kind",
+   "options": "read\nwrite\nirreversible\ndestructive",
+   "read_only": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "User",
+   "options": "User",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The OAuth client's name, or how the client signed in: API key or session.",
+   "fieldname": "client",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Client",
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "OAuth Client ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_result",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Preview: a tool that changes data returned a preview for the user to confirm, and changed nothing.",
+   "fieldname": "result",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Result",
+   "options": "Success\nPreview\nDenied\nError",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "depends_on": "eval:doc.result=='Denied'",
+   "description": "The check that refused the call.",
+   "fieldname": "gate",
+   "fieldtype": "Select",
+   "label": "Gate",
+   "options": "\nMCP access\nWrite access\nConfirmation\nFrappe permission",
+   "read_only": 1
+  },
+  {
+   "description": "Shared by a preview and the call that confirmed it.",
+   "fieldname": "confirmation",
+   "fieldtype": "Data",
+   "label": "Confirmation ID",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The Confirmation ID of the undo that reverted this change.",
+   "fieldname": "undone_by",
+   "fieldtype": "Data",
+   "label": "Undone By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ref_doctype",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Record Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ref_name",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "label": "Record",
+   "options": "ref_doctype",
+   "read_only": 1
+  },
+  {
+   "description": "The plan the call approved, or whose step it ran.",
+   "fieldname": "plan",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Plan",
+   "read_only": 1
+  },
+  {
+   "depends_on": "plan_step",
+   "fieldname": "plan_step",
+   "fieldtype": "Int",
+   "label": "Plan Step",
+   "read_only": 1
+  },
+  {
+   "fieldname": "call_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Duration (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_call",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "response_bytes",
+   "fieldtype": "Int",
+   "label": "Response Size (Bytes)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "details_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Why the call was refused or failed.",
+   "fieldname": "message",
+   "fieldtype": "Small Text",
+   "label": "Message",
+   "read_only": 1
+  },
+  {
+   "description": "Values of arguments named like passwords, secrets, tokens or keys are masked, and long text is cut.",
+   "fieldname": "arguments",
+   "fieldtype": "Code",
+   "label": "Arguments",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "undo",
+   "fieldname": "undo_section",
+   "fieldtype": "Section Break",
+   "label": "Undo"
+  },
+  {
+   "description": "What undoing this change needs, as the tool recorded it when it made the change.",
+   "fieldname": "undo",
+   "fieldtype": "Code",
+   "label": "Undo",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-10-19 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "rtCamp MCP",
+ "name": "MCP Action Log",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "tool"
+}
