@@ -75,6 +75,9 @@ class MCPTool:
     # calls over and over to refresh what it shows turns this off; calls that are refused or fail
     # are logged whatever it says.
     log_success: ClassVar[bool] = True
+    # Whether the tool is one of the planner's, which plan and apply a site's setup: served only to
+    # users who may use the planner, on sites where it is on (see access.may_use_planner).
+    planner: ClassVar[bool] = False
 
     def execute(self, **arguments: Any) -> Any:
         """Do what the tool does, as the session user, and return a JSON-able result."""

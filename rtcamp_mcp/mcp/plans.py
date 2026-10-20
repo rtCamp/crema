@@ -185,10 +185,15 @@ def plan_title(title: str | None, planned: list) -> str:
 
 
 def step_tools() -> dict[str, MCPTool]:
-    """The tools a step may call: those that change data, but for the plan tools themselves."""
+    """The tools a step may call: those that change data, but for the plan tools themselves and the
+    planner's, which run their own steps and are only for some users (MCPTool.planner)."""
     from rtcamp_mcp.mcp.registry import get_registry
 
-    return {tool.name: tool for tool in get_registry().tools if tool.writes and tool.name not in PLAN_TOOLS}
+    return {
+        tool.name: tool
+        for tool in get_registry().tools
+        if tool.writes and tool.name not in PLAN_TOOLS and not tool.planner
+    }
 
 
 def _plan_step(number: int, proposed: dict, tools: dict[str, MCPTool]) -> tuple[Step, dict]:

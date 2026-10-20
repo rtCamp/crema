@@ -18,6 +18,7 @@ import json
 import frappe
 from frappe import _
 
+from rtcamp_mcp.mcp.access import may_use_planner, not_allowed_to_plan
 from rtcamp_mcp.mcp.changes import record_version
 from rtcamp_mcp.mcp.log import SUCCESS, current_call
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -51,12 +52,16 @@ def find_change(change_id: str, lock: bool = False) -> frappe._dict:
 
 
 def change_tool(row: frappe._dict) -> MCPTool:
-    """The tool that made the change in `row`, as the server has it now."""
+    """The tool that made the change in `row`, as the server has it now. The registry has every
+    tool, whoever the user is, so a change one of the planner's tools made is undone only by users
+    who may use the planner still."""
     from rtcamp_mcp.mcp.registry import get_registry
 
     tool = next((tool for tool in get_registry().tools if tool.name == row.tool), None)
     if tool is None:
         frappe.throw(_("This change can't be undone through the AI assistant."))
+    if tool.planner and not may_use_planner():
+        frappe.throw(not_allowed_to_plan(), frappe.PermissionError)
     return tool
 
 

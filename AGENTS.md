@@ -253,7 +253,11 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.
 - **Roles:** `MCP User` to connect at all, plus `MCP Write User` for the tools that change
-  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. Whitelisted endpoints are gated with `whitelist_for_roles`;
+  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. `MCP Planner` is
+  for the planner's tools (`MCPTool.planner`), served only where **Enable Planner** is on in MCP
+  Settings (`access.may_use_planner`), even to Administrator. Anything that runs another tool's
+  calls for the user, as plan steps and undo do, must not reach the planner's tools without that
+  check. Whitelisted endpoints are gated with `whitelist_for_roles`;
   `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names

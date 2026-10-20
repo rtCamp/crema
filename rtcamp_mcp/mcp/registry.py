@@ -20,7 +20,8 @@ name is already taken, or that can't be served, is left out and recorded in the 
 app's mistake can't break the server; this app's own tools come first, so no app can replace them.
 
 The site's enabled skills (skills.py) are loaded with the tools. Each user gets the server
-instructions, resources and prompts of the skills meant for their roles.
+instructions, resources and prompts of the skills meant for their roles. The planner's tools
+(MCPTool.planner) go only to users who may use the planner.
 
 Loading the tools imports their modules and works out their schemas, so it is done once per site
 in each worker and kept. It is done again when the site's hooks change, or when the registry
@@ -35,7 +36,7 @@ from types import ModuleType
 
 import frappe
 
-from rtcamp_mcp.mcp.access import as_server_tool, can_write
+from rtcamp_mcp.mcp.access import as_server_tool, can_write, may_use_planner
 from rtcamp_mcp.mcp.card import approval_card
 from rtcamp_mcp.mcp.instructions import instructions_for
 from rtcamp_mcp.mcp.server import MCPServer, Prompt, Resource
@@ -64,18 +65,18 @@ REGISTRY_VERSION_KEY = "rtcamp_mcp:registry_version"
 @dataclass
 class Registry:
     """A site's tools and skills, and the servers built from them: one for each combination of
-    whether the user may write and which skills they get."""
+    whether the user may write, whether they may use the planner, and which skills they get."""
 
     key: tuple
     tools: list[MCPTool]
     skills: list[Skill] = field(default_factory=list)
     servers: dict[tuple, MCPServer] = field(default_factory=dict)
 
-    def server(self, may_write: bool, roles: set[str]) -> MCPServer:
+    def server(self, may_write: bool, roles: set[str], may_plan: bool = False) -> MCPServer:
         skills = [skill for skill in self.skills if skill.visible_to(roles)]
-        key = (may_write, tuple(skill.slug for skill in skills))
+        key = (may_write, may_plan, tuple(skill.slug for skill in skills))
         if key not in self.servers:
-            tools = [tool for tool in self.tools if may_write or not tool.writes]
+            tools = [tool for tool in self.tools if (may_write or not tool.writes) and (may_plan or not tool.planner)]
             self.servers[key] = build_server(tools, skills)
         return self.servers[key]
 
@@ -86,9 +87,11 @@ _registries: dict[str, Registry] = {}
 
 def get_server() -> MCPServer:
     """The MCP server for this site and the session user. Only users who may write (can_write) get
-    the tools that change data, so no one is offered a tool they may not call, and each user gets
-    only the skills meant for their roles."""
-    return get_registry().server(can_write(), set(frappe.get_roles()))
+    the tools that change data, and only users who may use the planner (may_use_planner) get its
+    tools, so no one is offered a tool they may not call, and each user gets only the skills meant
+    for their roles. The planner's switch is read on each request, so turning it off or on in MCP
+    Settings takes effect from the next one, without loading the tools again."""
+    return get_registry().server(can_write(), set(frappe.get_roles()), may_use_planner())
 
 
 def get_registry() -> Registry:

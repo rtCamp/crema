@@ -11,6 +11,7 @@ import frappe
 from rtcamp_mcp.mcp.skills import sync_standard_skills
 from rtcamp_mcp.utils.contants import (
     MCP_MANAGER_ROLE,
+    MCP_PLANNER_ROLE,
     MCP_USER_ROLE,
     MCP_WRITE_ROLE,
     SETTINGS_DEFAULTS,
@@ -19,7 +20,7 @@ from rtcamp_mcp.utils.contants import (
 )
 
 # Each role, and whether it gives Desk access: MCP Manager edits skills in Desk.
-MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1}
+MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANNER_ROLE: 0}
 
 
 def after_install():
@@ -31,10 +32,10 @@ def after_install():
 
 def create_mcp_roles():
     """Create the roles that grant access to the MCP server, to creating or changing data
-    through it, and to editing its skills, if they do not exist yet.
+    through it, to editing its skills, and to its planner, if they do not exist yet.
 
-    The first two don't grant desk access, so assigning them never turns a website user into a
-    system user.
+    All but MCP Manager don't grant desk access, so assigning them never turns a website user into
+    a system user.
     """
     for role, desk_access in MCP_ROLES.items():
         if not frappe.db.exists("Role", role):

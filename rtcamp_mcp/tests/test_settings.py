@@ -11,6 +11,7 @@ from rtcamp_mcp.mcp.settings import (
     get_setting,
     hidden_doctypes,
     hidden_fields,
+    planner_enabled,
     read_only_doctypes,
 )
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
@@ -68,6 +69,15 @@ class TestSettings(UnitTestCase):
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
             self.assertEqual(hidden_doctypes(), set())
             self.assertEqual(hidden_fields("User"), set())
+
+    def test_the_planner_is_off_until_an_admin_turns_it_on(self):
+        self.assertEqual(frappe.get_meta(SETTINGS_DOCTYPE).get_field("enable_planner").default, "0")
+        for value, enabled in ((None, False), (0, False), (1, True)):
+            settings = frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "enable_planner": value})
+            with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings):
+                self.assertEqual(planner_enabled(), enabled, value)
+        with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
+            self.assertFalse(planner_enabled())
 
 
 class TestCreateMCPSettings(IntegrationTestCase):

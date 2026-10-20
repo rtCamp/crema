@@ -1,6 +1,6 @@
 """
-Limits of the MCP server, and the lists that keep data from the AI, set in MCP Settings
-(/app/mcp-settings).
+Limits of the MCP server, the lists that keep data from the AI, and whether the planner is on, set
+in MCP Settings (/app/mcp-settings).
 
 A limit falls back to its default in `rtcamp_mcp.utils.contants` when MCP Settings has no valid
 value for it, for example on a site not yet migrated since the DocType was added. A list has no
@@ -41,6 +41,16 @@ def hidden_doctypes() -> frozenset[str]:
 def hidden_fields(doctype: str) -> frozenset[str]:
     """The fields of `doctype` that no tool returns, filters or sorts on."""
     return frozenset(row.fieldname for row in listed("hidden_fields") if row.document_type == doctype)
+
+
+def planner_enabled() -> bool:
+    """Whether an admin has turned the planner on for this site (see access.may_use_planner). It is
+    off until they do, and on a site not yet migrated since the switch was added."""
+    try:
+        settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
+    except frappe.DoesNotExistError:
+        return False
+    return bool(cint(settings.get("enable_planner")))
 
 
 def listed(fieldname: str) -> list:

@@ -27,8 +27,9 @@ bench --site <site> install-app rtcamp_mcp
 | **MCP User** | Connecting and using the tools. Every request without it gets HTTP 403, even for System Managers (Administrator needs no role). |
 | **MCP Write User** | Together with MCP User: the [tools that change data](#changing-data). |
 | **MCP Manager** | Adding and editing [skills](#skills) in Desk. |
+| **MCP Planner** | Together with MCP User: the planner's tools, which plan and apply a site's setup from a client's requirements. Served only where **Enable Planner** is on in MCP Settings, even to Administrator. Its tools that change data need MCP Write User as well. |
 
-Both roles are created on install and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
+The roles are created on install and migrate, and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
 
 ## Connecting a client
 
@@ -258,6 +259,7 @@ class CompleteTask(MCPTool):
 - **Keep it short:** what the tool does and what each argument takes. Every conversation carries every tool's description, while a guide (a Resource skill) is read only when needed, so how and when to use the tool go in a guide.
 - **`kind`** says what the tool does to data: `read` (the default), `write`, `irreversible` (can't be undone, such as submitting) or `destructive` (deletes or removes). It sets the annotations clients see.
 - **Read tools** need MCP User and run in a read-only transaction.
+- **`planner = True`** marks one of the planner's tools: it also needs MCP Planner, on a site where **Enable Planner** is on, and only those users are offered it. Plans can't run it as a step.
 - **Every other kind** also needs MCP Write User, and only those users are offered it. It runs only once the user has confirmed its preview. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.
 - **`preview()`** describes the change the user confirms. It takes `execute()`'s arguments, runs read-only, and should check the permission `execute()` will need, as `record_preview` does. Child rows go in `make_table()`. Without one, the user is shown the tool's arguments as they are.
 - **Return the ERP link** to what changed, as `form_url` for a record (`frappe.utils.get_url_to_form`).
@@ -359,12 +361,13 @@ System Managers set the limits, and what the AI may change or read, in **MCP Set
 | Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | DocTypes the AI may read but never create, change, submit, cancel or delete |
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | DocTypes no tool reads, lists or searches, even for users who may read them |
 | Hidden Fields | User: reset_password_key | Fields no tool returns, filters or sorts on, even for users who may read them |
+| Enable Planner | Off | Serves the planner's tools to users with the MCP Planner role. Turn it on only on demo and staging sites |
 
 The `rtcamp_mcp` block in `site_config.json` is no longer read.
 
 ## Action log
 
-Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. The one exception is `get_plan_progress`, which the approval card calls every few seconds while a plan runs: its calls are logged only when they are refused or fail. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so are the plan's approval, as `start_plan`, and each call that ran it, as `run_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. The one exception is `get_plan_progress`, which the approval card calls every few seconds while a plan runs: its calls are logged only when they are refused or fail. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call (MCP access, Write access, Planner, Confirmation or Frappe permission); or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so are the plan's approval, as `start_plan`, and each call that ran it, as `run_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
 
 Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 

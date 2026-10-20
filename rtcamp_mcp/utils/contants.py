@@ -24,6 +24,9 @@ MCP_USER_ROLE = "MCP User"
 MCP_WRITE_ROLE = "MCP Write User"
 # Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
 MCP_MANAGER_ROLE = "MCP Manager"
+# And this one, with MCP User, for the planner's tools, which plan and apply a site's setup. They
+# are served only on sites where an admin has turned the planner on in MCP Settings.
+MCP_PLANNER_ROLE = "MCP Planner"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.
