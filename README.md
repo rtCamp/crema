@@ -289,6 +289,7 @@ This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
 | `list-documents` | Resource | Filters, paging, drafts versus submitted (`list_documents`) |
 | `count-and-aggregate` | Resource | Counts, totals and trends (`count_documents`, `aggregate_documents`) |
 | `search-records` | Resource | Finding a record's ID (`search_documents`, `global_search`, `get_tree`) |
+| `find-test-records` | Resource | Telling test, dummy and sample records from real ones, for finding or cleaning them up |
 | `read-a-record` | Resource | A record, its history and its links |
 | `run-reports` | Resource | Saved reports, including background ones |
 | `comments-assignments-tags` | Resource | Comments, assignments, tags and notifications (MCP Write User only) |
