@@ -49,6 +49,14 @@ def submit(name: str) -> dict:
     return {"tool": "submit_document", "arguments": {"doctype": ORDER, "name": name}}
 
 
+def cancel(name: str) -> dict:
+    return {"tool": "cancel_document", "arguments": {"doctype": ORDER, "name": name}}
+
+
+def delete(name: str) -> dict:
+    return {"tool": "delete_document", "arguments": {"doctype": ORDER, "name": name}}
+
+
 class TestPlans(IntegrationTestCase):
     @classmethod
     def setUpClass(cls):
@@ -206,6 +214,40 @@ class TestPlans(IntegrationTestCase):
             "in itself: Computed: x.",
         )
         self.assertNotIn("Computed", [detail["label"] for detail in second["details"]])
+
+    def test_a_plan_removes_what_links_to_a_record_before_the_record(self):
+        # Each step is checked before approval as it will be when it's reached: after the steps before it.
+        target = make_order("Target")
+        linked = make_order("Links to the target", previous_order=target)
+        self.confirm_each(self.approve([delete(linked), delete(target)]))
+        self.assertFalse(frappe.db.exists(ORDER, {"name": ["in", [target, linked]]}))
+
+        # Cancelling waits on the submitted records that link to it, cancelled before it.
+        first = make_order("Cancelled last", docstatus=1)
+        second = make_order("Cancelled first", previous_order=first, docstatus=1)
+        self.confirm_each(self.approve([cancel(second), cancel(first)]))
+        self.assertEqual(frappe.db.get_value(ORDER, first, "docstatus"), 2)
+
+        # A record a step only cancels still links to the record, which can't be deleted then.
+        kept = make_order("Kept")
+        linker = make_order("Links once cancelled", previous_order=kept, docstatus=1)
+        steps = [cancel(linker), delete(kept)]
+        self.refused("start_plan", "Step 2: Cannot delete or cancel because", linker, steps=steps)
+        # Nor is a record deleted before what links to it.
+        other = make_order("Other target")
+        steps = [delete(other), delete(make_order("Links to the other", previous_order=other))]
+        self.refused("start_plan", "Step 1: Cannot delete or cancel because", steps=steps)
+
+    def confirm_each(self, plan: dict) -> dict:
+        """Run the plan, confirming each step that asks again, as the user would."""
+        ran = self.run_plan(plan)
+        while ran.get("status") in ("awaiting_confirmation", "running"):
+            if ran.get("status") == "running":
+                ran = self.run_plan(plan)
+                continue
+            ran = self.run_plan(plan, confirmation_token=ran["confirmation_token"])
+        self.assertEqual(ran["status"], "finished", ran)
+        return ran
 
     def test_an_approved_plan_runs_in_one_call_up_to_a_step_that_asks_again(self):
         existing = make_order("Existing")
@@ -412,6 +454,16 @@ class TestPlans(IntegrationTestCase):
         plan = self.approve(undo_all)
         self.assertEqual(self.run_plan(plan)["status"], "finished")
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["like", "Undo me%"]}))
+
+    def test_undoing_a_plan_deletes_what_links_to_a_record_first(self):
+        made = self.run_plan(
+            self.approve([create("Undo parent"), create("Undo child", previous_order="{{step1.name}}")])
+        )
+        parent, child = (step["result"] for step in made["steps"])
+        # The child links to the parent: undone first, the parent's undo is checked as it will be then.
+        undo_all = [{"tool": "undo_change", "arguments": {"change_id": step["change_id"]}} for step in (child, parent)]
+        self.assertEqual(self.run_plan(self.approve(undo_all))["status"], "finished")
+        self.assertFalse(frappe.db.exists(ORDER, {"name": ["in", [parent["name"], child["name"]]]}))
 
     def test_only_users_who_may_write_get_the_plan_tools(self):
         frappe.set_user(NO_WRITE_ROLE)

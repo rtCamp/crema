@@ -342,6 +342,26 @@ class TestDocumentTools(IntegrationTestCase):
         self.assertNotIn("<", text)  # Frappe's links to those records, as text
         self.assertEqual(frappe.db.get_value(ORDER, first, "docstatus"), 1)
 
+    def test_what_links_to_a_record_decides_how_it_is_removed(self):
+        # As the guide delete-or-cancel-records tells the AI. Cancelling waits only on the submitted
+        # records that link to it: a draft that links to it doesn't stop it.
+        first = make_order("Chain 1", docstatus=1)
+        second = make_order("Chain 2", previous_order=first, docstatus=1)
+        make_order("Chain draft", previous_order=first)
+        self.refused("cancel_document", second, doctype=ORDER, name=first)
+        self.confirm("cancel_document", doctype=ORDER, name=second)
+        self.assertEqual(self.confirm("cancel_document", doctype=ORDER, name=first)["docstatus"], "Cancelled")
+
+        # Deleting waits on every record that links to it, a cancelled one too.
+        draft = make_order("Kept by links")
+        linked_draft = make_order("Links as a draft", previous_order=draft)
+        cancelled = make_order("Links once cancelled", previous_order=draft, docstatus=1)
+        self.confirm("cancel_document", doctype=ORDER, name=cancelled)
+        self.refused("delete_document", "Cannot delete or cancel because", doctype=ORDER, name=draft)
+        self.confirm("delete_document", doctype=ORDER, name=linked_draft)
+        self.refused("delete_document", cancelled, doctype=ORDER, name=draft)
+        self.assertTrue(frappe.db.exists(ORDER, draft))
+
     def test_delete_a_draft_keeps_a_copy_in_deleted_documents(self):
         name = make_order("Doomed")
         preview = self.ask("delete_document", doctype=ORDER, name=name)["preview"]

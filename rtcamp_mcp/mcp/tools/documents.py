@@ -14,7 +14,7 @@ import json
 import frappe
 from frappe import _
 from frappe.model import table_fields
-from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
+from frappe.model.delete_doc import get_dynamic_linked_docs, get_linked_docs, raise_link_exists_exception
 from frappe.model.document import Document
 from frappe.model.workflow import get_workflow_name
 from frappe.query_builder.functions import Count
@@ -33,6 +33,7 @@ from rtcamp_mcp.mcp.changes import (
     values_preview,
     writable_document,
 )
+from rtcamp_mcp.mcp.plans import removed_before
 from rtcamp_mcp.mcp.preview import make_preview, new_record_subject, record_details, record_of, record_tables
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
@@ -300,6 +301,9 @@ class CreateDocument(MCPTool):
         doc = _created_draft(doctype, name, modified)
         return _record_preview(_("Delete {0}").format(_(doctype)), doc, _("This undoes creating it."))
 
+    def undo_removal(self, doctype: str, name: str, **undo) -> tuple[str, str, str]:
+        return doctype, name, "Delete"
+
     def undo(self, doctype: str, name: str, modified: str) -> dict:
         doc = _created_draft(doctype, name, modified)
         frappe.delete_doc(doc.doctype, doc.name)
@@ -405,6 +409,9 @@ class SubmitDocument(MCPTool):
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
 
+    def undo_removal(self, doctype: str, name: str, **undo) -> tuple[str, str, str]:
+        return doctype, name, "Cancel"
+
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _submitted_to_cancel(doctype, name, modified)
         note = _("This undoes submitting it. The record stays, marked Cancelled, and can then be amended.")
@@ -439,12 +446,15 @@ class CancelDocument(MCPTool):
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _lifecycle_document(doctype, name, "cancel")
-        doc.check_no_back_links_exist()
+        _check_not_linked(doc, "Cancel")
         note = _("The record stays, marked Cancelled. Undoing it amends it into a new Draft copy.")
         return _record_preview(_("Cancel {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
+
+    def planned_removal(self, doctype: str, name: str) -> tuple[str, str, str]:
+        return doctype, name, "Cancel"
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _cancelled_to_amend(doctype, name, modified)
@@ -491,13 +501,15 @@ class DeleteDocument(MCPTool):
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _draft_document(doctype, name)
-        check_if_doc_is_linked(doc)
-        check_if_doc_is_dynamically_linked(doc)
+        _check_not_linked(doc, "Delete")
         note = _("A copy is kept in Deleted Documents, which undoing it restores.")
         return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
+
+    def planned_removal(self, doctype: str, name: str) -> tuple[str, str, str]:
+        return doctype, name, "Delete"
 
     def undo_preview(self, doctype: str, name: str, deleted_document: str) -> dict:
         doc = _deleted_draft(doctype, name, deleted_document)
@@ -535,6 +547,20 @@ def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
     return doc
 
 
+def _check_not_linked(doc: Document, method: str) -> None:
+    """Raise, as Frappe does, if a record that links to `doc` stops deleting it or cancelling it
+    (`method` "Delete" or "Cancel"). While a plan is checked before approval, a record a step before
+    this one deletes doesn't count, nor, for cancelling, one it cancels (see plans.removed_before).
+    A cancelled record still stops deleting the record it links to."""
+    for link in get_linked_docs(doc, method) + get_dynamic_linked_docs(doc, method):
+        removed = removed_before(link["reference_doctype"], link["reference_docname"])
+        if removed == "Delete" or (removed == "Cancel" and method == "Cancel"):
+            continue
+        raise_link_exists_exception(
+            doc, link["reference_doctype"], link["reference_docname"], link.get("at_position", "")
+        )
+
+
 def _draft_document(doctype: str, name: str) -> Document:
     if get_writable_meta(doctype).issingle:
         frappe.throw(_("A settings page can't be deleted."))
@@ -548,8 +574,7 @@ def _created_draft(doctype: str, name: str, modified: str) -> Document:
     """The record the AI created, to delete it, once nothing has changed it or links to it since."""
     check_unchanged(doctype, name, modified)
     doc = _draft_document(doctype, name)
-    check_if_doc_is_linked(doc)
-    check_if_doc_is_dynamically_linked(doc)
+    _check_not_linked(doc, "Delete")
     return doc
 
 
@@ -557,7 +582,7 @@ def _submitted_to_cancel(doctype: str, name: str, modified: str) -> Document:
     """The record the AI submitted, to cancel it, once nothing has changed it since."""
     check_unchanged(doctype, name, modified)
     doc = _lifecycle_document(doctype, name, "cancel")
-    doc.check_no_back_links_exist()
+    _check_not_linked(doc, "Cancel")
     return doc
 
 

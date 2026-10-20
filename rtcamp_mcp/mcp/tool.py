@@ -109,6 +109,17 @@ class MCPTool:
         a plan that would stop at it. A value that comes from an earlier step is given as None. The
         step's own preview checks it in full when it runs."""
 
+    def planned_removal(self, **arguments: Any) -> tuple[str, str, str] | None:
+        """For a call that deletes or cancels a record: its DocType, its name and "Delete" or
+        "Cancel", so the steps after it in a plan are checked before approval as they will be once
+        it is done: a record it deletes or cancels no longer stops them (see plans.removed_before)."""
+        return None
+
+    def undo_removal(self, **undo: Any) -> tuple[str, str, str] | None:
+        """For a tool whose undo deletes or cancels a record, as planned_removal() says it of the undo
+        (see undo_change)."""
+        return None
+
     def asks_again_in_plan(self, **arguments: Any) -> bool:
         """Whether this call, as a step of a plan the user approved, still asks them to confirm it
         when the step is reached. Creates and updates (kind write) run on the plan's approval; what

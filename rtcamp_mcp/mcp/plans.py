@@ -6,7 +6,10 @@ data and its arguments, in the order they run. The plan's preview is each step's
 as the tool checks it, so the user sees every change before approving any of them. A step that uses
 an earlier step's result, such as the name of the record step 1 creates ("{{step1.name}}"), is
 checked as far as it can be without that result (MCPTool.check_planned), such as which fields it
-sets, and in full when it runs; its preview shows what it is given.
+sets, and in full when it runs; its preview shows what it is given. Each step is checked as it will
+be once the steps before it are done: a record an earlier step deletes or cancels
+(MCPTool.planned_removal) no longer stops it (removed_before()), so a plan can remove what links to
+a record, then the record.
 
 Once the user confirms the plan, it is kept here, in Redis, for the user who approved it, and
 run_plan runs its steps in order, in one call, as far as they go: the approval card makes that call
@@ -61,6 +64,9 @@ PLAN_ID_LENGTH = 16
 REFERENCE = re.compile(r"\{\{\s*step(\d+)\.(\w+)\s*\}\}")
 # The tools that run plans, which can't be steps of one.
 PLAN_TOOLS = frozenset({"start_plan", "run_plan"})
+# In frappe.flags while a plan's steps are checked before approval: the records the steps checked so
+# far delete or cancel, as {(doctype, name): "Delete" or "Cancel"} (see removed_before()).
+PLANNED_REMOVALS = "mcp_planned_removals"
 
 # What has come of a plan, and of each of its steps.
 RUNNING, FINISHED, STOPPED, REPLACED = "running", "finished", "stopped", "replaced"
@@ -123,15 +129,30 @@ def plan_steps(steps: list[dict]) -> list[tuple[Step, dict]]:
         )
     tools = step_tools()
     planned, problems, denied = [], [], False
-    for number, proposed in enumerate(steps, 1):
-        try:
-            planned.append(_plan_step(number, proposed, tools))
-        except (frappe.ValidationError, frappe.PermissionError) as e:
-            denied = denied or isinstance(e, frappe.PermissionError)
-            problems.append(_("Step {0}: {1}").format(number, with_message(e)))
+    removals = frappe.flags[PLANNED_REMOVALS] = {}
+    try:
+        for number, proposed in enumerate(steps, 1):
+            try:
+                step, preview = _plan_step(number, proposed, tools)
+            except (frappe.ValidationError, frappe.PermissionError) as e:
+                denied = denied or isinstance(e, frappe.PermissionError)
+                problems.append(_("Step {0}: {1}").format(number, with_message(e)))
+                continue
+            planned.append((step, preview))
+            removal = None if step.uses else tools[step.tool].planned_removal(**step.arguments)
+            if removal:
+                removals[removal[:2]] = removal[2]
+    finally:
+        frappe.flags[PLANNED_REMOVALS] = None
     if problems:
         frappe.throw("\n".join(problems), frappe.PermissionError if denied else frappe.ValidationError)
     return planned
+
+
+def removed_before(doctype: str, name: str) -> str | None:
+    """While a plan's steps are checked before approval: "Delete" or "Cancel" if a step before the
+    one being checked deletes or cancels the record, so its checks count it as done."""
+    return (frappe.flags.get(PLANNED_REMOVALS) or {}).get((doctype, name))
 
 
 def plan_preview(title: str | None, planned: list[tuple[Step, dict]]) -> dict:
