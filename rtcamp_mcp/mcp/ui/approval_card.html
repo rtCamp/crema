@@ -61,12 +61,15 @@
   dt { flex: none; max-width: 45%; color: var(--color-text-tertiary); }
   dd { margin: 0; min-width: 0; text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   #tables { display: flex; flex-direction: column; gap: 14px; }
-  h2 { margin: 0 0 6px; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--color-text-tertiary); }
-  .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--color-border-primary); text-align: left; vertical-align: top; }
-  th { font-weight: var(--font-weight-medium); color: var(--color-text-tertiary); white-space: nowrap; }
-  td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  h2 { margin: 0 0 6px; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--color-text-secondary); }
+  /* Child rows, as a grid like the form's: as wide as its values, up to a cap per column, in a frame
+     that scrolls sideways when it is wider than the card. */
+  .scroll { overflow-x: auto; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { max-width: 16em; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--color-background-secondary); font-size: 12px; font-weight: var(--font-weight-medium); color: var(--color-text-secondary); white-space: nowrap; }
+  td { border-top: 1px solid var(--color-border-primary); white-space: pre-wrap; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
+  .step-body table { font-size: 12px; }
   .more { margin: 6px 0 0; font-size: 12px; color: var(--color-text-tertiary); }
   /* An approved plan: how many of its steps are done, and a bar that fills as they are. */
   .progress { display: flex; flex-direction: column; gap: 6px; }
