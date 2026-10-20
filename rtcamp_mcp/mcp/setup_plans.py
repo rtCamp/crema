@@ -1,0 +1,98 @@
+"""
+The planner: setup plans the AI makes from a client's requirements, which a consultant applies to a
+site one section at a time (see the MCP Setup Plan and MCP Setup Step DocTypes).
+
+A plan lists the client's requirements, each with the quote and page it comes from, its sections,
+and the steps that meet the requirements. The AI chooses the sections, by type of change or by area
+of the business, and their order. A step makes changes to records of one DocType in one section,
+such as four Custom Fields of Sales Invoice, each change a create_document or update_document call.
+A step may also be one the consultant does by hand (Manual) or a developer builds (Needs
+development), which the planner shows but never runs.
+
+Sections are applied in the plan's order, and the steps of a section by position, so each change
+finds what the ones before it made. A change may use what an earlier step made: "{{S-07.name}}" in
+its arguments stands for the name of the record step S-07 makes, and "{{S-07.2.name}}" for that of
+its second change, when it has several.
+"""
+
+import json
+import re
+from typing import Any
+
+import frappe
+from frappe import _
+
+from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, SETUP_SECTION_DOCTYPE
+
+# What a step is: changes the planner makes, or work it only describes.
+CHANGE, MANUAL, NEEDS_DEVELOPMENT = "Change", "Manual", "Needs development"
+# The tools a change calls.
+CHANGE_TOOLS = ("create_document", "update_document")
+# Where a step or a change stands. A step whose changes are only partly applied is Partly applied.
+PROPOSED, APPLIED, PARTLY_APPLIED, FAILED, REVERTED, SKIPPED = (
+    "Proposed",
+    "Applied",
+    "Partly applied",
+    "Failed",
+    "Reverted",
+    "Skipped",
+)
+# What a change would do to the site, as it stood when the plan was saved.
+SITE_NEW, SITE_CHANGE, SITE_EXISTS = "New", "Change", "Exists"
+
+# A step's ID within its plan, e.g. "S-07".
+STEP_ID = re.compile(r"^S-\d+$")
+# "{{S-07.name}}", or "{{S-07.2.name}}" for the second change of step S-07: a value of the record an
+# earlier step makes.
+REFERENCE = re.compile(r"\{\{\s*(S-\d+)(?:\.(\d+))?\.(\w+)\s*\}\}")
+
+
+def references(value: Any) -> set[tuple[str, int | None]]:
+    """The earlier steps' records a change's arguments use, as (step ID, change number or None)."""
+    if isinstance(value, str):
+        return {(step_id, int(number) if number else None) for step_id, number, _key in REFERENCE.findall(value)}
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return set().union(*(references(item) for item in value))
+    return set()
+
+
+def plan_sections(plan: str) -> list[str]:
+    """The plan's sections, in the order they are applied."""
+    return frappe.get_all(
+        SETUP_SECTION_DOCTYPE,
+        {"parenttype": SETUP_PLAN_DOCTYPE, "parent": plan},
+        pluck="section",
+        order_by="idx",
+    )
+
+
+def run_order(sections: list[str], section: str, position: int) -> tuple[int, int]:
+    """Where a step comes in the order a plan's steps are applied: by its section's place among the
+    plan's `sections`, then by position."""
+    return sections.index(section), position
+
+
+def change_arguments(row: Any, step_id: str) -> dict:
+    """A change's arguments, from the JSON its row keeps, or raise."""
+    try:
+        arguments = json.loads(row.arguments or "")
+    except ValueError:
+        arguments = None
+    if not isinstance(arguments, dict):
+        frappe.throw(_("Change {0} of step {1}: its arguments must be a JSON object.").format(row.idx, step_id))
+    return arguments
+
+
+def same_arguments(one: str | None, other: str | None) -> bool:
+    """Whether two changes' arguments, as their rows keep them, are the same, however laid out."""
+    try:
+        return json.loads(one or "null") == json.loads(other or "null")
+    except ValueError:
+        return one == other
+
+
+def listed_ids(text: str | None) -> list[str]:
+    """The IDs in a list of them separated by commas, e.g. "R-03, R-04"."""
+    return [item.strip() for item in (text or "").split(",") if item.strip()]

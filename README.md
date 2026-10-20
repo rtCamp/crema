@@ -418,6 +418,6 @@ rtcamp_mcp
 │       └── plans.py         # start_plan, run_plan, and get_plan_progress for the card
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
-├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes
+├── rtcamp_mcp         # the MCP Settings, MCP Skill, MCP Action Log and setup plan DocTypes
 └── tests
 ```

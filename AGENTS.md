@@ -357,5 +357,6 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
 | `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, and `confirmation` (the approval card's Decline) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill and MCP Action Log DocTypes, and their child tables |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill, MCP Action Log, MCP Setup Plan and MCP Setup Step DocTypes, and their child tables |
+| `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, and the earlier records a step uses |
 | `rtcamp_mcp/tests/` | Tests |

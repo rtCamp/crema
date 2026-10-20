@@ -1,0 +1,115 @@
+# Copyright (c) 2026, rtCamp and contributors
+# For license information, please see license.txt
+
+"""
+A setup plan the planner applies (see mcp/setup_plans.py): a client's requirements, each with the
+quote and page it comes from, and the sections it is applied in, in order. Its steps are MCP Setup
+Step records, which name their section, and the requirements they meet by their IDs.
+"""
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+
+from rtcamp_mcp.mcp.setup_plans import APPLIED, change_arguments, listed_ids
+from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
+
+
+class MCPSetupPlan(Document):
+    # begin: auto-generated types
+    # This code is auto-generated. Do not modify anything in this block.
+
+    from typing import TYPE_CHECKING
+
+    if TYPE_CHECKING:
+        from frappe.types import DF
+
+        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_requirement.mcp_setup_requirement import MCPSetupRequirement
+        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_section.mcp_setup_section import MCPSetupSection
+
+        client: DF.Data | None
+        domain: DF.Data | None
+        requirements: DF.Table[MCPSetupRequirement]
+        sections: DF.Table[MCPSetupSection]
+        summary: DF.SmallText | None
+        title: DF.Data
+    # end: auto-generated types
+
+    def validate(self) -> None:
+        ids = unique(self.requirements, "requirement_id", _("Requirement {0} is listed twice."))
+        sections = unique(self.sections, "section", _("Section {0} is listed twice."))
+        # The order they are listed in is the order they are applied in, however the list was made.
+        for idx, row in enumerate(self.sections, 1):
+            row.idx = idx
+        if self.is_new():
+            return
+        if missing := sorted(self.requirements_of_steps() - ids):
+            frappe.throw(_("Steps meet requirements {0}, so they stay in the plan.").format(", ".join(missing)))
+        steps = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": self.name}, ["name", "section"])
+        if missing := sorted({step.section for step in steps} - sections):
+            frappe.throw(_("Steps are in sections {0}, so they stay in the plan.").format(", ".join(missing)))
+        self.check_steps_in_new_order([step.name for step in steps])
+
+    def check_steps_in_new_order(self, steps: list[str]) -> None:
+        """Once the sections are put in another order, check again that each step uses only records
+        of steps applied before it."""
+        order = [row.section for row in self.sections]
+        before = self.get_doc_before_save()
+        if before and [row.section for row in before.sections] == order:
+            return
+        for name in steps:
+            step = frappe.get_doc(SETUP_STEP_DOCTYPE, name)
+            step.validate_references([change_arguments(row, step.step_id) for row in step.changes], order)
+
+    def on_trash(self) -> None:
+        """Delete the plan's steps with it, unless some of their changes are applied: those are
+        reverted first, so the plan keeps the record of what the planner changed."""
+        steps = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": self.name}, ["name", "step_id"])
+        applied = applied_steps([step.name for step in steps])
+        if applied:
+            step_ids = sorted(step.step_id for step in steps if step.name in applied)
+            frappe.throw(_("Steps {0} are applied: revert them before deleting the plan.").format(", ".join(step_ids)))
+        for step in steps:
+            # Part of deleting the plan, which the user may.
+            frappe.delete_doc(SETUP_STEP_DOCTYPE, step.name, ignore_permissions=True)
+
+    def requirements_of_steps(self) -> set[str]:
+        """The IDs of the requirements the plan's steps say they meet."""
+        steps = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": self.name}, ["name", "requirement_ids"])
+        ids = {item for step in steps for item in listed_ids(step.requirement_ids)}
+        if steps:
+            ids |= set(
+                frappe.get_all(
+                    SETUP_CHANGE_DOCTYPE,
+                    {"parenttype": SETUP_STEP_DOCTYPE, "parent": ("in", [step.name for step in steps])},
+                    pluck="requirement_id",
+                )
+            )
+        ids.discard(None)
+        ids.discard("")
+        return ids
+
+
+def unique(rows: list, fieldname: str, twice: str) -> set[str]:
+    """The values of `fieldname` in `rows`, trimmed, or raise with `twice` if one is there twice."""
+    seen = set()
+    for row in rows:
+        value = (row.get(fieldname) or "").strip()
+        row.set(fieldname, value)
+        if value in seen:
+            frappe.throw(twice.format(value))
+        seen.add(value)
+    return seen
+
+
+def applied_steps(steps: list[str]) -> set[str]:
+    """Those of `steps` with a change that is applied."""
+    if not steps:
+        return set()
+    return set(
+        frappe.get_all(
+            SETUP_CHANGE_DOCTYPE,
+            {"parenttype": SETUP_STEP_DOCTYPE, "parent": ("in", steps), "status": APPLIED},
+            pluck="parent",
+        )
+    )
