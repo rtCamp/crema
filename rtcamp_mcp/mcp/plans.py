@@ -281,7 +281,7 @@ def start(plan: Plan) -> None:
     """Keep the plan the user has just approved, which ends their earlier one, if it is running."""
     active = KEY_PREFIX + ACTIVE + plan.user
     previous = frappe.cache.get_value(active, expires=True, use_local_cache=False)
-    if previous and (earlier := _load(previous)) and earlier.status == RUNNING:
+    if previous and (earlier := load_plan(previous)) and earlier.status == RUNNING:
         earlier.status = REPLACED
         save_plan(earlier)
     save_plan(plan)
@@ -295,7 +295,7 @@ def new_plan(title: str | None, planned: list[tuple[Step, dict]]) -> Plan:
 
 def get_plan(plan_id: str) -> Plan:
     """The session user's plan, or raise."""
-    plan = _load(plan_id)
+    plan = load_plan(plan_id)
     if plan is None or plan.user != frappe.session.user:
         frappe.throw(_("There is no plan {0} of yours.").format(plan_id), frappe.DoesNotExistError)
     return plan
@@ -334,7 +334,7 @@ def claim(plan: Plan, step: Step) -> None:
     """Mark the step as being run by this call, or raise if another call is running it."""
     # set_value can't set a key only if it isn't set, so this sets the key it would, with the site's
     # prefix, in a pipeline.
-    key = frappe.cache.make_key(f"{KEY_PREFIX}{CLAIMED}{plan.plan_id}:{step.number}")
+    key = claim_key(plan, step)
     with frappe.cache.pipeline() as pipe:
         pipe.set(key, 1, nx=True, ex=CLAIM_SECONDS)
         (claimed,) = pipe.execute()
@@ -343,6 +343,11 @@ def claim(plan: Plan, step: Step) -> None:
     # Kept at once, whatever comes of the call's transaction, so the approval card shows it running.
     step.status = IN_PROGRESS
     save_plan(plan)
+
+
+def claim_key(plan: Plan, step: Step) -> str:
+    """The Redis key, with the site's prefix, that marks the step as being run."""
+    return frappe.cache.make_key(f"{KEY_PREFIX}{CLAIMED}{plan.plan_id}:{step.number}")
 
 
 def run_step(plan: Plan, step: Step) -> None:
@@ -507,7 +512,8 @@ def _result_record(step: Step) -> tuple | None:
     return (result.get("doctype"), result.get("name")) if result.get("doctype") else None
 
 
-def _load(plan_id: str) -> Plan | None:
+def load_plan(plan_id: str) -> Plan | None:
+    """The plan, whoever approved it, or None once it is no longer kept."""
     data = frappe.cache.get_value(KEY_PREFIX + plan_id, expires=True, use_local_cache=False)
     if not isinstance(data, dict):
         return None

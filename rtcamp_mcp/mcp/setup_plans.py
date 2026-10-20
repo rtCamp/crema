@@ -39,6 +39,9 @@ PROPOSED, APPLIED, PARTLY_APPLIED, FAILED, REVERTED, SKIPPED = (
 )
 # What a change would do to the site, as it stood when the plan was saved.
 SITE_NEW, SITE_CHANGE, SITE_EXISTS = "New", "Change", "Exists"
+# Values a new record of these DocTypes gets unless the change gives its own: what the consultant
+# approves is meant to work once applied, and Frappe creates a Client Script disabled.
+CREATE_DEFAULTS = {"Client Script": {"enabled": 1}}
 
 # A step's ID within its plan, e.g. "S-07".
 STEP_ID = re.compile(r"^S-\d+$")

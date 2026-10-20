@@ -36,10 +36,15 @@ def get_setting(name: str):
 
 def plan_run_seconds() -> float:
     """How long one call applying a section of a setup plan runs before it stops, to be called again:
-    worked out from the web server's request timeout (http_timeout in the site config, which bench
-    starts the web server with) and the AI client's cut-off for a tool call, so it needs no setting."""
-    http_timeout = cint(frappe.conf.get("http_timeout")) or DEFAULT_HTTP_TIMEOUT
-    return RUN_TIME_SHARE * min(http_timeout, CLIENT_CALL_SECONDS)
+    worked out from the web server's request timeout and the AI client's cut-off for a tool call, so
+    it needs no setting."""
+    return RUN_TIME_SHARE * min(request_timeout(), CLIENT_CALL_SECONDS)
+
+
+def request_timeout() -> int:
+    """The web server's request timeout, in seconds: http_timeout in the site config, which bench
+    starts the web server with. No request runs longer."""
+    return cint(frappe.conf.get("http_timeout")) or DEFAULT_HTTP_TIMEOUT
 
 
 def read_only_doctypes() -> frozenset[str]:

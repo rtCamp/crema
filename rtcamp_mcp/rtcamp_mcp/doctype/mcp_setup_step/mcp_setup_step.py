@@ -21,6 +21,7 @@ from frappe.model.document import Document
 from rtcamp_mcp.mcp.setup_plans import (
     APPLIED,
     CHANGE,
+    CREATE_DEFAULTS,
     STEP_ID,
     change_arguments,
     listed_ids,
@@ -72,6 +73,7 @@ class MCPSetupStep(Document):
         ):
             frappe.throw(_("The plan has a step {0} already.").format(self.step_id))
         self.keep_applied_changes()
+        self.wait_for_running_section()
         self.validate_kind()
         sections = plan_sections(self.plan)
         self.section = (self.section or "").strip()
@@ -105,6 +107,19 @@ class MCPSetupStep(Document):
                         row.idx, self.step_id
                     )
                 )
+
+    def wait_for_running_section(self) -> None:
+        """Refuse edits to a step whose section is being applied, but for the runner's own: what runs
+        is what the user approved."""
+        if self.flags.from_runner or self.is_new():
+            return
+        # Imported here: the runner needs the whole MCP server, which saving a step doesn't.
+        from rtcamp_mcp.mcp.setup_runs import section_running
+
+        before = self.get_doc_before_save()
+        for section in {self.section, before.section if before else None} - {None}:
+            if section_running(self.plan, section):
+                frappe.throw(_("Section {0} is being applied: change its steps once it is done.").format(section))
 
     def validate_kind(self) -> None:
         if self.kind == CHANGE:
@@ -140,6 +155,9 @@ class MCPSetupStep(Document):
                         row.idx, self.step_id, _(self.target_doctype)
                     )
                 )
+            if row.tool == "create_document" and isinstance(values.get("values"), dict):
+                for fieldname, default in CREATE_DEFAULTS.get(self.target_doctype, {}).items():
+                    values["values"].setdefault(fieldname, default)
             # Laid out the same way whoever wrote it, for the consultant to read.
             row.arguments = json.dumps(values, indent=1, ensure_ascii=False)
 

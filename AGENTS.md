@@ -306,6 +306,10 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   registration (`oauth.register_client`) is open because clients register before anyone signs in;
   it is rate-limited. Any other open endpoint must be added to
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
+- **The planner names roles.** Refusals elsewhere say only "not allowed", but a setup plan's
+  prerequisites (`setup_runs.plan_prerequisites`) list the roles that would let the user make each
+  change, from the DocType's permissions. Only planner users see them, consultants who set the site
+  up, and they need to know what to ask for before a section can be applied.
 - **Raw SQL:** `mcp/access.py` reads `@@session.max_statement_time`, a MariaDB session variable
   the query builder can't express. It reads no data.
 - **Commits in tool calls:** `read_only_transaction`, `write_transaction` and `call_within` commit
@@ -359,4 +363,5 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
 | `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill, MCP Action Log, MCP Setup Plan and MCP Setup Step DocTypes, and their child tables |
 | `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, and the earlier records a step uses |
+| `rtcamp_mcp/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, and running a section's changes as runs of `plans.py` |
 | `rtcamp_mcp/tests/` | Tests |

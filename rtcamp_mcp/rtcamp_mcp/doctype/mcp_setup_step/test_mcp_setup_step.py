@@ -118,6 +118,18 @@ class TestMCPSetupStep(IntegrationTestCase):
             self.plan, **settings, changes=[change("System Settings", "update_document", float_precision="3")]
         ).insert()
 
+    def test_a_new_client_script_is_enabled_unless_the_change_says_otherwise(self):
+        def script(**values):
+            values = {"dt": "ToDo", "script": "frappe.ui.form.on('ToDo', {});", **values}
+            arguments = {"doctype": "Client Script", "values": values, "name": "ToDo - Test"}
+            return {"tool": "create_document", "arguments": json.dumps(arguments)}
+
+        saved = step(self.plan, target_doctype="Client Script", changes=[script(), script(enabled=0)]).insert()
+        enabled = [json.loads(row.arguments)["values"]["enabled"] for row in saved.changes]
+        self.assertEqual(enabled, [1, 0])
+        # As the AI proposed it, so it isn't counted as an edit.
+        self.assertEqual(saved.changes[0].edited, 0)
+
     def test_manual_and_development_steps_have_instructions_and_no_changes(self):
         for kind in (MANUAL, NEEDS_DEVELOPMENT):
             self.assertRefused(step(self.plan, kind=kind), "so the planner makes no changes for it")
