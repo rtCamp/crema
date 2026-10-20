@@ -21,7 +21,8 @@ app's mistake can't break the server; this app's own tools come first, so no app
 
 The site's enabled skills (skills.py) are loaded with the tools. Each user gets the server
 instructions, resources and prompts of the skills meant for their roles. The planner's tools
-(MCPTool.planner) go only to users who may use the planner.
+(MCPTool.planner) go only to users who may use the planner, and so do skills for the MCP Planner
+role: a site with the planner off doesn't list its guides.
 
 Loading the tools imports their modules and works out their schemas, so it is done once per site
 in each worker and kept. It is done again when the site's hooks change, or when the registry
@@ -43,7 +44,7 @@ from rtcamp_mcp.mcp.plan_view import plan_view
 from rtcamp_mcp.mcp.server import MCPServer, Prompt, Resource
 from rtcamp_mcp.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills
 from rtcamp_mcp.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
-from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, SKILL_URI_PREFIX
+from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, MCP_PLANNER_ROLE, SKILL_URI_PREFIX
 
 SERVER_NAME = "rtcamp-mcp"
 OWN_TOOL_MODULES = (
@@ -75,6 +76,8 @@ class Registry:
     servers: dict[tuple, MCPServer] = field(default_factory=dict)
 
     def server(self, may_write: bool, roles: set[str], may_plan: bool = False) -> MCPServer:
+        # The planner's guides go only to those who get its tools, wherever the role is held.
+        roles = roles if may_plan else roles - {MCP_PLANNER_ROLE}
         skills = [skill for skill in self.skills if skill.visible_to(roles)]
         key = (may_write, may_plan, tuple(skill.slug for skill in skills))
         if key not in self.servers:

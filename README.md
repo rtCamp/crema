@@ -315,6 +315,8 @@ This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
 | `create-and-change-records` | Resource | Creating, updating, submitting, cancelling and deleting records (MCP Write User only) |
 | `multi-step-changes` | Resource | Requests that take two or more changes, as a plan (MCP Write User only) |
 | `delete-or-cancel-records` | Resource | What links to a record before it is deleted or cancelled, and what each linked record needs, as a plan when it takes several changes (MCP Write User only) |
+| `setup-plans` | Resource | Saving, applying, skipping and reverting setup plans (MCP Planner only, where the planner is on) |
+| `erpnext-setup-planner` | Resource | Turning a client's requirements into an ERPNext setup plan: reading them, mapping each to settings, masters and customisations, naming, and rolling back (MCP Planner only, where the planner is on) |
 | `explain-record` | Prompt | What a record is and where it stands |
 - Content is Markdown, up to 32 KB. Each change to what the AI reads raises the skill's version, and the form's history shows who changed what.
 
@@ -342,7 +344,7 @@ Log time daily, against the project's tasks.
 ```
 
 - The file name is the skill's slug: lowercase letters, digits and hyphens.
-- Standard skills stay generic: how to use the tools, for any DocType. Rules for particular DocTypes or business processes are added in Desk, or shipped by the app they belong to.
+- Standard skills stay generic: how to use the tools, for any DocType. Rules for particular DocTypes or business processes are added in Desk, or shipped by the app they belong to. The one exception is `erpnext-setup-planner`, the planner's ERPNext guide.
 - Admins may disable a standard skill or change its roles, and migrate keeps that. Editing anything else marks it **Customised**, and migrate stops updating it until someone clicks **Reset to Standard** on its form.
 - A standard skill can't be deleted; disable it instead. When an app stops shipping one, migrate deletes it, unless it was customised: then it stays, as the admin's own.
 

@@ -19,6 +19,7 @@ from rtcamp_mcp.mcp.card import TOOL_META
 from rtcamp_mcp.mcp.plan_view import VIEW_META, VIEW_URI, view_labels
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.mcp.server import RESOURCE_NOT_FOUND
+from rtcamp_mcp.mcp.skills import sync_standard_skills
 from rtcamp_mcp.tests.test_document_tools import CLERK_ROLE, ORDER, TEMPLATE, delete_test_records, make_doctypes
 from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, rpc, tool_names
 from rtcamp_mcp.utils.contants import (
@@ -42,6 +43,7 @@ USERS = (PLANNER, NEWCOMER)
 PLAN_TITLE = "rtcamp_mcp setup tools test"
 SECTIONS = [{"section": "Orders"}, {"section": "Templates", "description": "Mail"}, {"section": "Follow-ups"}]
 REQUIREMENTS = [{"requirement_id": "R-01", "requirement": "Orders and templates", "quote": "We need", "page": "2"}]
+PLANNER_GUIDES = {"setup-plans", "erpnext-setup-planner"}
 PLANNER_TOOLS = {"save_setup_plan", "show_setup_plan", "apply_setup_section", "skip_setup_section", "revert_setup_step"}
 
 
@@ -86,6 +88,8 @@ class TestSetupTools(IntegrationTestCase):
         make_user(NEWCOMER, [MCP_USER_ROLE, MCP_WRITE_ROLE, MCP_PLANNER_ROLE])
         frappe.get_doc({"doctype": TEMPLATE, "subject": "Hi"}).insert(set_name="Setup tools there")
         cls.kept = frappe.get_doc({"doctype": ORDER, "customer_name": "Setup kept", "amount": 1}).insert().name
+        # The planner's guides, as migrate syncs them.
+        sync_standard_skills()
         frappe.db.commit()  # nosemgrep
 
     @classmethod
@@ -185,6 +189,15 @@ class TestSetupTools(IntegrationTestCase):
             self.assertEqual(
                 rpc(get_server(), "resources/read", {"uri": VIEW_URI})["result"]["contents"][0]["uri"], VIEW_URI
             )
+
+    def test_the_planners_guides_go_only_to_those_who_get_its_tools(self):
+        def guides() -> set[str]:
+            frappe.set_user(PLANNER)
+            return {resource["name"] for resource in rpc(get_server(), "resources/list")["result"]["resources"]}
+
+        self.assertLessEqual(PLANNER_GUIDES, guides())
+        with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
+            self.assertFalse(PLANNER_GUIDES & guides())
 
     def test_a_plan_is_checked_as_a_whole_before_it_is_saved(self):
         self.refused(
