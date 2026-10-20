@@ -22,6 +22,7 @@ class TestMCPSettings(UnitTestCase):
             "max_page_length",
             "max_report_rows",
             "max_client_registrations_per_hour",
+            "confirmation_seconds",
         ):
             with self.assertRaises(frappe.ValidationError, msg=fieldname):
                 settings(**{fieldname: 0}).validate()
@@ -30,11 +31,12 @@ class TestMCPSettings(UnitTestCase):
         with self.assertRaises(frappe.ValidationError):
             settings(default_page_length=600).validate()
 
-    def test_the_call_log_name_must_stay_inside_the_logs_folder(self):
-        for name in ("../secrets", "logs/mcp", "mcp audit", "mcp.log", "  "):
-            with self.assertRaises(frappe.ValidationError, msg=name):
-                settings(call_log=name).validate()
-
-        doc = settings(call_log=" mcp_audit-2 ")
-        doc.validate()
-        self.assertEqual(doc.call_log, "mcp_audit-2")
+    def test_hidden_fields_must_be_fields_of_their_doctype(self):
+        settings(
+            hidden_fields=[
+                {"document_type": "User", "fieldname": "reset_password_key"},
+                {"document_type": "User", "fieldname": "owner"},  # a standard field
+            ]
+        ).validate()
+        with self.assertRaises(frappe.ValidationError):
+            settings(hidden_fields=[{"document_type": "User", "fieldname": "nope"}]).validate()

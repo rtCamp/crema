@@ -1,19 +1,19 @@
-"""MCP limits: the values saved in MCP Settings, else the defaults."""
+"""MCP Settings: the limits saved there, else their defaults, and the lists that keep data from the AI."""
 
 from unittest.mock import patch
 
 import frappe
-from frappe.modules.patch_handler import PatchType, get_patches_from_app
 from frappe.tests import IntegrationTestCase, UnitTestCase
 
-from rtcamp_mcp import migrate
-from rtcamp_mcp.install import create_mcp_settings
-from rtcamp_mcp.mcp.settings import DEFAULTS, get_setting
-from rtcamp_mcp.patches.v1_0 import set_client_registration_limit_default, set_mcp_settings_defaults
+from rtcamp_mcp.install import create_mcp_settings, set_settings_lists_default
+from rtcamp_mcp.mcp.settings import (
+    DEFAULTS,
+    get_setting,
+    hidden_doctypes,
+    hidden_fields,
+    read_only_doctypes,
+)
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
-
-PATCH = "rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults"
-REGISTRATION_LIMIT_PATCH = "rtcamp_mcp.patches.v1_0.set_client_registration_limit_default"
 
 
 def saved(values):
@@ -27,10 +27,9 @@ class TestSettings(UnitTestCase):
             self.assertEqual(meta.get_field(name).default, str(default), name)
 
     def test_values_come_from_mcp_settings(self):
-        settings = frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "max_page_length": 30, "call_log": "audit"})
+        settings = frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "max_page_length": 30})
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings) as get_cached_doc:
             self.assertEqual(get_setting("max_page_length"), 30)
-            self.assertEqual(get_setting("call_log"), "audit")
             self.assertEqual(get_setting("max_statement_seconds"), DEFAULTS["max_statement_seconds"])
         get_cached_doc.assert_called_with(SETTINGS_DOCTYPE)
 
@@ -41,12 +40,34 @@ class TestSettings(UnitTestCase):
 
     def test_missing_or_invalid_values_fall_back_to_the_defaults(self):
         for value in (0, -5, "abc", True, None, [], {}):
-            with saved({"max_page_length": value, "call_log": value if isinstance(value, str) else ""}):
+            with saved({"max_page_length": value}):
                 self.assertEqual(get_setting("max_page_length"), DEFAULTS["max_page_length"], value)
-                if not isinstance(value, str) or not value.strip():
-                    self.assertEqual(get_setting("call_log"), DEFAULTS["call_log"], value)
         with saved({}):
             self.assertEqual(get_setting("max_report_rows"), DEFAULTS["max_report_rows"])
+
+    def test_lists_come_from_mcp_settings(self):
+        settings = frappe.get_doc(
+            {
+                "doctype": SETTINGS_DOCTYPE,
+                **DEFAULTS,
+                "read_only_doctypes": [{"document_type": "Note"}],
+                "hidden_doctypes": [{"document_type": "OAuth Client"}],
+                "hidden_fields": [
+                    {"document_type": "User", "fieldname": "bio"},
+                    {"document_type": "ToDo", "fieldname": "description"},
+                ],
+            }
+        )
+        with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings):
+            self.assertEqual(read_only_doctypes(), {"Note"})
+            self.assertEqual(hidden_doctypes(), {"OAuth Client"})
+            self.assertEqual(hidden_fields("User"), {"bio"})
+            self.assertEqual(hidden_fields("Note"), set())
+
+    def test_lists_are_empty_before_the_doctype_is_installed(self):
+        with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
+            self.assertEqual(hidden_doctypes(), set())
+            self.assertEqual(hidden_fields("User"), set())
 
 
 class TestCreateMCPSettings(IntegrationTestCase):
@@ -64,24 +85,27 @@ class TestCreateMCPSettings(IntegrationTestCase):
         create_mcp_settings()
         self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_page_length"), 30)
 
-    def test_existing_sites_get_the_defaults_from_a_patch_not_on_every_migrate(self):
-        # After the DocType is synced, since the patch saves it.
-        self.assertIn(PATCH, get_patches_from_app("rtcamp_mcp", PatchType.post_model_sync))
+    def test_lists_start_with_their_defaults_and_keep_the_admins_rows(self):
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        for fieldname in ("hidden_doctypes", "hidden_fields"):
+            settings.set(fieldname, [])
+        settings.set("read_only_doctypes", [{"document_type": "Note"}])
+        settings.save(ignore_permissions=True)
 
-        frappe.db.delete("Singles", {"doctype": SETTINGS_DOCTYPE})
-        migrate.after_migrate()
-        self.assertEqual(frappe.db.get_singles_dict(SETTINGS_DOCTYPE), {})
-
-        set_mcp_settings_defaults.execute()
-        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_statement_seconds"), 120)
-
-    def test_sites_with_mcp_settings_get_the_registration_limit_from_a_patch(self):
-        self.assertIn(REGISTRATION_LIMIT_PATCH, get_patches_from_app("rtcamp_mcp", PatchType.post_model_sync))
-
-        create_mcp_settings()
-        frappe.db.set_single_value(SETTINGS_DOCTYPE, "max_report_rows", 300)
-        frappe.db.delete("Singles", {"doctype": SETTINGS_DOCTYPE, "field": "max_client_registrations_per_hour"})
-
-        set_client_registration_limit_default.execute()
-        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_client_registrations_per_hour"), 20)
-        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_report_rows"), 300)
+        set_settings_lists_default()
+        set_settings_lists_default()  # adds nothing twice
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        self.assertEqual(
+            [row.document_type for row in settings.hidden_doctypes],
+            ["OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client"],
+        )
+        self.assertEqual(
+            [(row.document_type, row.fieldname) for row in settings.hidden_fields], [("User", "reset_password_key")]
+        )
+        # The admin's own row is kept, and only the defaults the site has are added.
+        read_only = [row.document_type for row in settings.read_only_doctypes]
+        self.assertEqual(read_only[0], "Note")
+        self.assertEqual(
+            read_only[1:],
+            [d for d in ("Salary Slip", "Payroll Entry", "Journal Entry") if frappe.db.exists("DocType", d)],
+        )

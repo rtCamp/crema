@@ -1,10 +1,9 @@
 # Copyright (c) 2026, rtCamp and contributors
 # For license information, please see license.txt
 
-import re
-
 import frappe
 from frappe import _
+from frappe.model import default_fields
 from frappe.model.document import Document
 from frappe.utils import cint
 
@@ -14,9 +13,12 @@ LIMITS = (
     "max_page_length",
     "max_report_rows",
     "max_client_registrations_per_hour",
+    "confirmation_seconds",
+    "max_plan_steps",
+    "plan_idle_minutes",
 )
-# The call log name becomes a file name under logs/, so it must not be able to leave that folder.
-LOG_NAME = re.compile(r"[A-Za-z0-9_-]+")
+# A plan is for two or more changes: a single change is confirmed on its own.
+MIN_PLAN_STEPS = 2
 
 
 class MCPSettings(Document):
@@ -28,18 +30,29 @@ class MCPSettings(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        call_log: DF.Data
+        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_settings_doctype.mcp_settings_doctype import MCPSettingsDocType
+        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_settings_field.mcp_settings_field import MCPSettingsField
+
+        confirmation_seconds: DF.Int
         default_page_length: DF.Int
+        hidden_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
+        hidden_fields: DF.Table[MCPSettingsField]
         max_client_registrations_per_hour: DF.Int
         max_page_length: DF.Int
+        max_plan_steps: DF.Int
         max_report_rows: DF.Int
         max_statement_seconds: DF.Int
+        plan_idle_minutes: DF.Int
+        read_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
     # end: auto-generated types
 
     def validate(self):
         for fieldname in LIMITS:
             if cint(self.get(fieldname)) <= 0:
                 frappe.throw(_("{0} must be greater than 0").format(self._label(fieldname)))
+
+        if cint(self.max_plan_steps) < MIN_PLAN_STEPS:
+            frappe.throw(_("{0} must be at least {1}").format(self._label("max_plan_steps"), MIN_PLAN_STEPS))
 
         if cint(self.default_page_length) > cint(self.max_page_length):
             frappe.throw(
@@ -48,11 +61,15 @@ class MCPSettings(Document):
                 )
             )
 
-        self.call_log = (self.call_log or "").strip()
-        if not LOG_NAME.fullmatch(self.call_log):
-            frappe.throw(
-                _("{0} may contain only letters, digits, hyphens and underscores").format(self._label("call_log"))
-            )
+        for row in self.hidden_fields:
+            if not frappe.db.exists("DocType", row.document_type) or row.fieldname in default_fields:
+                continue
+            if not frappe.get_meta(row.document_type).has_field(row.fieldname):
+                frappe.throw(
+                    _("{0} row {1}: {2} has no field {3}").format(
+                        self._label("hidden_fields"), row.idx, _(row.document_type), row.fieldname
+                    )
+                )
 
     def _label(self, fieldname: str) -> str:
         return _(self.meta.get_label(fieldname))

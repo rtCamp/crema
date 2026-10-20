@@ -19,32 +19,61 @@ Note:
 # MCP access
 # Users need this role, on top of their normal permissions, to use the MCP server.
 MCP_USER_ROLE = "MCP User"
-# And this one as well for the AI to create or change data, within their own permissions: to
-# prefill forms, which the user then saves, and to call the tools other apps add that change data.
+# And this one as well for the AI to create or change data, within their own permissions: to call
+# the tools that change data.
 MCP_WRITE_ROLE = "MCP Write User"
+# Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
+MCP_MANAGER_ROLE = "MCP Manager"
 
-# The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/endpoint.py hands to MCP_METHOD. The
+# The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.
 MCP_ROUTE = "/mcp"
 MCP_METHOD = "rtcamp_mcp.mcp.handle_mcp"
 API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
 
-# The hooks in which other apps list functions to serve as MCP tools, by dotted path, e.g.
-# rtcamp_mcp_tools = ["my_app.mcp.open_tasks"] in their hooks.py: tools that only read, and tools
-# that change data. See get_server in mcp/__init__.py.
+# The hooks in which other apps list their MCP tools, by dotted path: modules of MCPTool classes,
+# single classes, or plain functions, e.g. rtcamp_mcp_tools = ["my_app.mcp.tools"] in their
+# hooks.py. Plain functions in the second one change data. See mcp/registry.py.
 APP_TOOLS_HOOK = "rtcamp_mcp_tools"
 APP_WRITE_TOOLS_HOOK = "rtcamp_mcp_write_tools"
 
-# MCP Settings, the Single DocType holding the limits below; see rtcamp_mcp/mcp/settings.py.
+# Skills: what the AI is told, served as server instructions, resources and prompts (mcp/skills.py).
+SKILL_DOCTYPE = "MCP Skill"
+SKILL_TYPES = ("Server Instructions", "Resource", "Prompt")
+# The hook in which apps list folders of standard skills, as .md files, by path from the app's
+# folder, e.g. rtcamp_mcp_skills = ["my_app/mcp_skills"]. Migrate syncs them to MCP Skill.
+APP_SKILLS_HOOK = "rtcamp_mcp_skills"
+# A resource is served at SKILL_URI_PREFIX + its slug.
+SKILL_URI_PREFIX = "erp://rtcamp/skills/"
+# Most a skill's content may hold, and all enabled server instructions together, in bytes.
+MAX_SKILL_BYTES = 32 * 1024
+# Most a resource's or prompt's description may hold, in characters: the server instructions list
+# every guide's description, in every conversation.
+MAX_SKILL_DESCRIPTION = 300
+MAX_INSTRUCTIONS_BYTES = 8 * 1024
+
+# The MCP Action Log: one row per tool call (rtcamp_mcp/mcp/log.py). Log Settings deletes rows older
+# than ACTION_LOG_RETENTION_DAYS, unless a System Manager sets other days there.
+ACTION_LOG_DOCTYPE = "MCP Action Log"
+ACTION_LOG_RETENTION_DAYS = 90
+
+# The approval card: the MCP Apps view in which the user confirms a change in the chat, which the
+# tools that change data name (see rtcamp_mcp/mcp/card.py).
+APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
+MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+
+# The key, in a change's result, of the ID it is undone by: the Confirmation ID it was made with
+# (see rtcamp_mcp/mcp/undo.py).
+CHANGE_ID = "change_id"
+
+# MCP Settings, the Single DocType holding the limits and lists below; see rtcamp_mcp/mcp/settings.py.
 SETTINGS_DOCTYPE = "MCP Settings"
 
 # Defaults of the limits in MCP Settings, and of its fields (lower-case, e.g. max_page_length).
 # Longest a single database query may run inside a tool call before it is stopped. The web server's
 # own request timeout (120 s on a default bench) can end the whole request sooner.
 MAX_STATEMENT_SECONDS = 120
-# Each tool call is logged to logs/<CALL_LOG>.log (file only, never the database).
-CALL_LOG = "rtcamp_mcp"
 # Rows returned when a tool call leaves out `limit`, and the most a call may ask for.
 DEFAULT_PAGE_LENGTH = 50
 MAX_PAGE_LENGTH = 500
@@ -54,68 +83,42 @@ MAX_REPORT_ROWS = 1000
 # OAuth client registrations allowed per IP address per hour. Registration needs no login, so this
 # bounds how many OAuth Client records anyone can create. A client registers once when it is first
 # connected, but people in one office may share an IP address, hence more than a handful. Frappe 16
-# counts each registration URL separately (see rtcamp_mcp/oauth.py).
+# counts each registration URL separately (see rtcamp_mcp/mcp/oauth.py).
 MAX_CLIENT_REGISTRATIONS_PER_HOUR = 20
+# How long a confirmation token lasts: the time the user has to confirm a change the AI previewed
+# (see rtcamp_mcp/mcp/confirm.py).
+CONFIRMATION_SECONDS = 300
+# Most steps the AI may plan for the user to approve at once, and how long an approved plan lasts
+# once no step has run (see rtcamp_mcp/mcp/plans.py).
+MAX_PLAN_STEPS = 20
+PLAN_IDLE_MINUTES = 30
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
-    "call_log": CALL_LOG,
     "default_page_length": DEFAULT_PAGE_LENGTH,
     "max_page_length": MAX_PAGE_LENGTH,
     "max_report_rows": MAX_REPORT_ROWS,
     "max_client_registrations_per_hour": MAX_CLIENT_REGISTRATIONS_PER_HOUR,
+    "confirmation_seconds": CONFIRMATION_SECONDS,
+    "max_plan_steps": MAX_PLAN_STEPS,
+    "plan_idle_minutes": PLAN_IDLE_MINUTES,
+}
+
+# The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
+# adds those the site has, once, and admins change the lists there (see rtcamp_mcp/install.py).
+# - Read-only DocTypes: the AI never creates, changes, submits, cancels or deletes their records.
+#   The action layer's launch list.
+# - Hidden DocTypes and fields: no tool returns them, even to users who can read them. These hold
+#   live credentials in plain (non-Password) fields, and the MCP endpoint itself authenticates with
+#   OAuth bearer tokens.
+SETTINGS_LIST_DEFAULTS = {
+    "read_only_doctypes": [{"document_type": doctype} for doctype in ("Salary Slip", "Payroll Entry", "Journal Entry")],
+    "hidden_doctypes": [
+        {"document_type": doctype} for doctype in ("OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client")
+    ],
+    "hidden_fields": [{"document_type": "User", "fieldname": "reset_password_key"}],
 }
 
 # Background (prepared) reports that one user may have queued or running at once through the MCP.
 MAX_QUEUED_REPORT_RUNS = 3
 
 FILTER_OPERATORS = frozenset({"=", "!=", ">", "<", ">=", "<=", "like", "not like", "in", "not in", "between", "is"})
-
-# MCP data exposure
-# Hidden from MCP even for users who can read them: they hold live credentials in plain
-# (non-Password) fields, and the MCP endpoint itself authenticates with OAuth bearer tokens.
-BLOCKED_DOCTYPES = frozenset({"OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client"})
-BLOCKED_FIELDS = {"User": frozenset({"reset_password_key"})}
-
-# Prefilled forms (prefill_form); see rtcamp_mcp/mcp/prefill.py.
-# A draft is kept in the cache, never the database, for the user it was made for.
-PREFILL_DRAFT_HOURS = 24
-PREFILL_CACHE_KEY = "rtcamp_mcp:prefill"
-# The desk page that opens a draft as a new, unsaved form: /app/mcp-prefill/<token>.
-PREFILL_PAGE = "mcp-prefill"
-# Most rows prefill_form takes for one child table.
-MAX_PREFILL_ROWS = 100
-# Field types prefill_form can fill in. Others are left for the user to fill in on the form:
-# attachments, passwords, signatures, and Code, HTML Editor and JSON fields, which can hold code.
-PREFILL_FIELDTYPES = frozenset(
-    {
-        "Autocomplete",
-        "Check",
-        "Color",
-        "Currency",
-        "Data",
-        "Date",
-        "Datetime",
-        "Duration",
-        "Dynamic Link",
-        "Float",
-        "Int",
-        "Link",
-        "Long Text",
-        "Markdown Editor",
-        "Percent",
-        "Phone",
-        "Rating",
-        "Select",
-        "Small Text",
-        "Table",
-        "Table MultiSelect",
-        "Text",
-        "Text Editor",
-        "Time",
-    }
-)
-# Never prefilled, whatever the user's permissions: once saved they run code or call other
-# systems on their own, so a draft built from instructions planted in ERP data could do harm.
-PREFILL_BLOCKED_DOCTYPES = frozenset(
-    {"Client Script", "Scheduled Job Type", "Server Script", "System Console", "Webhook"}
-)

@@ -2,24 +2,16 @@
 
 An [MCP](https://modelcontextprotocol.io) server for the rtCamp ERP. MCP clients such as Claude, VS Code and Cursor use it to work with ERP data as the signed-in user, with that user's permissions.
 
-- Most tools only read. A few change data directly: comments, assignments, tags and notifications (see [Changing data](#changing-data)).
-- To create or change a record, the AI prepares the form and the user saves it (see [Prefilled forms](#prefilled-forms)).
+- Most tools only read. The others change data, once the user has confirmed a preview of the change: they create, update, submit, cancel and delete records, and add comments, assignments, tags and notifications (see [Changing data](#changing-data)).
 - Other apps can add their own tools (see [Tools from other apps](#tools-from-other-apps)).
 
 **Endpoint:** `https://<site>/mcp`
 
-Built on [frappe-mcp](https://github.com/frappe/mcp).
+The app implements the MCP server itself (JSON-RPC over HTTP POST, protocol versions 2025-06-18, 2025-03-26 and 2024-11-05), with no MCP library dependency.
 
 ## Requirements
 
-| App | |
-| --- | --- |
-| [Frappe](https://github.com/frappe/frappe) | Required |
-| [ERPNext](https://github.com/frappe/erpnext) | Required: report filters that default to the fiscal year |
-| [HRMS](https://github.com/frappe/hrms) | Required: `leave_balance` |
-| [rtcamp](https://github.com/rtCamp/erp-rtcamp) | Optional: rtCamp's leave rules in `leave_balance` |
-| [Frappe Search](https://github.com/rtCamp/frappe_search) | Optional: used by `global_search` when installed |
-| [Next PMS](https://github.com/rtCamp/next-pms) | Optional: the prompts `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check` and `my_week` use tools it adds |
+[Frappe](https://github.com/frappe/frappe) only: the app needs no other app. On a site that has ERPNext or HRMS, `get_user_defaults` also gives the user's company, currency, fiscal year and employee, read from those DocTypes.
 
 ## Installation
 
@@ -33,7 +25,8 @@ bench --site <site> install-app rtcamp_mcp
 | Role | What it allows |
 | --- | --- |
 | **MCP User** | Connecting and using the tools. Every request without it gets HTTP 403, even for System Managers (Administrator needs no role). |
-| **MCP Write User** | Together with MCP User: [prefilled forms](#prefilled-forms) and the [tools that change data](#changing-data). |
+| **MCP Write User** | Together with MCP User: the [tools that change data](#changing-data). |
+| **MCP Manager** | Adding and editing [skills](#skills) in Desk. |
 
 Both roles are created on install and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
 
@@ -119,24 +112,27 @@ Every tool returns only what the user may see.
 | Tool | Returns |
 | --- | --- |
 | `get_current_user` | The user and their roles |
-| `get_user_defaults` | Today, and the user's company, currency, fiscal year and employee ID |
-| `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields |
+| `get_user_defaults` | Today, and the user's company, currency, fiscal year and employee ID where the site has them |
+| `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields, with what the form fills in itself: read-only, fetched and hidden fields, and defaults |
 | `list_documents`, `count_documents`, `search_documents` | Records, a count, or a text search |
 | `get_document` | One record with its child tables, and its link in the ERP |
 | `aggregate_documents` | Count, sum, average, min or max, grouped by fields or by period |
 | `get_linked_documents`, `get_document_history` | A record's connections, and its changes, comments and emails |
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
-| `prefill_form`, `prefill_status` | A link to a prefilled form, and whether the user saved it |
-| `leave_balance` | Leave allocated, taken and remaining per leave type |
+| `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
+| `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user declines a change. Clients that support MCP Apps hide it from the AI |
+| `get_plan_progress` | Only the approval card calls it, to show a [plan](#plans)'s steps as they run. Clients that support MCP Apps hide it from the AI |
 
-**Prompts:** `monthly_billability_review`, `capacity_by_business_unit`, `project_health_check`, `my_week`.
-
-**Server instructions** tell the AI how to use the tools (`INSTRUCTIONS` in `rtcamp_mcp/mcp/__init__.py`). For example: ask the user for missing values instead of guessing, take a request for several records one record at a time, and never say a prefilled record was saved.
+**Server instructions** tell the AI how to use the tools. They are a standard [skill](#skills), `rtcamp_mcp/mcp_skills/erp-tools.md`, which admins can edit in Desk. For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
 ### Changing data
 
-Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks apply exactly as on the desk. The AI asks the user before calling one.
+Only users with the MCP Write User role get these tools. Each call checks that role first, then calls the function the desk uses for the same action, so Frappe's own permission checks, validations and workflows apply exactly as on the desk.
+
+Nothing changes until the user confirms. Called without a `confirmation_token`, a tool returns a preview of the change (what it will do, the record, and the values) and a token. The AI shows the user the preview and, only once they agree, calls the tool again with the same arguments and the token. A token works once, for the same user, tool and arguments, within 5 minutes (**Confirmation Lifetime** in MCP Settings). When the user asks for something different, the AI previews again, and the newer preview replaces the older one, whose token then can't be used. Each preview checks the same permission as the tool, so the user is never asked to confirm a change that would be refused. Once it runs, the tool returns the ERP link to what changed.
+
+In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, the preview appears in the chat as an **approval card** (`ui://rtcamp/record-approval/<version>`, a new URI whenever the card changes, since clients keep a card by its URI): the record, the values and any child rows, with Confirm and Decline and the time left to confirm. Confirm makes the change and shows the link to it, with **Undo** when it can be undone; Decline discards the token. (Not "Cancel", since the change may itself be to cancel a record.) Either way the card tells the AI what the user chose. The card takes the client's colours and fonts, and its text is in the user's language. In other clients, the AI shows the preview as text and the user replies in the chat.
 
 | Tool | Does | Frappe checks |
 | --- | --- | --- |
@@ -146,6 +142,54 @@ Only users with the MCP Write User role get these tools. Each call checks that r
 | `complete_assignment` | Closes the user's own assignment | The user is the assignee and can read the record |
 | `add_tag`, `remove_tag` | Adds or removes a tag | The user can change the record |
 | `mark_notifications_read` | Marks one or all of the user's notifications read | Only the user's own |
+| `create_document` | Creates a record with its child rows, as a Draft if it can be submitted | The user can create it, with their user permissions on the records it links to |
+| `update_document` | Changes fields of a record or a settings page, and adds, changes or removes child rows | The user can change the record. Once submitted, only fields allowed after submission; once cancelled, nothing |
+| `submit_document`, `cancel_document` | Submits a Draft, or cancels a submitted record | The user can submit or cancel it. Not for records with a workflow, which go through it in the ERP |
+| `delete_document` | Deletes a Draft, keeping a copy in Deleted Documents | The user can delete it, and no other record links to it |
+| `undo_change` | Undoes a change made through the AI, by the `change_id` in its result | Whatever undoing it does (below) |
+| `start_plan` | Previews two or more changes as one plan, and starts it once the user approves | What each step's tool checks (below) |
+| `run_plan` | Runs an approved plan's steps in order, in one call, as far as they go | What each step's tool checks |
+
+The record tools work on any DocType the user may change in the desk, with these exceptions:
+
+- Never the **Read-only DocTypes** in MCP Settings (see [Configuration](#configuration)). New sites start with Salary Slip, Payroll Entry and Journal Entry, where the site has them.
+- Nor the **Hidden DocTypes**, which no tool reads, nor MCP Settings itself, so the AI can never loosen its own limits or lists.
+- Settings pages (Single DocTypes, such as Stock Settings or Document Naming Settings) are changed with `update_document`, as the user, like any record, but never created or deleted. To keep one from the AI, add it to the Read-only DocTypes.
+- They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once. A value given for a field the form fills in itself (read-only, fetched or hidden there), such as a Series a site has made read-only, is left out rather than refused: the change goes ahead with what the form fills in, and the preview says what was left out. Any other field is refused, saying why.
+
+Before the user confirms, the preview checks the values as the form would: their types, Select options, required fields and links to records that exist. It shows a new record's values, an update as each field's old and new value, and for submit, cancel and delete, what sums the record up and its child rows. A confirmation is refused if someone has changed the record since its preview.
+
+#### Undo
+
+Every change these tools make can be undone, when the user asks in the chat or clicks **Undo** on the approval card. The change's result has a `change_id` (its Confirmation ID in the action log), which `undo_change` takes. The undo is previewed and confirmed like any change, runs as the user, and is logged.
+
+| The change | Undoing it | Also needs |
+| --- | --- | --- |
+| `create_document` | Deletes the record | Delete permission, and no record linking to it |
+| `update_document` | Puts back the old values, and the child rows as they were | Write permission |
+| `submit_document` | Cancels the record | Cancel permission, and no submitted record linking to it |
+| `cancel_document` | Amends it into a new Draft copy, such as `-1` | Amend and create permission |
+| `delete_document` | Restores the Draft from Deleted Documents, under its own name | Create permission, and the name still free |
+| `add_comment` | Deletes the comment | Permission to delete comments, which most users don't have |
+| `assign_to`, `remove_assignment`, `complete_assignment` | Removes the new assignments, or reopens the to-do | Read permission on the record |
+| `add_tag`, `remove_tag` | Removes the tag, or adds it back | Write permission on the record |
+| `mark_notifications_read` | Marks them unread | Only the user's own |
+
+Only the user who made a change can undo it, once. Nothing is undone, and the user is told why, if what the change touched has changed since: the record was edited, the assignment or tag changed again, or the comment was edited. Emails and notifications a change sent stay sent. An undo can't itself be undone.
+
+#### Plans
+
+A request that takes two or more changes ("create a project, add three tasks to it, and submit my timesheet") runs as one **plan**, so the user approves it once instead of change by change, and the AI doesn't lose track halfway.
+
+1. The AI proposes every step at once with `start_plan`: for each, a tool that changes data and its arguments, in the order they run. A step that needs an earlier step's result, such as the name of the project step 1 creates, writes `{{step1.name}}` in its place.
+2. The preview is the whole plan: each step's own preview, checked as the tool checks it, with the problems of every step listed at once. A step that uses an earlier result is checked as far as it can be without it, such as which fields it sets and their other values, so the plan isn't approved only to stop there, and in full when it runs; its preview shows what it is given. The approval card lists the steps; other clients get them as text.
+3. The user approves the plan once. If they want something changed, the AI proposes a new plan, which replaces the old one.
+4. `run_plan` then runs the steps in order, in one call. Creates and updates run on the plan's approval. It stops before a step that submits, cancels, deletes or removes something: called again, it returns that step's own preview, for the user to confirm as they would on its own, and once they do, it runs that step and goes on with the rest. It returns where each step stands, with the record each done step made or changed and its `change_id`.
+5. When the user approves the plan in the approval card, the card runs it there, calling `run_plan` itself, so the user doesn't have to say anything in the chat. The card shows how many steps are done, with a bar that fills as they are, and each step as pending, running, done (with a link to its record) or not done, asking the server where the plan stands (`get_plan_progress`) every 2 seconds while steps run. A step that asks again shows its preview in the same card, among the steps, with its own Confirm. The AI is told what came of the plan. When the user approves in the chat instead, the AI calls `run_plan`, and its card follows the steps the same way.
+
+Each step runs as a call of its tool would on its own: in a transaction of its own, as the user, logged as that tool's call with the plan's ID, and with its own `change_id` for **Undo**. Only the steps the user approved run, in their order, each once, and only for that user. A step is refused if the record its preview showed has changed since the approval, unless an earlier step of the plan changed it.
+
+A step that fails or is refused stops the plan: the steps done stay done, and the AI tells the user which are done and proposes the rest as a new plan if they still want them. A plan no step of which has run for 30 minutes (**Plan Idle Lifetime** in MCP Settings) expires the same way, and approving a new plan ends the user's earlier one. A plan has at most 20 steps (**Max Steps per Plan**). To undo a whole plan, the AI proposes a plan of `undo_change` steps, last step first: undoing a create or an update runs on its approval, and undoing anything else asks again.
 
 ### Reports
 
@@ -153,75 +197,152 @@ Only users with the MCP Write User role get these tools. Each call checks that r
 - Filters left out get the same defaults as on the desk.
 - For a background ("prepared") report, it returns the user's own stored run with the same filters. If there is none, it starts one and returns a status (`queued`, `preparing`, `failed`, or `busy` when the user already has 3 runs going). `refresh: true` starts a new run, and `run_now: true` runs the report during the call.
 
-### Prefilled forms
-
-`prefill_form` saves nothing. It returns a link that opens the form filled in, for a new record or with changes to an existing one, and the user reviews it and clicks Save.
-
-- It needs the MCP User and MCP Write User roles, and permission to create or change the record.
-- Values are checked as the form would check them, and every problem is reported at once.
-- `describe_doctype` lists, as `ask_user_for`, the required fields only the user can fill in. `prefill_form` makes no link while they are empty.
-- `prefill_status` tells the AI which record the link became once the user saves it.
-- Drafts are kept in the cache for 24 hours.
-- It can't submit, cancel or delete a record, add attachments, or press form buttons.
-- On a site that sets Helpdesk's `block_endpoints`, add `rtcamp_mcp.mcp.prefill.get_prefill_draft` and `rtcamp_mcp.mcp.prefill.record_prefill_saved` to `allowed_custom_endpoints`.
-
 ### Tools from other apps
 
-An app lists functions in its `hooks.py`: tools that only read in `rtcamp_mcp_tools`, and tools that change data in `rtcamp_mcp_write_tools`.
+An app writes each tool as an `MCPTool` class, marks it with `@register`, and lists the module in its `hooks.py`.
 
 ```python
 # my_app/hooks.py
-rtcamp_mcp_tools = ["my_app.mcp.open_tasks"]
-rtcamp_mcp_write_tools = ["my_app.mcp.complete_task"]
+rtcamp_mcp_tools = ["my_app.mcp"]
 ```
 
 ```python
 # my_app/mcp.py
 import frappe
+from frappe import _
+from frappe.utils import get_url_to_form
+
+from rtcamp_mcp.mcp.preview import make_preview, record_preview
+from rtcamp_mcp.mcp.tool import MCPTool, register
 
 
-def open_tasks(project: str, limit: int = 20) -> dict:
-    """Open tasks of a project, newest first.
+@register
+class OpenTasks(MCPTool):
+    """Open tasks of a project, newest first."""
 
-    Args:
-        project: The project's ID.
-        limit: Most tasks to return.
-    """
-    tasks = frappe.get_list("Task", filters={"project": project, "status": "Open"}, limit=limit)
-    return {"tasks": tasks}
+    name = "my_app_open_tasks"
+
+    def execute(self, project: str, limit: int = 20) -> dict:
+        """
+        Args:
+            project: The project's ID.
+            limit: Most tasks to return.
+        """
+        tasks = frappe.get_list("Task", filters={"project": project, "status": "Open"}, limit=limit)
+        return {"tasks": tasks}
 
 
-def complete_task(task: str) -> dict:
-    """Mark a task as completed.
+@register
+class CompleteTask(MCPTool):
+    """Mark a task as completed."""
 
-    Args:
-        task: The task's ID.
-    """
-    doc = frappe.get_doc("Task", task)
-    doc.status = "Completed"
-    doc.save()  # checks the user's write permission
-    return {"task": doc.name, "status": doc.status}
+    name = "my_app_complete_task"
+    kind = "write"
+
+    def execute(self, task: str) -> dict:
+        """
+        Args:
+            task: The task's ID.
+        """
+        doc = frappe.get_doc("Task", task)
+        doc.status = "Completed"
+        doc.save()  # checks the user's write permission
+        return {"task": doc.name, "status": doc.status, "form_url": get_url_to_form("Task", doc.name)}
+
+    def preview(self, task: str) -> dict:
+        """What the user confirms first. Checks the permission execute() needs."""
+        return make_preview(_("Complete a task"), record_preview("Task", task, "write"), [(_("Status"), "Completed")])
 ```
 
-- **Each function becomes a tool with its name.** The docstring is what the AI reads, and the type hints define the arguments.
+- **The class docstring is what the AI reads.** `execute()`'s type hints and its `Args:` give the arguments. Set `input_schema` (a JSON Schema) for what type hints can't express, such as a list of allowed values.
+- **Keep it short:** what the tool does and what each argument takes. Every conversation carries every tool's description, while a guide (a Resource skill) is read only when needed, so how and when to use the tool go in a guide.
+- **`kind`** says what the tool does to data: `read` (the default), `write`, `irreversible` (can't be undone, such as submitting) or `destructive` (deletes or removes). It sets the annotations clients see.
 - **Read tools** need MCP User and run in a read-only transaction.
-- **Write tools** also need MCP Write User. Each call is committed if it succeeds and rolled back if it fails. To ask the user for more, return `{"ask_user_for": [...]}` without saving.
+- **Every other kind** also needs MCP Write User, and only those users are offered it. It runs only once the user has confirmed its preview. Each call is committed if it succeeds and rolled back if it fails, so a tool never commits.
+- **`preview()`** describes the change the user confirms. It takes `execute()`'s arguments, runs read-only, and should check the permission `execute()` will need, as `record_preview` does. Child rows go in `make_table()`. Without one, the user is shown the tool's arguments as they are.
+- **Return the ERP link** to what changed, as `form_url` for a record (`frappe.utils.get_url_to_form`).
+- **Make it undoable** by calling `remember_undo(...)` (`rtcamp_mcp.mcp.undo`) in `execute()` once the change is made, with what reverting it needs, and implementing `undo_preview()` and `undo()`, which take those arguments. `undo_preview()` should refuse, saying why, if the record has changed since. The result then gets a `change_id`, and the card an Undo button.
 - **Apply the user's permissions** with `frappe.get_list`, `doc.check_permission` and `doc.save()`. Don't use `frappe.get_all` or `ignore_permissions`.
-- A tool can't replace an existing one. A path that can't be used is skipped and logged in the Error Log.
-- Run `migrate` after adding or changing a tool.
+- Start tool names with the app's name. A tool can't replace an existing one: one that can't be used is skipped and logged in the Error Log.
+- A hook entry can also name one class (`"my_app.mcp.OpenTasks"`), or a plain function, for an app that doesn't import rtcamp_mcp. A function in `rtcamp_mcp_tools` is a read tool, and one in `rtcamp_mcp_write_tools` changes data (annotated as destructive), and its preview shows its arguments as they are. Its docstring and type hints describe it, as for `execute()`.
+- Run `migrate` after adding or changing a tool: it has every worker load the tools again.
+
+## Skills
+
+Skills are what the AI is told beyond each tool's own description. Admins add and edit them in Desk, as **MCP Skill** records (MCP Manager or System Manager). A change reaches clients on their next request.
+
+| Type | How the AI gets it |
+| --- | --- |
+| Server Instructions | In every conversation: clients add them when they connect. All enabled ones together may hold 8 KB. |
+| Resource | Listed, and read when the AI needs it, at `erp://rtcamp/skills/<slug>`. |
+| Prompt | A template the user picks in their client. Each `{{argument}}` in it is replaced with what they enter. |
+
+- **Roles** limit who gets a skill. Leave them empty for every MCP user.
+- The server instructions list every guide (Resource) the user gets, by slug and description, and the AI reads one with the `get_skill` tool when a request calls for it. Clients such as Claude.ai and ChatGPT don't let the AI open MCP resources itself, so the description should say when to use it, e.g. "Use when...".
+
+This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
+
+| Skill | Type | For |
+| --- | --- | --- |
+| `erp-tools` | Server Instructions | How to use the tools at all |
+| `describe-doctype` | Resource | Fieldnames and field types (`list_doctypes`, `describe_doctype`) |
+| `list-documents` | Resource | Filters, paging, drafts versus submitted (`list_documents`) |
+| `count-and-aggregate` | Resource | Counts, totals and trends (`count_documents`, `aggregate_documents`) |
+| `search-records` | Resource | Finding a record's ID (`search_documents`, `global_search`, `get_tree`) |
+| `read-a-record` | Resource | A record, its history and its links |
+| `run-reports` | Resource | Saved reports, including background ones |
+| `comments-assignments-tags` | Resource | Comments, assignments, tags and notifications (MCP Write User only) |
+| `create-and-change-records` | Resource | Creating, updating, submitting, cancelling and deleting records (MCP Write User only) |
+| `multi-step-changes` | Resource | Requests that take two or more changes, as a plan (MCP Write User only) |
+| `explain-record` | Prompt | What a record is and where it stands |
+- Content is Markdown, up to 32 KB. Each change to what the AI reads raises the skill's version, and the form's history shows who changed what.
+
+### Standard skills
+
+Apps ship skills as `.md` files, in folders they list in their `hooks.py`. `migrate` syncs them to MCP Skill records marked standard, and so does installing or uninstalling an app.
+
+```python
+# my_app/hooks.py
+rtcamp_mcp_skills = ["my_app/mcp_skills"]  # from the app's folder
+```
+
+```markdown
+---
+title: Timesheet rules
+type: resource            # instructions, resource or prompt
+description: How to log time at rtCamp.
+roles: [Employee]         # optional
+arguments:                # a prompt's
+  - name: project
+    description: The project's name
+    required: true
+---
+Log time daily, against the project's tasks.
+```
+
+- The file name is the skill's slug: lowercase letters, digits and hyphens.
+- Standard skills stay generic: how to use the tools, for any DocType. Rules for particular DocTypes or business processes are added in Desk, or shipped by the app they belong to.
+- Admins may disable a standard skill or change its roles, and migrate keeps that. Editing anything else marks it **Customised**, and migrate stops updating it until someone clicks **Reset to Standard** on its form.
+- A standard skill can't be deleted; disable it instead. When an app stops shipping one, migrate deletes it, unless it was customised: then it stays, as the admin's own.
 
 ## Security
 
 - Read tools run in a read-only database transaction, so any write fails.
 - Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
+- Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments, and only if the record hasn't changed since the preview.
+- Only the user who made a change can undo it, and only while what it touched is unchanged. The undo is previewed, confirmed and permission-checked like any change.
+- The AI never writes the Read-only DocTypes in MCP Settings, nor settings pages (see [Changing data](#changing-data)). Otherwise the user's own permissions decide what it may change.
+- The approval card loads nothing from outside and connects to nothing: it reaches the server only through the client. It shows every value as text, never as HTML.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
-- OAuth tokens, authorization codes and clients, and password reset keys, are never returned.
+- No tool returns the Hidden DocTypes and Fields in MCP Settings, even to users who can read them. New sites start with OAuth tokens, authorization codes and clients, and password reset keys.
 - Every endpoint the app adds needs a role, except OAuth client registration, which is rate-limited.
+- Every tool call is recorded in the MCP Action Log, refused and failed calls included, apart from the approval card's successful checks of a plan's progress (see [Action log](#action-log)).
+- Skills are text. A prompt's arguments are filled in by plain text replacement: no template code runs.
 
 ## Configuration
 
-System Managers set the limits in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call.
+System Managers set the limits, and what the AI may change or read, in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call. Nothing about which DocTypes or fields are kept from the AI is fixed in code: installing the app fills in the lists below, and admins may change or clear them.
 
 | Setting | Default | Controls |
 | --- | --- | --- |
@@ -230,9 +351,20 @@ System Managers set the limits in **MCP Settings** (`/app/mcp-settings`). Change
 | Max Rows | 500 | Most rows any listing returns |
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client registrations allowed from one IP |
-| Call Log Name | `rtcamp_mcp` | The call log file, `sites/<site>/logs/<name>.log` |
+| Confirmation Lifetime (Seconds) | 300 | How long the user has to confirm a change the AI has previewed |
+| Max Steps per Plan | 20 | Most changes the AI may plan for the user to approve at once (see [Plans](#plans)) |
+| Plan Idle Lifetime (Minutes) | 30 | When no step of an approved plan has run for this long, the plan expires |
+| Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | DocTypes the AI may read but never create, change, submit, cancel or delete |
+| Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | DocTypes no tool reads, lists or searches, even for users who may read them |
+| Hidden Fields | User: reset_password_key | Fields no tool returns, filters or sorts on, even for users who may read them |
 
-Every tool call is logged as one JSON line in the call log. The `rtcamp_mcp` block in `site_config.json` is no longer read.
+The `rtcamp_mcp` block in `site_config.json` is no longer read.
+
+## Action log
+
+Every tool call is recorded in the **MCP Action Log** (`/app/mcp-action-log`), which only System Managers can read. The one exception is `get_plan_progress`, which the approval card calls every few seconds while a plan runs: its calls are logged only when they are refused or fail. Each row has the user, the client (the OAuth app's name, or API key or session), the tool and its kind, the record it was about, and the result: Success; Preview, when a tool that changes data returned a preview to confirm; Denied with the gate that refused the call; or Error with its message. It also has the duration, the response size, and the arguments. A preview and the call that confirmed it share a Confirmation ID; the token itself is never logged. A change that can be undone keeps what undoing it needs (**Undo**), and once undone, the undo's Confirmation ID (**Undone By**). A step of a plan is logged as a call of the tool it ran, with the plan's ID (**Plan**) and the step's number; so are the plan's approval, as `start_plan`, and each call that ran it, as `run_plan`. Arguments named like passwords, secrets, tokens or keys are masked, as are values given for a Password field whatever its name, and long text is cut.
+
+Rows are written even when a call fails or is refused. **Log Settings** deletes rows after 90 days; change the days there.
 
 ## Development
 
@@ -241,22 +373,44 @@ bench --site <site> run-tests --app rtcamp_mcp
 ```
 
 - Lint with ruff, using the settings in `pyproject.toml`.
-- frappe-mcp is installed from a fork pinned to one commit in `pyproject.toml`. After changing the commit, run the tests.
 
 ```
 rtcamp_mcp
 ├── hooks.py           # install and migrate hooks, the /mcp route, auth and OAuth overrides
-├── auth.py            # API key headers
-├── oauth.py           # OAuth client registration
 ├── mcp
-│   ├── __init__.py    # the server, its instructions, and other apps' tools
-│   ├── access.py      # role checks, read-only and write transactions, call log
-│   ├── tools.py       # record and report tools
-│   ├── prefill.py     # prefilled forms
+│   ├── __init__.py    # the endpoint
+│   ├── endpoint.py    # the /mcp route
+│   ├── auth.py        # API key headers
+│   ├── oauth.py       # OAuth client registration
+│   ├── server.py      # the MCP protocol: JSON-RPC, tools, prompts, resources
+│   ├── tool.py        # the MCPTool base class and @register
+│   ├── registry.py    # which tools and skills a site serves, and to whom
+│   ├── skills.py      # skills: standard files, their sync, and serving them
+│   ├── instructions.py # the server instructions, from the skills
+│   ├── schema.py      # tool descriptions and input schemas from docstrings and type hints
+│   ├── access.py      # role checks, read-only and write transactions
+│   ├── confirm.py     # confirmation tokens for the tools that change data
+│   ├── undo.py        # undoing changes: what tools record, and finding the change to undo
+│   ├── plans.py       # plans: two or more changes approved at once, and running their steps
+│   ├── preview.py     # the previews the user confirms
+│   ├── changes.py     # which DocTypes and fields the record tools may write, and checking values
+│   ├── card.py        # the approval card, an MCP Apps view (its HTML is in ui/)
+│   ├── log.py         # the MCP Action Log
+│   ├── query.py       # validation of untrusted fields, filters and ordering
 │   ├── reports.py     # report runs
-│   ├── write_tools.py # comments, assignments, tags, notifications
-│   └── ...            # other tools, prompts and helpers
+│   ├── ...            # other helpers
+│   └── tools          # the tools, one module per topic
+│       ├── user.py          # the current user and their defaults
+│       ├── documents.py     # DocTypes and records: reading, creating, updating, submitting, cancelling, deleting
+│       ├── context.py       # linked records, history, search, trees
+│       ├── analytics.py     # aggregation
+│       ├── reports.py       # saved reports
+│       ├── collaboration.py # comments, assignments, tags, notifications
+│       ├── confirmation.py  # the approval card's Decline
+│       ├── undo.py          # undo_change
+│       └── plans.py         # start_plan, run_plan, and get_plan_progress for the card
+├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
-├── rtcamp_mcp         # the MCP Settings DocType and the prefill page
+├── rtcamp_mcp         # the MCP Settings and MCP Skill DocTypes
 └── tests
 ```

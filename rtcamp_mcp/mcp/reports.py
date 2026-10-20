@@ -32,7 +32,8 @@ from frappe.utils.background_jobs import is_job_enqueued
 
 from rtcamp_mcp.mcp.defaults import UNRESOLVED, resolve_js_default
 from rtcamp_mcp.mcp.query import FIELDNAME, SCALAR_TYPES
-from rtcamp_mcp.utils.contants import BLOCKED_DOCTYPES, MAX_QUEUED_REPORT_RUNS
+from rtcamp_mcp.mcp.settings import hidden_doctypes
+from rtcamp_mcp.utils.contants import MAX_QUEUED_REPORT_RUNS
 
 IN_PROGRESS = ("Queued", "Started")
 PREPARE_JOB = "rtcamp_mcp.mcp.reports.prepare_stored_run"
@@ -64,7 +65,7 @@ def get_runnable_reports() -> list[dict]:
         order_by="name asc",
     )
 
-    doctypes = {report.ref_doctype for report in reports} - BLOCKED_DOCTYPES
+    doctypes = {report.ref_doctype for report in reports} - hidden_doctypes()
     reportable = {doctype for doctype in doctypes if frappe.has_permission(doctype, "report")}
     return [report for report in reports if report.ref_doctype in reportable]
 
@@ -75,7 +76,7 @@ def get_permitted_report(report_name: str):
         frappe.throw(_("Report {0} not found").format(report_name), frappe.DoesNotExistError)
 
     report = get_report_doc(report_name)
-    if report.ref_doctype in BLOCKED_DOCTYPES:
+    if report.ref_doctype in hidden_doctypes():
         frappe.throw(_("Report {0} is not available over MCP").format(report_name), frappe.PermissionError)
     if report.report_type == "Report Builder":
         frappe.throw(

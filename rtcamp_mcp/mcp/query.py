@@ -14,8 +14,8 @@ from frappe import _
 from frappe.model import child_table_fields
 from frappe.model.meta import Meta
 
-from rtcamp_mcp.mcp.settings import get_setting
-from rtcamp_mcp.utils.contants import BLOCKED_DOCTYPES, BLOCKED_FIELDS, FILTER_OPERATORS
+from rtcamp_mcp.mcp.settings import get_setting, hidden_doctypes, hidden_fields
+from rtcamp_mcp.utils.contants import FILTER_OPERATORS
 
 FIELDNAME = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 ORDER_BY_ITEM = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+(asc|desc))?$", re.IGNORECASE)
@@ -31,7 +31,7 @@ def get_meta_for_mcp(doctype: str) -> Meta:
     if not frappe.db.exists("DocType", doctype):
         frappe.throw(_("DocType {0} not found").format(doctype), frappe.DoesNotExistError)
 
-    if doctype in BLOCKED_DOCTYPES:
+    if doctype in hidden_doctypes():
         frappe.throw(_("DocType {0} is not available over MCP").format(doctype), frappe.PermissionError)
 
     meta = frappe.get_meta(doctype)
@@ -84,14 +84,16 @@ def get_readable_fieldnames(meta: Meta, parenttype: str | None = None) -> list[s
     permitted = meta.get_permitted_fieldnames(
         parenttype=parenttype, permission_type=permission_type, with_virtual_fields=False
     )
-    blocked = BLOCKED_FIELDS.get(meta.name, frozenset())
-    return [f for f in dict.fromkeys([*standard_fields, *permitted]) if f not in blocked]
+    hidden = hidden_fields(meta.name)
+    return [f for f in dict.fromkeys([*standard_fields, *permitted]) if f not in hidden]
 
 
 def get_readable_table_fields(meta: Meta) -> list[str]:
-    """Child-table fieldnames of `meta` whose permission level the session user can read."""
+    """Child-table fieldnames of `meta` whose permission level the session user can read, but for
+    tables of hidden DocTypes."""
     permlevels = meta.get_permlevel_access("read")
-    return [df.fieldname for df in meta.get_table_fields() if df.permlevel in permlevels]
+    hidden = hidden_doctypes()
+    return [df.fieldname for df in meta.get_table_fields() if df.permlevel in permlevels and df.options not in hidden]
 
 
 def parse_fields(meta: Meta, fields: list[str] | None) -> list[str]:

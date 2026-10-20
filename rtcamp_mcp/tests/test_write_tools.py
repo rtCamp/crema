@@ -8,13 +8,12 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp import get_server, load_tools
-from rtcamp_mcp.tests.test_mcp import call_tool, make_user, rpc
+from rtcamp_mcp.mcp import get_server
+from rtcamp_mcp.tests.test_mcp import call_tool, confirmed_call, delete_call_logs, make_user, rpc
 from rtcamp_mcp.utils.contants import MCP_USER_ROLE, MCP_WRITE_ROLE
-
-load_tools()
 
 READER = "mcp-write-tools-reader@example.com"
 WRITER = "mcp-write-tools-writer@example.com"
@@ -37,6 +36,7 @@ class TestWriteTools(IntegrationTestCase):
         super().setUpClass()
         cls.delete_fixtures()
         cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (READER, WRITER, "Administrator"))
 
         create_mcp_roles()
         make_user(READER, [MCP_USER_ROLE])
@@ -76,8 +76,15 @@ class TestWriteTools(IntegrationTestCase):
         super().tearDown()
 
     def call(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
+        """Call the tool as `as_user`, who confirms its preview."""
         frappe.set_user(as_user)
-        return call_tool(tool, server=get_server(), **arguments)
+        return confirmed_call(tool, server=get_server(), **arguments)
+
+    def preview(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
+        frappe.set_user(as_user)
+        result = call_tool(tool, server=get_server(), **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]["preview"]
 
     def data(self, tool: str, as_user: str = WRITER, **arguments) -> dict:
         result = self.call(tool, as_user, **arguments)
@@ -103,7 +110,7 @@ class TestWriteTools(IntegrationTestCase):
         server = get_server()
         # READER reaches a server that has the tools, and is still refused before Frappe's code runs.
         frappe.set_user(READER)
-        with patch("rtcamp_mcp.mcp.write_tools.add_desk_comment") as add_desk_comment:
+        with patch("rtcamp_mcp.mcp.tools.collaboration.add_desk_comment") as add_desk_comment:
             result = call_tool("add_comment", server=server, doctype="ToDo", name=self.own_todo, comment="Hi")
         self.assert_refused(result, "You are not allowed to create or change records through the AI assistant.")
         add_desk_comment.assert_not_called()
@@ -140,7 +147,7 @@ class TestWriteTools(IntegrationTestCase):
     def test_only_the_assignee_completes_an_assignment(self):
         self.call("assign_to", as_user="Administrator", doctype="ToDo", name=self.own_todo, users=["Administrator"])
         result = self.call("complete_assignment", doctype="ToDo", name=self.own_todo)
-        self.assertFalse(result.get("isError"), result)
+        self.assert_refused(result, "You have no open assignment on this record.")
         self.assertEqual(
             frappe.db.get_value("ToDo", {"reference_name": self.own_todo, "allocated_to": "Administrator"}, "status"),
             "Open",
@@ -173,6 +180,34 @@ class TestWriteTools(IntegrationTestCase):
             "Closed",
         )
 
+    def test_previews_say_what_will_change(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        comments = {"reference_name": self.own_todo, "comment_type": "Comment"}
+        assignments = {"reference_name": self.admin_todo, "allocated_to": READER}
+        before = frappe.db.count("Comment", comments), frappe.db.count("ToDo", assignments)
+
+        preview = self.preview("add_comment", **record, comment="Looks good")
+        self.assertEqual(preview["action"], "Add a comment")
+        self.assertEqual(preview["record"]["name"], self.own_todo)
+        self.assertTrue(preview["record"]["url"].endswith(f"/{self.own_todo}"))
+        self.assertEqual(preview["details"], [{"label": "Comment", "value": "Looks good"}])
+
+        # READER can't read Administrator's ToDo, so assigning them shares it with them, and the preview
+        # says so.
+        admin_record = {"doctype": "ToDo", "name": self.admin_todo}
+        preview = self.preview("assign_to", as_user="Administrator", **admin_record, users=[READER], priority="High")
+        self.assertIn(READER, preview["details"][0]["value"])
+        self.assertIn({"label": "Priority", "value": "High"}, preview["details"])
+        self.assertIn("will be given read access", preview["note"])
+
+        self.assertIn("is a new tag", self.preview("add_tag", as_user="Administrator", **record, tag=TAG)["note"])
+        self.assertIn(
+            "isn't assigned",
+            self.call("remove_assignment", **record, user=READER)["content"][0]["text"],
+        )
+        # None of them changed anything.
+        self.assertEqual((frappe.db.count("Comment", comments), frappe.db.count("ToDo", assignments)), before)
+
     def test_tags_are_added_and_removed(self):
         record = {"doctype": "ToDo", "name": self.own_todo}
         self.assertEqual(self.data("add_tag", as_user="Administrator", **record, tag=TAG)["tags"], [TAG])
@@ -195,6 +230,59 @@ class TestWriteTools(IntegrationTestCase):
         self.assertEqual(self.data("mark_notifications_read")["marked_read"], unread)
         self.assertEqual(frappe.db.get_value("Notification Log", own, "read"), 1)
         self.assertEqual(frappe.db.get_value("Notification Log", readers, "read"), 0)
+
+    # Undo, through undo_change and the change's change_id
+
+    def undo(self, result: dict, as_user: str = WRITER) -> dict:
+        return self.call("undo_change", as_user, change_id=result["structuredContent"]["change_id"])
+
+    def test_undoing_a_comment_deletes_it_for_users_who_may_delete_comments(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        # Like most users, WRITER may add a comment but not delete one.
+        mine = self.call("add_comment", **record, comment="Posted by mistake")
+        self.assert_refused(self.undo(mine), "You are not allowed to delete comments.")
+        self.assertTrue(frappe.db.exists("Comment", mine["structuredContent"]["comment"]))
+
+        admins = self.call("add_comment", as_user="Administrator", **record, comment="Also a mistake")
+        self.assertFalse(self.undo(admins, "Administrator").get("isError"))
+        self.assertFalse(frappe.db.exists("Comment", admins["structuredContent"]["comment"]))
+
+    def test_undoing_assignments(self):
+        record = {"doctype": "ToDo", "name": self.admin_todo}
+        assigned = self.call("assign_to", as_user="Administrator", **record, users=[WRITER])
+        self.assertEqual(self.undo(assigned, "Administrator")["structuredContent"]["assigned_to"], [])
+
+        self.data("assign_to", as_user="Administrator", **record, users=[WRITER])
+        removed = self.call("remove_assignment", as_user="Administrator", **record, user=WRITER)
+        self.assertEqual(self.undo(removed, "Administrator")["structuredContent"]["assigned_to"], [WRITER])
+
+        # Assigning WRITER shared the ToDo with them, so they may complete their assignment.
+        completed = self.call("complete_assignment", **record)
+        self.assertEqual(self.undo(completed)["structuredContent"]["assigned_to"], [WRITER])
+
+        # Once the assignment has changed again, nothing is undone.
+        removed = self.call("remove_assignment", **record, user=WRITER)
+        self.data("assign_to", as_user="Administrator", **record, users=[WRITER])
+        self.assert_refused(self.undo(removed), "is assigned to it again, so nothing was undone.")
+        self.data("remove_assignment", as_user="Administrator", **record, user=WRITER)
+
+    def test_undoing_tags(self):
+        record = {"doctype": "ToDo", "name": self.own_todo}
+        added = self.call("add_tag", as_user="Administrator", **record, tag=TAG)
+        self.assertEqual(self.undo(added, "Administrator")["structuredContent"]["tags"], [])
+        self.data("add_tag", as_user="Administrator", **record, tag=TAG)
+        removed = self.call("remove_tag", as_user="Administrator", **record, tag=TAG)
+        self.assertEqual(self.undo(removed, "Administrator")["structuredContent"]["tags"], [TAG])
+        self.data("remove_tag", as_user="Administrator", **record, tag=TAG)
+
+    def test_undoing_marking_notifications_read(self):
+        log = frappe.get_doc(
+            {"doctype": "Notification Log", "for_user": WRITER, "subject": f"{TODO_PREFIX} undo", "type": "Alert"}
+        ).insert(ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+        marked = self.call("mark_notifications_read", notification=log.name)
+        self.assertEqual(self.undo(marked)["structuredContent"]["marked_unread"], 1)
+        self.assertEqual(frappe.db.get_value("Notification Log", log.name, "read"), 0)
 
 
 def make_todo(allocated_to: str) -> str:

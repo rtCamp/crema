@@ -12,7 +12,7 @@ from frappe.tests import IntegrationTestCase
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
-from rtcamp_mcp.auth import authenticate_mcp_request
+from rtcamp_mcp.mcp.auth import authenticate_mcp_request
 from rtcamp_mcp.utils.contants import MCP_METHOD, MCP_USER_ROLE
 
 EMAIL = "mcp-header-auth@example.com"
@@ -54,7 +54,7 @@ class TestHeaderAuth(IntegrationTestCase):
         return {"X-API-Key": key or self.key, "X-API-Secret": secret or self.secret}
 
     def test_the_hook_is_registered(self):
-        self.assertIn("rtcamp_mcp.auth.authenticate_mcp_request", frappe.get_hooks("auth_hooks"))
+        self.assertIn("rtcamp_mcp.mcp.auth.authenticate_mcp_request", frappe.get_hooks("auth_hooks"))
 
     def test_headers_log_the_request_in(self):
         for path in (MCP_PATH, f"{MCP_PATH}/", f"/api/v2/method/{MCP_METHOD}"):

@@ -7,3 +7,5 @@
 rtcamp_mcp.patches.v1_0.set_mcp_settings_defaults
 rtcamp_mcp.patches.v1_0.set_client_registration_limit_default
 rtcamp_mcp.patches.v1_0.rename_prefill_role
+rtcamp_mcp.patches.v1_0.delete_prefill_page
+rtcamp_mcp.patches.v1_0.set_confirmation_lifetime_default
