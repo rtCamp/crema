@@ -72,6 +72,9 @@ SETUP_SECTION_DOCTYPE = "MCP Setup Section"
 # The approval card: the MCP Apps view in which the user confirms a change in the chat, which the
 # tools that change data name (see rtcamp_mcp/mcp/card.py).
 APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
+# The plan view: the MCP Apps view in which a consultant reviews and applies a setup plan, which the
+# planner's tools name (see rtcamp_mcp/mcp/plan_view.py).
+SETUP_PLAN_VIEW_URI = "ui://rtcamp/setup-plan"
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
 
 # The key, in a change's result, of the ID it is undone by: the Confirmation ID it was made with

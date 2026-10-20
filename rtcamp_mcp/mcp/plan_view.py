@@ -1,0 +1,166 @@
+"""
+The plan view: the MCP Apps view in which a consultant reviews a setup plan and applies it, section by
+section, in the chat (see setup_plans.py).
+
+The planner's tools name the view in their _meta (VIEW_META), so clients that support MCP Apps, such
+as Claude, show their results in it rather than in the approval card. Whichever tool opened it, the
+view shows the plan in full, as show_setup_plan(detail=True) returns it, which it calls itself: what
+the user must set up first, with Check again, then each section in order, its steps, and each
+change, with the requirement it meets, the client's words and page, what it would do on the site,
+where it stands, its values, and its code in full. A section that is next has Apply and Skip, and
+a step with changes applied has Revert; steps done by hand or by a developer have none.
+
+A button calls its tool without a confirmation_token, and the preview it returns is shown in the
+view to approve or decline, as the approval card does: Approve calls the tool again with the token,
+and Decline calls discard_confirmation. A section's run that a call leaves running is carried on by
+calling apply_setup_section again, on the same approval, until it is done. The view then tells the
+AI what the user did (ui/update-model-context), and loads the plan again. A preview the AI asked for,
+such as save_setup_plan's, is approved in the view the same way.
+
+The view is one HTML file, ui/setup_plan.html, with no outside scripts, styles or fonts. Every value
+in it is set as text, never as HTML: plans hold the client's words and the AI's. Its own text is put
+in, in the user's language, each time a client reads it, and its URI names its version, as the
+approval card's does (see card.py).
+"""
+
+import hashlib
+import json
+from pathlib import Path
+
+import frappe
+from frappe import _
+
+from rtcamp_mcp.mcp.card import LABELS_PLACEHOLDER
+from rtcamp_mcp.mcp.server import Resource
+from rtcamp_mcp.utils.contants import MCP_APP_MIME_TYPE, SETUP_PLAN_VIEW_URI
+
+VIEW_HTML = Path(__file__).parent / "ui" / "setup_plan.html"
+# The view's version: of its HTML and of this file, which has its text.
+VIEW_VERSION = hashlib.sha256(VIEW_HTML.read_bytes() + Path(__file__).read_bytes()).hexdigest()[:12]
+VIEW_URI = f"{SETUP_PLAN_VIEW_URI}/{VIEW_VERSION}"
+# The _meta of each of the planner's tools. "ui/resourceUri" is the older form, for older clients.
+VIEW_META = {"ui": {"resourceUri": VIEW_URI}, "ui/resourceUri": VIEW_URI}
+
+
+def plan_view() -> Resource:
+    """The view, as the server serves it, read by the URI the planner's tools name."""
+    return Resource(
+        uri=VIEW_URI,
+        name="setup-plan",
+        title="Setup plan",
+        text="",
+        mime_type=MCP_APP_MIME_TYPE,
+        # The view draws its own border.
+        meta={"ui": {"prefersBorder": False}},
+        listed_in_resources=False,
+        render=render_view,
+        read_older=SETUP_PLAN_VIEW_URI,
+    )
+
+
+def render_view() -> str:
+    """The view's HTML, with its text in the user's language."""
+    # Escaped so no text can close the <script> it goes in.
+    labels = json.dumps(view_labels(), ensure_ascii=False).replace("<", "\\u003c")
+    return VIEW_HTML.read_text().replace(LABELS_PLACEHOLDER, labels, 1)
+
+
+def view_labels() -> dict:
+    """The view's text, and the language it is in. The view fills in {0}, {1} and {2}."""
+    site = frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or _("Frappe")
+    return {
+        "lang": frappe.local.lang or "en",
+        "site": site,
+        "mark": _("ERP"),
+        # What the badge says.
+        "waiting": _("Preparing"),
+        "working": _("Working"),
+        "pending": _("Needs your approval"),
+        "setup_first": _("Set up first"),
+        "ready": _("Ready to apply"),
+        "done": _("Done"),
+        "failed": _("Not done"),
+        "preparing": _("Preparing…"),
+        "loading": _("Loading the plan…"),
+        "stopped": _("The call was stopped before it finished."),
+        "call_failed": _("The call couldn't be sent: {0}"),
+        "no_client": _("This view couldn't connect to the AI client: {0}"),
+        # The plan.
+        "plan": _("Setup plan"),
+        "sections_done": _("{0} of {1} sections done"),
+        "to_apply": _("{0} to apply"),
+        "open_plan": _("Open the plan in {0}"),
+        "open_record": _("Open {0} in {1}"),
+        "logged": _("every change is logged in MCP Action Log"),
+        "link_failed": _("Couldn't open the link. Open {0} yourself."),
+        "prerequisites": _("Before any section is applied"),
+        "role_needed": _("To {0} {1}, one of these roles: {2}."),
+        "create_permission": _("create"),
+        "write_permission": _("change"),
+        "set_with": _("Set it with: {0}"),
+        "check_again": _("Check again"),
+        "prerequisites_first": _("Set up what the plan needs first."),
+        "create": _("Create {0}"),
+        "update": _("Update {0}"),
+        "rows_removed": _("Rows removed"),
+        "page": _("page {0}"),
+        "edited": _("Edited"),
+        "more_rows": _("{0} more rows"),
+        # Buttons, and what they do.
+        "apply": _("Apply"),
+        "skip": _("Skip"),
+        "carry_on": _("Carry on"),
+        "revert": _("Revert"),
+        "decline": _("Decline"),
+        "apply_section": _("Apply {0}"),
+        "skip_section": _("Skip {0}"),
+        "revert_step": _("Revert {0}"),
+        "applying": _("Applying {0}: {1} of {2} changes made…"),
+        "expires_in": _("Approval expires in {0} · single use"),
+        "confirm_in_chat": _("Reply in the chat to approve or decline."),
+        "declined": _("Declined. Nothing changed."),
+        "expired": _("This preview has expired, so nothing changed."),
+        "by_hand": _("{0} by hand"),
+        "by_developer": _("{0} for a developer"),
+        # What came of the user's own calls; the AI is told more.
+        "plan_saved": _("The plan is saved."),
+        "section_applied": _("{0} is applied."),
+        "section_stopped": _(
+            "{0} failed, so the section stopped: {1} The changes made before it stay. Ask in the chat to fix the "
+            "step, then apply the section again for the rest."
+        ),
+        "section_skipped": _("{0} is skipped."),
+        "step_reverted": _("{0} is reverted. Its changes are to be applied again, with its section."),
+        "revert_stopped": _(
+            "{0} couldn't be undone, so the revert stopped: {1} The changes undone before it stay undone."
+        ),
+        # What the AI is told once the user has used the view.
+        "told_done": _(
+            "In the plan view, the user approved “{0}”, and it was done: {1} Don't call the tool again for it."
+        ),
+        "told_failed": _("In the plan view, the user approved “{0}”, but it was not done: {1}"),
+        "told_declined": _("In the plan view, the user declined “{0}”. Nothing changed."),
+        "told_refused": _("In the plan view, the user asked to “{0}”, which was refused: {1}"),
+        # The values of the plan's states, as the user reads them.
+        "values": {
+            value: _(value)
+            for value in (
+                "Proposed",
+                "Applied",
+                "Partly applied",
+                "Failed",
+                "Reverted",
+                "Skipped",
+                "New",
+                "Change",
+                "Exists",
+                "Not checked",
+                "Done",
+                "Ready",
+                "Waiting",
+                "Running",
+                "Manual",
+                "Needs development",
+            )
+        },
+    }

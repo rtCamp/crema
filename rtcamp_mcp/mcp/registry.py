@@ -39,6 +39,7 @@ import frappe
 from rtcamp_mcp.mcp.access import as_server_tool, can_write, may_use_planner
 from rtcamp_mcp.mcp.card import approval_card
 from rtcamp_mcp.mcp.instructions import instructions_for
+from rtcamp_mcp.mcp.plan_view import plan_view
 from rtcamp_mcp.mcp.server import MCPServer, Prompt, Resource
 from rtcamp_mcp.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills
 from rtcamp_mcp.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
@@ -172,7 +173,8 @@ def build_server(tools: list[MCPTool], skills: list[Skill] = ()) -> MCPServer:
     """A server offering `tools`, and `skills` as its instructions, resources and prompts. The
     instructions also name the tools that change data, since clients show the AI a tool's name,
     description and arguments, but not its annotations. A server with tools that change data also
-    serves the approval card they are shown in (see card.py)."""
+    serves the approval card they are shown in (see card.py), and one with the planner's tools the
+    plan view theirs are (see plan_view.py)."""
     instructions = instructions_for(
         [skill.content for skill in skills if skill.type == INSTRUCTIONS],
         [tool.name for tool in tools if tool.writes],
@@ -183,6 +185,8 @@ def build_server(tools: list[MCPTool], skills: list[Skill] = ()) -> MCPServer:
         server.add_tool(as_server_tool(tool))
     if any(tool.writes for tool in tools):
         server.add_resource(approval_card())
+    if any(tool.planner for tool in tools):
+        server.add_resource(plan_view())
     for skill in skills:
         if skill.type == RESOURCE:
             server.add_resource(

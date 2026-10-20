@@ -6,6 +6,8 @@ by hand. Tool calls commit, so the fixtures are committed in setUpClass and dele
 cleanup.
 """
 
+import json
+import re
 from unittest.mock import patch
 
 import frappe
@@ -13,16 +15,21 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.card import TOOL_META
+from rtcamp_mcp.mcp.plan_view import VIEW_META, VIEW_URI, view_labels
 from rtcamp_mcp.mcp.registry import get_server
+from rtcamp_mcp.mcp.server import RESOURCE_NOT_FOUND
 from rtcamp_mcp.tests.test_document_tools import CLERK_ROLE, ORDER, TEMPLATE, delete_test_records, make_doctypes
-from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, tool_names
+from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, rpc, tool_names
 from rtcamp_mcp.utils.contants import (
     ACTION_LOG_DOCTYPE,
+    MCP_APP_MIME_TYPE,
     MCP_PLANNER_ROLE,
     MCP_USER_ROLE,
     MCP_WRITE_ROLE,
     SETUP_CHANGE_DOCTYPE,
     SETUP_PLAN_DOCTYPE,
+    SETUP_PLAN_VIEW_URI,
     SETUP_REQUIREMENT_DOCTYPE,
     SETUP_SECTION_DOCTYPE,
     SETUP_STEP_DOCTYPE,
@@ -138,6 +145,47 @@ class TestSetupTools(IntegrationTestCase):
         with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
             self.assertFalse(PLANNER_TOOLS & tool_names(get_server()))
 
+    def read_view(self, uri: str = VIEW_URI) -> dict:
+        frappe.set_user(PLANNER)
+        return rpc(get_server(), "resources/read", {"uri": uri})
+
+    def test_the_planners_tools_are_shown_in_the_plan_view(self):
+        frappe.set_user(PLANNER)
+        tools = {tool["name"]: tool for tool in rpc(get_server(), "tools/list")["result"]["tools"]}
+        self.assertEqual(
+            {name: tools[name]["_meta"] for name in PLANNER_TOOLS}, dict.fromkeys(PLANNER_TOOLS, VIEW_META)
+        )
+        self.assertEqual(tools["create_document"]["_meta"], TOOL_META)
+        self.assertRegex(VIEW_URI, rf"^{re.escape(SETUP_PLAN_VIEW_URI)}/[0-9a-f]{{12}}$")
+
+        with patch("rtcamp_mcp.mcp.plan_view._", lambda text: f"[{text}]"):
+            [view] = self.read_view()["result"]["contents"]
+        self.assertEqual((view["mimeType"], view["_meta"]), (MCP_APP_MIME_TYPE, {"ui": {"prefersBorder": False}}))
+        labels = json.loads(re.search(r"const L = (\{.*\});", view["text"]).group(1))
+        self.assertEqual(set(labels), set(view_labels()))
+        self.assertEqual((labels["apply"], labels["values"]["Partly applied"]), ("[Apply]", "[Partly applied]"))
+        # Views in earlier chats ask for the URI of their version.
+        [older] = self.read_view(f"{SETUP_PLAN_VIEW_URI}/0123456789ab")["result"]["contents"]
+        self.assertEqual(older["text"], self.read_view()["result"]["contents"][0]["text"])
+        resources = rpc(get_server(), "resources/list")["result"]["resources"]
+        self.assertNotIn(VIEW_URI, [resource["uri"] for resource in resources])
+
+    def test_no_text_can_close_the_plan_views_script(self):
+        with patch("rtcamp_mcp.mcp.plan_view._", lambda text: "</script><img src=x onerror=alert(1)>"):
+            text = self.read_view()["result"]["contents"][0]["text"]
+        self.assertEqual(text.count("</script>"), 1)
+        self.assertIn("\\u003c/script>\\u003cimg", text)
+
+    def test_only_planners_get_the_plan_view(self):
+        with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
+            self.assertEqual(self.read_view()["error"]["code"], RESOURCE_NOT_FOUND)
+        frappe.set_user(NEWCOMER)
+        # A planner who may only read gets show_setup_plan, and the view it is shown in.
+        with patch("rtcamp_mcp.mcp.registry.can_write", return_value=False):
+            self.assertEqual(
+                rpc(get_server(), "resources/read", {"uri": VIEW_URI})["result"]["contents"][0]["uri"], VIEW_URI
+            )
+
     def test_a_plan_is_checked_as_a_whole_before_it_is_saved(self):
         self.refused(
             "save_setup_plan",
@@ -209,7 +257,7 @@ class TestSetupTools(IntegrationTestCase):
         saved = self.save(*steps)
         plan = saved["plan"]
         self.assertTrue(saved["prerequisites"]["met"])
-        self.assertIn("Next is section Orders, with 1 changes", saved["message"])
+        self.assertIn("Next is section Orders: 1 to apply.", saved["message"])
         states = {
             (step_id, row.idx): (row.site_state, row.result_name)
             for step_id in ("S-01", "S-02", "S-03")
@@ -424,6 +472,9 @@ class TestSetupTools(IntegrationTestCase):
         # Created enabled, as approved.
         self.assertEqual(change["arguments"]["values"]["enabled"], 1)
         self.assertEqual(change["code"], {"script": "JS"})
+        # What the plan view shows of it, and whether it offers its buttons.
+        self.assertEqual((change["labels"]["script"], change["labels"]["dt"]), ("Script", "DocType"))
+        self.assertTrue(detailed["may_change"])
         self.assertEqual(detailed["requirements"], REQUIREMENTS)
 
         self.refused("apply_setup_section", "Set up what the plan needs first:", plan=plan, section="Orders")

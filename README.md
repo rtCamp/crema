@@ -207,6 +207,8 @@ With the planner on (**Enable Planner** in MCP Settings, and the MCP Planner rol
 3. `apply_setup_section` makes the next section's changes once the user approves them, in order, each as a call of its tool, with its own undo, and logged so. A call stops between changes once it has run for three quarters of the web server's timeout (`http_timeout`, at most 240 seconds); called again, it carries on, on the same approval. A change that fails stops the section; those made stay, and a new approval covers the rest. `skip_setup_section` skips a section instead, which can be undone until a later section has changes applied.
 4. `revert_setup_step` undoes a step's applied changes, last first, refused while later records link to them. Custom Fields' columns stay until `bench trim-tables`.
 
+In clients that support MCP Apps, such as Claude, these tools' results open in the **plan view** rather than the approval card. It shows the whole plan: what the user needs first, with **Check again**, then each section in order, its steps, and each change with the requirement it meets (the client's words and page), what it would do on the site, where it stands, its values, and scripts and templates in full. The next section has **Apply** and **Skip**, and a step with changes applied has **Revert**. Each button shows its tool's preview in the view to approve or decline, carries on a section's run until it is done, and tells the AI what the user did. Other clients get the same as text.
+
 ### Reports
 
 - `run_report` applies the desk's checks: the report's roles, the user's user permissions, and Link filter values the user may read.
@@ -416,6 +418,7 @@ rtcamp_mcp
 │   ├── preview.py     # the previews the user confirms
 │   ├── changes.py     # which DocTypes and fields the record tools may write, and checking values
 │   ├── card.py        # the approval card, an MCP Apps view (its HTML is in ui/)
+│   ├── plan_view.py   # the plan view, the planner's MCP Apps view (its HTML is in ui/)
 │   ├── log.py         # the MCP Action Log
 │   ├── query.py       # validation of untrusted fields, filters and ordering
 │   ├── reports.py     # report runs

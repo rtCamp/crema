@@ -16,7 +16,9 @@ import frappe
 from frappe import _
 from frappe.utils import get_url_to_form
 
+from rtcamp_mcp.mcp.access import can_write
 from rtcamp_mcp.mcp.log import current_call
+from rtcamp_mcp.mcp.plan_view import VIEW_META
 from rtcamp_mcp.mcp.plans import FAILED, STOPPED
 from rtcamp_mcp.mcp.preview import make_preview, make_table, record_of
 from rtcamp_mcp.mcp.setup_plans import CHANGE, CHANGE_TOOLS, MANUAL, NEEDS_DEVELOPMENT, SKIPPED, listed_ids
@@ -105,6 +107,7 @@ class SaveSetupPlan(MCPTool):
     later, one at a time."""
 
     name = "save_setup_plan"
+    meta: ClassVar[dict] = VIEW_META
     kind = "write"
     planner = True
     input_schema: ClassVar[dict] = {
@@ -175,6 +178,7 @@ class ShowSetupPlan(MCPTool):
     where it stands, and what to do next."""
 
     name = "show_setup_plan"
+    meta: ClassVar[dict] = VIEW_META
     planner = True
 
     def execute(self, plan: str, detail: bool = False) -> dict:
@@ -210,6 +214,8 @@ class ShowSetupPlan(MCPTool):
             "message": next_to_do(states, prerequisites, steps),
         }
         if detail:
+            # Whether the plan view offers its buttons: only users who may write get those tools.
+            shown["may_change"] = can_write() and doc.has_permission("write")
             shown["requirements"] = [
                 {
                     "requirement_id": row.requirement_id,
@@ -228,6 +234,7 @@ class ApplySetupSection(MCPTool):
     them."""
 
     name = "apply_setup_section"
+    meta: ClassVar[dict] = VIEW_META
     kind = "write"
     planner = True
 
@@ -272,6 +279,7 @@ class SkipSetupSection(MCPTool):
     be applied."""
 
     name = "skip_setup_section"
+    meta: ClassVar[dict] = VIEW_META
     kind = "write"
     planner = True
 
@@ -323,6 +331,7 @@ class RevertSetupStep(MCPTool):
     """Revert the changes a step of a setup plan applied, last first."""
 
     name = "revert_setup_step"
+    meta: ClassVar[dict] = VIEW_META
     kind = "destructive"
     planner = True
 
@@ -419,6 +428,7 @@ def change_shown(step, row, detail: bool) -> dict:
         arguments = frappe.parse_json(row.arguments)
         shown["arguments"] = arguments
         shown["code"] = code_fields(step.target_doctype, arguments)
+        shown["labels"] = field_labels(step.target_doctype, arguments)
         shown["edited"] = bool(row.edited)
     return {key: value for key, value in shown.items() if value not in (None, "", {})}
 
@@ -435,6 +445,14 @@ def code_fields(doctype: str, arguments: dict) -> dict[str, str]:
     }
 
 
+def field_labels(doctype: str, arguments: dict) -> dict[str, str]:
+    """The labels of the fields a change sets, by fieldname, as the form shows them."""
+    values = arguments.get("values") if isinstance(arguments.get("values"), dict) else {}
+    meta = frappe.get_meta(doctype)
+    fields = {fieldname: meta.get_field(fieldname) for fieldname in values if isinstance(fieldname, str)}
+    return {fieldname: _(df.label) for fieldname, df in fields.items() if df and df.label}
+
+
 def next_to_do(states: list[dict], prerequisites: dict, steps: list) -> str:
     """What the user does next with the plan, for the AI to tell them."""
     if running := next((state for state in states if state["running"]), None):
@@ -447,7 +465,7 @@ def next_to_do(states: list[dict], prerequisites: dict, steps: list) -> str:
         return message
     if not prerequisites["met"]:
         return _("Before any section is applied, the user needs:") + "\n" + prerequisites_text(prerequisites)
-    return _("Next is section {0}, with {1} changes: apply it with apply_setup_section, or skip it.").format(
+    return _("Next is section {0}: {1} to apply. Apply it with apply_setup_section, or skip it.").format(
         ready["section"], ready["to_do"]
     )
 

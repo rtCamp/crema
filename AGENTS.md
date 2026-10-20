@@ -232,6 +232,12 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   shows in `card_labels()`, which translates it when a client reads the card, and set values with
   `textContent`, never as HTML: they come from records. The test suite covers only what the server
   sends the card, so check the card itself in an MCP Apps client after changing it.
+- **The planner's tools name the plan view instead** (`mcp/plan_view.py`, `mcp/ui/setup_plan.html`),
+  served only with them. It loads the whole plan with `show_setup_plan(detail=True)`, and its
+  buttons preview, approve and decline through the tools as the card does. The same rules apply:
+  its text in `view_labels()`, values only as text, and a check in an MCP Apps client after a change.
+  The AI's messages name tools, so the view shows the user its own outcome instead and passes the
+  message on to the AI.
 - **The class docstring is what the AI reads.** `execute()`'s type hints give the JSON Schema and
   its `Args:` section describes each argument (`mcp/schema.py`); set `input_schema` only for what
   type hints can't express. Unknown arguments are rejected, so an argument like
@@ -357,6 +363,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
 | `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
 | `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
+| `rtcamp_mcp/mcp/plan_view.py`, `ui/setup_plan.html` | The plan view, in which a consultant reviews a setup plan and applies, skips and reverts it |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
