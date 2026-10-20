@@ -22,6 +22,8 @@ longer be running, the change is run again (or found done, if it was committed).
 its first failure; a new approval covers the changes still to be made.
 """
 
+import hashlib
+import json
 import re
 import time
 
@@ -42,6 +44,7 @@ from rtcamp_mcp.mcp.setup_plans import (
     REVERTED,
     SITE_EXISTS,
     SKIPPED,
+    map_strings,
     plan_sections,
 )
 from rtcamp_mcp.mcp.tool import MCPTool
@@ -79,12 +82,13 @@ def label(step, row) -> str:
 # Prerequisites
 
 
-def plan_prerequisites(plan: str) -> dict:
+def plan_prerequisites(plan: str, steps: list | None = None) -> dict:
     """What the user needs before any section is applied, worked out afresh each time: the roles
     each change still to be applied needs, by its DocType's permissions, and the site settings it
-    needs. `met` once there is nothing left to set up."""
+    needs. `met` once there is nothing left to set up. `steps` are the plan's, if already loaded,
+    or as they are about to be saved."""
     needed, server_scripts = {}, False
-    for step in plan_steps(plan):
+    for step in plan_steps(plan) if steps is None else steps:
         for row in step.changes:
             if not runnable(step, row):
                 continue
@@ -133,10 +137,10 @@ def prerequisites_text(prerequisites: dict) -> str:
 # Sections
 
 
-def section_states(plan: str) -> list[dict]:
+def section_states(plan: str, steps: list | None = None) -> list[dict]:
     """The plan's sections in order, each Done, Ready (the next to apply) or Waiting, with how many
     changes it still has to apply, and whether a run of it is going on."""
-    steps = plan_steps(plan)
+    steps = plan_steps(plan) if steps is None else steps
     states, earlier_to_do = [], False
     for section in plan_sections(plan):
         to_do = sum(runnable(step, row) for step in steps if step.section == section for row in step.changes)
@@ -158,6 +162,9 @@ def check_section_ready(plan: str, section: str, skipping: bool = False) -> None
     if state["state"] == WAITING:
         earlier = [item["section"] for item in states[: states.index(state)] if item["state"] != DONE]
         frappe.throw(_("Apply or skip {0} first: sections are applied in the plan's order.").format(", ".join(earlier)))
+    # The user's own run goes on, on its approval, or is replaced by a new one; no one else's is.
+    if state["running"] and (skipping or section_run(plan, section)[0].user != frappe.session.user):
+        frappe.throw(_("Section {0} is being applied: wait until it is done.").format(section))
     if not skipping and not (prerequisites := plan_prerequisites(plan))["met"]:
         frappe.throw(
             _("Set up what the plan needs first:") + "\n" + prerequisites_text(prerequisites), frappe.PermissionError
@@ -174,6 +181,13 @@ def section_plan(plan: str, section: str) -> tuple[list[tuple[plans.Step, dict]]
     preview, as plans.plan_steps returns them; with which step and change row each is, and their
     labels. Raises, naming each change that can't be made, e.g. "S-07.2: ...".
     """
+    proposed, changes, labels = section_proposed(plan, section)
+    return checked(proposed, labels), changes, labels
+
+
+def section_proposed(plan: str, section: str) -> tuple[list[dict], list[list[str]], list[str]]:
+    """The section's changes still to be applied, as plans.plan_steps takes them, with the records
+    of earlier steps they use filled in; with which step and change row each is, and their labels."""
     changes = section_changes(plan, section)
     limit = get_setting("max_section_changes")
     if len(changes) > limit:
@@ -193,24 +207,30 @@ def section_plan(plan: str, section: str) -> tuple[list[tuple[plans.Step, dict]]
         }
         for step, row in changes
     ]
+    return proposed, [[step.name, row.name] for step, row in changes], labels
+
+
+def checked(proposed: list[dict], labels: list[str]) -> list[tuple[plans.Step, dict]]:
+    """The changes, each checked as its tool checks it, with its preview, as plans.plan_steps
+    returns them; or raise, naming each change that can't be made by its label."""
     try:
-        planned = plans.plan_steps(proposed, limit=max(len(proposed), 1))
+        return plans.plan_steps(proposed, limit=max(len(proposed), 1))
     except (frappe.ValidationError, frappe.PermissionError) as e:
         raise type(e)(relabelled(str(e), labels)) from e
-    return planned, [[step.name, row.name] for step, row in changes], labels
+
+
+def section_version(plan: str, section: str) -> str:
+    """The version of what applying the section previews: its steps as saved, and the records its
+    changes update, as they are (see MCPTool.version)."""
+    proposed = section_proposed(plan, section)[0]
+    return version_of(steps_version(plan_steps(plan, section)), plans.plan_version(proposed))
 
 
 def resolve(value, records: dict, in_run: dict):
     """A change's arguments with each record of an earlier step they use filled in: as "{{stepN.key}}"
     of plans.py when that change runs in the same run, else the record's name, once applied, or
     known from the change itself (an update's, or the name given to a record named by hand)."""
-    if isinstance(value, dict):
-        return {key: resolve(item, records, in_run) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, records, in_run) for item in value]
-    if not isinstance(value, str):
-        return value
-    return REFERENCE.sub(lambda match: _resolved(match, records, in_run), value)
+    return map_strings(value, lambda text: REFERENCE.sub(lambda match: _resolved(match, records, in_run), text))
 
 
 def _resolved(match: re.Match, records: dict, in_run: dict) -> str:
@@ -223,7 +243,8 @@ def _resolved(match: re.Match, records: dict, in_run: dict) -> str:
         return f"{{{{step{in_run[(step.name, row.name)]}.{key}}}}}"
     if key == "doctype":
         return step.target_doctype
-    if key == "name" and (name := row.result_name if row.status == APPLIED else _known_name(row)):
+    there = row.status == APPLIED or row.site_state == SITE_EXISTS
+    if key == "name" and (name := row.result_name if there else _known_name(row)):
         return name
     frappe.throw(_("{0} isn't applied, so its record's {1} isn't known yet.").format(label(step, row), key))
 
@@ -376,7 +397,9 @@ def section_progress(run: plans.Plan, info: dict) -> dict:
     """Where a section's run stands: running (call again to go on), finished or stopped, and each
     change, by its label."""
     progress = plans.progress(run)
-    changes = [{**shown, "change": info["labels"][shown["number"] - 1]} for shown in progress["steps"]]
+    changes = [
+        {**without_change_id(shown), "change": info["labels"][shown["number"] - 1]} for shown in progress["steps"]
+    ]
     status = progress["status"]
     if status == plans.RUNNING and run.next_step is not None:
         status = "running"
@@ -384,18 +407,138 @@ def section_progress(run: plans.Plan, info: dict) -> dict:
     return {"status": status, "done": done, "of": len(changes), "changes": changes}
 
 
-def skip_section(plan: str, section: str) -> list[str]:
+def without_change_id(shown: dict) -> dict:
+    """A change as plans.progress shows it, without the change_id it is undone by: the planner's
+    changes are reverted a step at a time (revert_setup_step), so that the plan says so."""
+    if "result" in shown:
+        shown = {**shown, "result": {key: value for key, value in shown["result"].items() if key != CHANGE_ID}}
+    return shown
+
+
+def skip_section(plan: str, section: str) -> list[dict]:
     """Mark the section's changes still to be applied Skipped, so the next section is ready, and
-    return their labels."""
+    return each, as {"change": its label, "step", "row", "status": what it was}, to put them back."""
     check_section_ready(plan, section, skipping=True)
     skipped = []
     for step in plan_steps(plan, section):
         rows = [row for row in step.changes if runnable(step, row)]
         for row in rows:
+            skipped.append({"change": label(step, row), "step": step.name, "row": row.name, "status": row.status})
             row.status = SKIPPED
-            skipped.append(label(step, row))
         if rows:
             step.status = step_status(step)
             step.flags.from_runner = True
             step.save()
     return skipped
+
+
+def check_unskippable(plan: str, section: str, skipped: list[dict]) -> list:
+    """The steps of the changes skip_section skipped, to put them back as they were, or raise if
+    one has changed since, or a later section has changes applied: they were applied without these."""
+    sections = plan_sections(plan)
+    later = sections[sections.index(section) + 1 :] if section in sections else []
+    steps = plan_steps(plan)
+    applied = [
+        label(step, row) for step in steps if step.section in later for row in step.changes if row.status == APPLIED
+    ]
+    if applied:
+        frappe.throw(
+            _("Changes of later sections are applied ({0}), so the changes of {1} can't be put back.").format(
+                ", ".join(applied), section
+            )
+        )
+    by_name = {step.name: step for step in steps}
+    for item in skipped:
+        step = by_name.get(item["step"])
+        row = next((row for row in step.changes if row.name == item["row"]), None) if step else None
+        if row is None or row.status != SKIPPED:
+            frappe.throw(_("{0} has changed since it was skipped, so nothing was put back.").format(item["change"]))
+    return [by_name[name] for name in dict.fromkeys(item["step"] for item in skipped)]
+
+
+def unskip_section(plan: str, section: str, skipped: list[dict]) -> list[str]:
+    """Put the changes skip_section skipped back as they were, to apply, and return their labels."""
+    statuses = {item["row"]: item["status"] for item in skipped}
+    for step in check_unskippable(plan, section, skipped):
+        for row in step.changes:
+            row.status = statuses.get(row.name, row.status)
+        step.status = step_status(step)
+        step.flags.from_runner = True
+        step.save()
+    return [item["change"] for item in skipped]
+
+
+# Reverting a step
+
+
+def plan_step(plan: str, step_id: str):
+    """The plan's step with this ID, if the user may read it, or raise."""
+    names = frappe.get_list(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": step_id}, pluck="name", limit=1)
+    if not names:
+        frappe.throw(_("The plan has no step {0}.").format(step_id), frappe.DoesNotExistError)
+    return frappe.get_doc(SETUP_STEP_DOCTYPE, names[0])
+
+
+def revert_plan(plan: str, step_id: str) -> tuple:
+    """The step, its applied changes, last first, each undone by an undo_change call checked as that
+    tool checks it, with its preview, as plans.plan_steps returns them, and their labels. A change
+    whose record a later record links to can't be undone, which says so."""
+    step = plan_step(plan, step_id)
+    step.check_permission("write")
+    if section_running(plan, step.section):
+        frappe.throw(_("Section {0} is being applied: revert its steps once it is done.").format(step.section))
+    rows = [row for row in reversed(step.changes) if row.status == APPLIED]
+    if not rows:
+        frappe.throw(_("Step {0} has no changes applied.").format(step_id))
+    labels = [label(step, row) for row in rows]
+    proposed = [
+        {"tool": "undo_change", "arguments": {"change_id": row.change_id}, "summary": change}
+        for row, change in zip(rows, labels, strict=True)
+    ]
+    return step, rows, proposed, labels
+
+
+def revert_version(plan: str, step_id: str) -> str:
+    """The version of what reverting the step previews: the step as saved, and its records as they
+    are."""
+    step, _rows, proposed, _labels = revert_plan(plan, step_id)
+    return version_of(steps_version([step]), plans.plan_version(proposed))
+
+
+def revert_step(tool: MCPTool, plan: str, step, rows: list, planned: list, labels: list) -> dict:
+    """Undo the step's applied changes the user approved, last first, each in a call of its own,
+    logged as undo_change's, and marked Reverted on its row in the same transaction. Stops at the
+    first that fails, which stays applied."""
+    run = plans.new_plan(_("Revert {0}").format(step.step_id), planned)
+    reverted, failed = [], None
+    for (planned_step, _preview), row, change in zip(planned, rows, labels, strict=True):
+        try:
+            with call_within(tool, {"plan": plan, "step": step.step_id}, plans.step_change_id(run, planned_step)):
+                plans.run_step(run, planned_step)
+                record_change(step.name, row.name, REVERTED)
+        except Exception:
+            if run.status != plans.STOPPED:
+                raise
+            failed = {"change": change, "error": planned_step.error}
+            break
+        reverted.append(change)
+    status = frappe.db.get_value(SETUP_STEP_DOCTYPE, step.name, "status")
+    return {"step": step.step_id, "status": status, "reverted": reverted, "failed": failed}
+
+
+# Versions
+
+
+def steps_version(steps: list) -> str:
+    """When each of the steps was last saved."""
+    return version_of(*((step.name, str(step.modified)) for step in steps))
+
+
+def saved_version(plan: str) -> str:
+    """When the plan and each of its steps were last saved."""
+    modified = frappe.db.get_value(SETUP_PLAN_DOCTYPE, plan, "modified")
+    return version_of(str(modified), steps_version(plan_steps(plan)))
+
+
+def version_of(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()

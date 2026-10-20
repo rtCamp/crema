@@ -113,8 +113,9 @@ def app_endpoints() -> dict:
 @functools.cache
 def own_server(may_write: bool = False) -> MCPServer:
     """This app's own tools alone, whatever the site's hooks list, as a user who may only read (or
-    who may write) gets them, with the site's skills."""
-    return build_server([tool for tool in load_tools((), ()) if may_write or not tool.writes], load_skills())
+    who may write), and may not use the planner, gets them, with the site's skills."""
+    tools = [tool for tool in load_tools((), ()) if (may_write or not tool.writes) and not tool.planner]
+    return build_server(tools, load_skills())
 
 
 def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:

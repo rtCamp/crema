@@ -135,7 +135,8 @@ def plan_steps(steps: list[dict], limit: int | None = None) -> list[tuple[Step, 
         for number, proposed in enumerate(steps, 1):
             try:
                 step, preview = _plan_step(number, proposed, tools)
-            except (frappe.ValidationError, frappe.PermissionError) as e:
+            # A name already taken is a NameError, which isn't a ValidationError.
+            except (frappe.ValidationError, frappe.PermissionError, frappe.NameError) as e:
                 denied = denied or isinstance(e, frappe.PermissionError)
                 problems.append(_("Step {0}: {1}").format(number, with_message(e)))
                 continue

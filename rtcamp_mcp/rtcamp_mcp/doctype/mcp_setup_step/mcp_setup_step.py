@@ -21,22 +21,18 @@ from frappe.model.document import Document
 from rtcamp_mcp.mcp.setup_plans import (
     APPLIED,
     CHANGE,
-    CREATE_DEFAULTS,
     STEP_ID,
     change_arguments,
     listed_ids,
+    plan_requirement_ids,
     plan_sections,
     references,
     run_order,
     same_arguments,
+    with_create_defaults,
 )
 from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
-from rtcamp_mcp.utils.contants import (
-    SETUP_CHANGE_DOCTYPE,
-    SETUP_PLAN_DOCTYPE,
-    SETUP_REQUIREMENT_DOCTYPE,
-    SETUP_STEP_DOCTYPE,
-)
+from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
 
 
 class MCPSetupStep(Document):
@@ -65,25 +61,32 @@ class MCPSetupStep(Document):
     # end: auto-generated types
 
     def validate(self) -> None:
-        self.step_id = (self.step_id or "").strip()
-        if not STEP_ID.match(self.step_id):
-            frappe.throw(_("Step ID {0} must be S and a number, e.g. S-07.").format(self.step_id))
+        self.keep_applied_changes()
+        self.wait_for_running_section()
+        arguments = self.check_in_plan(plan_sections(self.plan), plan_requirement_ids(self.plan))
         if frappe.db.exists(
             SETUP_STEP_DOCTYPE, {"plan": self.plan, "step_id": self.step_id, "name": ("!=", self.name)}
         ):
             frappe.throw(_("The plan has a step {0} already.").format(self.step_id))
-        self.keep_applied_changes()
-        self.wait_for_running_section()
+        self.track_edits(arguments)
+
+    def check_in_plan(self, sections: list[str], requirement_ids: set[str], steps: dict | None = None) -> list[dict]:
+        """Raise unless the step may be saved in a plan with these sections, in the order they are
+        applied, these requirements, and these steps (see validate_references), and return its
+        changes' arguments. The planner checks a plan it is about to save this way, each step in the
+        plan as it will be, before saving any of them (see mcp/setup_proposals.py)."""
+        self.step_id = (self.step_id or "").strip()
+        if not STEP_ID.match(self.step_id):
+            frappe.throw(_("Step ID {0} must be S and a number, e.g. S-07.").format(self.step_id))
         self.validate_kind()
-        sections = plan_sections(self.plan)
         self.section = (self.section or "").strip()
         if self.section not in sections:
             frappe.throw(_("Step {0}: the plan has no section {1}.").format(self.step_id, self.section))
         arguments = [change_arguments(row, self.step_id) for row in self.changes]
         self.validate_changes(arguments)
-        self.validate_requirements()
-        self.validate_references(arguments, sections)
-        self.track_edits(arguments)
+        self.validate_requirements(requirement_ids)
+        self.validate_references(arguments, sections, steps)
+        return arguments
 
     def on_trash(self) -> None:
         if applied_steps([self.name]):
@@ -155,68 +158,76 @@ class MCPSetupStep(Document):
                         row.idx, self.step_id, _(self.target_doctype)
                     )
                 )
-            if row.tool == "create_document" and isinstance(values.get("values"), dict):
-                for fieldname, default in CREATE_DEFAULTS.get(self.target_doctype, {}).items():
-                    values["values"].setdefault(fieldname, default)
+            with_create_defaults(row.tool, self.target_doctype, values)
             # Laid out the same way whoever wrote it, for the consultant to read.
             row.arguments = json.dumps(values, indent=1, ensure_ascii=False)
 
-    def validate_requirements(self) -> None:
+    def validate_requirements(self, listed: set[str]) -> None:
         """The step, and each change, names only requirements the plan lists."""
         ids = listed_ids(self.requirement_ids)
         self.requirement_ids = ", ".join(ids)
         named = {*ids, *(row.requirement_id.strip() for row in self.changes if row.requirement_id)}
-        listed = set(
-            frappe.get_all(
-                SETUP_REQUIREMENT_DOCTYPE,
-                {"parenttype": SETUP_PLAN_DOCTYPE, "parent": self.plan},
-                pluck="requirement_id",
-            )
-        )
         if unknown := sorted(named - listed):
             frappe.throw(
                 _("Step {0} names requirements the plan doesn't list: {1}.").format(self.step_id, ", ".join(unknown))
             )
 
-    def validate_references(self, arguments: list[dict], sections: list[str]) -> None:
+    def validate_references(self, arguments: list[dict], sections: list[str], steps: dict | None = None) -> None:
         """Each record an earlier step makes that a change uses: a change of a step applied before
-        this one, which says which of its changes when it has several."""
-        used = set().union(*(references(values) for values in arguments)) if arguments else set()
+        this one, which says which of its changes when it has several, or a change of this step
+        before it. `steps` are the plan's, by step ID, each with its section, position, kind and how
+        many changes it makes: by default, those saved."""
+        used = {
+            (step_id, number, idx) for idx, values in enumerate(arguments, 1) for step_id, number in references(values)
+        }
         if not used:
             return
-        steps = {
-            step.step_id: step
-            for step in frappe.get_all(
-                SETUP_STEP_DOCTYPE,
-                {"plan": self.plan, "step_id": ("in", {step_id for step_id, _number in used})},
-                ["name", "step_id", "section", "position", "kind"],
-            )
-        }
-        counts = Counter(
-            frappe.get_all(
-                SETUP_CHANGE_DOCTYPE,
-                {"parenttype": SETUP_STEP_DOCTYPE, "parent": ("in", [step.name for step in steps.values()] or [""])},
-                pluck="parent",
-            )
-        )
+        if steps is None:
+            steps = self.saved_steps({step_id for step_id, _number, _idx in used})
         mine = run_order(sections, self.section, self.position)
         problems = []
-        for step_id, number in sorted(used, key=lambda item: (item[0], item[1] or 0)):
+        for step_id, number, idx in sorted(used, key=lambda item: (item[0], item[1] or 0, item[2])):
             step = steps.get(step_id)
-            if step is None or step.name == self.name:
+            if step_id == self.step_id:
+                if number is None or not 1 <= number < idx:
+                    used_label = f"{step_id}.{number}" if number else step_id
+                    problems.append(
+                        _("Change {0} can use only the changes of its step before it, not {1}.").format(idx, used_label)
+                    )
+            elif step is None:
                 problems.append(_("{0} isn't an earlier step of the plan.").format(step_id))
             elif step.kind != CHANGE:
                 problems.append(_("{0} makes no changes.").format(step_id))
+            elif step.section not in sections:
+                problems.append(_("{0} isn't in a section of the plan.").format(step_id))
             elif run_order(sections, step.section, step.position) >= mine:
                 problems.append(_("{0} is applied after {1}.").format(step_id, self.step_id))
-            elif number is None and counts[step.name] != 1:
+            elif number is None and step.changes != 1:
                 problems.append(
-                    _("{0} makes {1} records: say which, e.g. {{{{{0}.1.name}}}}.").format(step_id, counts[step.name])
+                    _("{0} makes {1} records: say which, e.g. {{{{{0}.1.name}}}}.").format(step_id, step.changes)
                 )
-            elif number is not None and not 1 <= number <= counts[step.name]:
+            elif number is not None and not 1 <= number <= step.changes:
                 problems.append(_("{0} has no change {1}.").format(step_id, number))
         if problems:
-            frappe.throw(_("Step {0} uses records it can't: {1}").format(self.step_id, " ".join(problems)))
+            frappe.throw(
+                _("Step {0} uses records it can't: {1}").format(self.step_id, " ".join(dict.fromkeys(problems)))
+            )
+
+    def saved_steps(self, step_ids: set[str]) -> dict:
+        """The plan's saved steps with these IDs, as validate_references takes them."""
+        steps = frappe.get_all(
+            SETUP_STEP_DOCTYPE,
+            {"plan": self.plan, "step_id": ("in", step_ids)},
+            ["name", "step_id", "section", "position", "kind"],
+        )
+        counts = Counter(
+            frappe.get_all(
+                SETUP_CHANGE_DOCTYPE,
+                {"parenttype": SETUP_STEP_DOCTYPE, "parent": ("in", [step.name for step in steps] or [""])},
+                pluck="parent",
+            )
+        )
+        return {step.step_id: frappe._dict(step, changes=counts[step.name]) for step in steps}
 
     def track_edits(self, arguments: list[dict]) -> None:
         """Keep each change's arguments as first proposed, and mark those edited since, so what the

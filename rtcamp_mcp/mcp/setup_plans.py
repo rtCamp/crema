@@ -9,20 +9,22 @@ such as four Custom Fields of Sales Invoice, each change a create_document or up
 A step may also be one the consultant does by hand (Manual) or a developer builds (Needs
 development), which the planner shows but never runs.
 
-Sections are applied in the plan's order, and the steps of a section by position, so each change
-finds what the ones before it made. A change may use what an earlier step made: "{{S-07.name}}" in
-its arguments stands for the name of the record step S-07 makes, and "{{S-07.2.name}}" for that of
-its second change, when it has several.
+Sections are applied in the plan's order, the steps of a section by position, and a step's changes
+in order, so each change finds what the ones before it made. A change may use what an earlier step
+made: "{{S-07.name}}" in its arguments stands for the name of the record step S-07 makes, and
+"{{S-07.2.name}}" for that of its second change, when it has several, which a later change of S-07
+may use too.
 """
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 import frappe
 from frappe import _
 
-from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, SETUP_SECTION_DOCTYPE
+from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, SETUP_REQUIREMENT_DOCTYPE, SETUP_SECTION_DOCTYPE
 
 # What a step is: changes the planner makes, or work it only describes.
 CHANGE, MANUAL, NEEDS_DEVELOPMENT = "Change", "Manual", "Needs development"
@@ -61,6 +63,26 @@ def references(value: Any) -> set[tuple[str, int | None]]:
     return set()
 
 
+def map_strings(value: Any, fn: Callable[[str], Any]) -> Any:
+    """`value`, a change's arguments, with each text in it replaced by what `fn` returns for it."""
+    if isinstance(value, str):
+        return fn(value)
+    if isinstance(value, dict):
+        return {key: map_strings(item, fn) for key, item in value.items()}
+    if isinstance(value, list):
+        return [map_strings(item, fn) for item in value]
+    return value
+
+
+def with_create_defaults(tool: str, doctype: str | None, arguments: dict) -> dict:
+    """A change's arguments with the values a new record of its DocType gets unless the change gives
+    its own (CREATE_DEFAULTS)."""
+    if tool == "create_document" and isinstance(arguments.get("values"), dict):
+        for fieldname, default in CREATE_DEFAULTS.get(doctype, {}).items():
+            arguments["values"].setdefault(fieldname, default)
+    return arguments
+
+
 def plan_sections(plan: str) -> list[str]:
     """The plan's sections, in the order they are applied."""
     return frappe.get_all(
@@ -68,6 +90,15 @@ def plan_sections(plan: str) -> list[str]:
         {"parenttype": SETUP_PLAN_DOCTYPE, "parent": plan},
         pluck="section",
         order_by="idx",
+    )
+
+
+def plan_requirement_ids(plan: str) -> set[str]:
+    """The IDs of the requirements the plan lists."""
+    return set(
+        frappe.get_all(
+            SETUP_REQUIREMENT_DOCTYPE, {"parenttype": SETUP_PLAN_DOCTYPE, "parent": plan}, pluck="requirement_id"
+        )
     )
 
 

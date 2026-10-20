@@ -124,6 +124,7 @@ Every tool returns only what the user may see.
 | `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
 | `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user declines a change. Clients that support MCP Apps hide it from the AI |
 | `get_plan_progress` | Only the approval card calls it, to show a [plan](#plans)'s steps as they run. Clients that support MCP Apps hide it from the AI |
+| `show_setup_plan` | The planner's: a [setup plan](#setup-plans), what the user needs before applying it, and where each section and step stands |
 
 **Server instructions** tell the AI how to use the tools. They are a standard [skill](#skills), `rtcamp_mcp/mcp_skills/erp-tools.md`, which admins can edit in Desk. For example: ask the user for missing values instead of guessing, confirm before changing data, and say so when no tool can do what the user asks.
 
@@ -150,6 +151,10 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `undo_change` | Undoes a change made through the AI, by the `change_id` in its result | Whatever undoing it does (below) |
 | `start_plan` | Previews two or more changes as one plan, and starts it once the user approves | What each step's tool checks (below) |
 | `run_plan` | Runs an approved plan's steps in order, in one call, as far as they go | What each step's tool checks |
+| `save_setup_plan` | The planner's: saves a [setup plan](#setup-plans) made from a client's requirements, or revises one | The user can create or change the plan; every change is checked as its tool checks it |
+| `apply_setup_section` | The planner's: makes the changes of a setup plan's next section, once the user approves them, as far as a call goes | The plan's prerequisites are met; what each change's tool checks |
+| `skip_setup_section` | The planner's: skips a setup plan's next section | The user can change the plan |
+| `revert_setup_step` | The planner's: undoes the changes a step of a setup plan applied, last first | What undoing each change checks |
 
 The record tools work on any DocType the user may change in the desk, with these exceptions:
 
@@ -192,6 +197,15 @@ A request that takes two or more changes ("create a project, add three tasks to 
 Each step runs as a call of its tool would on its own: in a transaction of its own, as the user, logged as that tool's call with the plan's ID, and with its own `change_id` for **Undo**. Only the steps the user approved run, in their order, each once, and only for that user. A step is refused if the record its preview showed has changed since the approval, unless an earlier step of the plan changed it.
 
 A step that fails or is refused stops the plan: the steps done stay done, and the AI tells the user which are done and proposes the rest as a new plan if they still want them. A plan no step of which has run for 30 minutes (**Plan Idle Lifetime** in MCP Settings) expires the same way, and approving a new plan ends the user's earlier one. A plan has at most 20 steps (**Max Steps per Plan**). To undo a whole plan, the AI proposes a plan of `undo_change` steps, last step first: undoing a create or an update runs on its approval, and undoing anything else asks again.
+
+#### Setup plans
+
+With the planner on (**Enable Planner** in MCP Settings, and the MCP Planner role), the AI turns a client's requirements into a **setup plan** of the changes a consultant would make in the ERP's UI: settings, masters, Custom Fields, Property Setters, scripts, workflows, print formats, notifications. The AI reads the requirements in the chat; the server never receives the document.
+
+1. `save_setup_plan` saves the plan: the requirements, each with the client's words and page, the sections it is applied in, in order, and its steps, each the changes to one DocType's records in one section, such as four Custom Fields of Sales Invoice, or work left to the user (Manual) or a developer (Needs development). A change may use the record an earlier change makes, as `{{S-07.name}}`. The preview checks the plan as a whole, each change as its tool checks it, on the site as it is, and lists every problem at once, by change (`S-07.2: ...`). Each change is marked New, Change, or Exists (the record is there already with its values, so it isn't made again). Saving changes nothing on the site, and can be undone, which deletes the new plan. Called again with the plan, it revises it by step, or checks it again against the site.
+2. `show_setup_plan` lists what the user needs first: the roles each change needs, by its DocType's permissions, and site settings such as `server_script_enabled` for Server Scripts. Then each section, Done, Ready or Waiting, and each step and change, and where it stands.
+3. `apply_setup_section` makes the next section's changes once the user approves them, in order, each as a call of its tool, with its own undo, and logged so. A call stops between changes once it has run for three quarters of the web server's timeout (`http_timeout`, at most 240 seconds); called again, it carries on, on the same approval. A change that fails stops the section; those made stay, and a new approval covers the rest. `skip_setup_section` skips a section instead, which can be undone until a later section has changes applied.
+4. `revert_setup_step` undoes a step's applied changes, last first, refused while later records link to them. Custom Fields' columns stay until `bench trim-tables`.
 
 ### Reports
 
@@ -415,7 +429,8 @@ rtcamp_mcp
 │       ├── collaboration.py # comments, assignments, tags, notifications
 │       ├── confirmation.py  # the approval card's Decline
 │       ├── undo.py          # undo_change
-│       └── plans.py         # start_plan, run_plan, and get_plan_progress for the card
+│       ├── plans.py         # start_plan, run_plan, and get_plan_progress for the card
+│       └── setup.py         # the planner's: setup plans
 ├── mcp_skills         # this app's standard skills
 ├── public/client      # the launcher
 ├── rtcamp_mcp         # the MCP Settings, MCP Skill, MCP Action Log and setup plan DocTypes

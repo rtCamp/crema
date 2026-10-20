@@ -36,11 +36,7 @@ class MCPSetupPlan(Document):
     # end: auto-generated types
 
     def validate(self) -> None:
-        ids = unique(self.requirements, "requirement_id", _("Requirement {0} is listed twice."))
-        sections = unique(self.sections, "section", _("Section {0} is listed twice."))
-        # The order they are listed in is the order they are applied in, however the list was made.
-        for idx, row in enumerate(self.sections, 1):
-            row.idx = idx
+        ids, sections = self.check_lists()
         if self.is_new():
             return
         if missing := sorted(self.requirements_of_steps() - ids):
@@ -49,6 +45,16 @@ class MCPSetupPlan(Document):
         if missing := sorted({step.section for step in steps} - sections):
             frappe.throw(_("Steps are in sections {0}, so they stay in the plan.").format(", ".join(missing)))
         self.check_steps_in_new_order([step.name for step in steps])
+
+    def check_lists(self) -> tuple[set[str], set[str]]:
+        """Raise unless each requirement and section is listed once, and return their IDs and
+        names. The sections are numbered in the order they are listed, which is the order they are
+        applied in, however the list was made."""
+        ids = unique(self.requirements, "requirement_id", _("Requirement {0} is listed twice."))
+        sections = unique(self.sections, "section", _("Section {0} is listed twice."))
+        for idx, row in enumerate(self.sections, 1):
+            row.idx = idx
+        return ids, sections
 
     def check_steps_in_new_order(self, steps: list[str]) -> None:
         """Once the sections are put in another order, check again that each step uses only records

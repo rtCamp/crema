@@ -181,7 +181,10 @@ class TestSetupRuns(IntegrationTestCase):
             check_section_ready(plan, "Templates")
         self.assertIn("Apply or skip Orders first", str(refused.exception))
 
-        self.assertEqual(skip_section(plan, "Orders"), ["S-01.1", "S-01.2"])
+        skipped = skip_section(plan, "Orders")
+        self.assertEqual(
+            [(item["change"], item["status"]) for item in skipped], [("S-01.1", "Proposed"), ("S-01.2", "Proposed")]
+        )
         step, *changes = rows(plan, "S-01")
         self.assertEqual((step.status, {row.status for row in changes}), (SKIPPED, {SKIPPED}))
         states = {item["section"]: item["state"] for item in section_states(plan)}

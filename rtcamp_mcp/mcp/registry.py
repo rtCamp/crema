@@ -56,6 +56,7 @@ OWN_TOOL_MODULES = (
     "rtcamp_mcp.mcp.tools.confirmation",
     "rtcamp_mcp.mcp.tools.undo",
     "rtcamp_mcp.mcp.tools.plans",
+    "rtcamp_mcp.mcp.tools.setup",
 )
 # The kind of a plain function listed in rtcamp_mcp_write_tools: it may change or delete anything.
 WRITE_FUNCTION_KIND = "destructive"

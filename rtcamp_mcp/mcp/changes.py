@@ -53,6 +53,10 @@ NUMBER_TYPES = ("Int", "Float", "Currency", "Percent")
 SCALAR_TYPES = (str, int, float, bool, type(None))
 
 
+class NothingToChange(frappe.ValidationError):
+    """An update that would leave the record as it is (see changes_preview)."""
+
+
 def get_writable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the AI may write its records."""
     meta = get_meta_for_mcp(doctype)
@@ -448,7 +452,7 @@ def changes_preview(
             tables.append(table)
 
     if not details and not tables:
-        frappe.throw(_("Nothing would change: the record already has these values."))
+        frappe.throw(_("Nothing would change: the record already has these values."), NothingToChange)
     return details, tables
 
 

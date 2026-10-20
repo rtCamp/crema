@@ -1,0 +1,429 @@
+"""The planner's tools (mcp/tools/setup.py), called as a client calls them: saving and revising a
+setup plan, showing it, applying and skipping its sections, and reverting its steps.
+
+The plans change the document tools' test DocTypes: orders, named by the ERP, and templates, named
+by hand. Tool calls commit, so the fixtures are committed in setUpClass and deleted by a class
+cleanup.
+"""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import now
+
+from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.registry import get_server
+from rtcamp_mcp.tests.test_document_tools import CLERK_ROLE, ORDER, TEMPLATE, delete_test_records, make_doctypes
+from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, tool_names
+from rtcamp_mcp.utils.contants import (
+    ACTION_LOG_DOCTYPE,
+    MCP_PLANNER_ROLE,
+    MCP_USER_ROLE,
+    MCP_WRITE_ROLE,
+    SETUP_CHANGE_DOCTYPE,
+    SETUP_PLAN_DOCTYPE,
+    SETUP_REQUIREMENT_DOCTYPE,
+    SETUP_SECTION_DOCTYPE,
+    SETUP_STEP_DOCTYPE,
+)
+
+PLANNER = "mcp-setup-planner@example.com"
+# A planner without the role that may create orders and templates.
+NEWCOMER = "mcp-setup-newcomer@example.com"
+USERS = (PLANNER, NEWCOMER)
+PLAN_TITLE = "rtcamp_mcp setup tools test"
+SECTIONS = [{"section": "Orders"}, {"section": "Templates", "description": "Mail"}, {"section": "Follow-ups"}]
+REQUIREMENTS = [{"requirement_id": "R-01", "requirement": "Orders and templates", "quote": "We need", "page": "2"}]
+PLANNER_TOOLS = {"save_setup_plan", "show_setup_plan", "apply_setup_section", "skip_setup_section", "revert_setup_step"}
+
+
+def create(doctype: str, name: str | None = None, **values) -> dict:
+    arguments = {"doctype": doctype, "values": values, **({"name": name} if name else {})}
+    return {"tool": "create_document", "arguments": arguments}
+
+
+def update(doctype: str, name: str, **values) -> dict:
+    return {"tool": "update_document", "arguments": {"doctype": doctype, "name": name, "values": values}}
+
+
+def step(step_id: str, section: str, doctype: str, *changes: dict, **values) -> dict:
+    return {
+        "step_id": step_id,
+        "section": section,
+        "kind": "Change",
+        "summary": f"{doctype}: {len(changes)}",
+        "target_doctype": doctype,
+        "changes": list(changes),
+        **values,
+    }
+
+
+def planner_on():
+    return patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=True)
+
+
+class TestSetupTools(IntegrationTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.delete_fixtures()
+        cls.addClassCleanup(cls.delete_fixtures)
+        cls.addClassCleanup(delete_call_logs, now(), (*USERS, "Administrator"))
+        cls.enterClassContext(planner_on())
+
+        create_mcp_roles()
+        frappe.get_doc({"doctype": "Role", "role_name": CLERK_ROLE}).insert(ignore_permissions=True)
+        make_doctypes()
+        make_user(PLANNER, [MCP_USER_ROLE, MCP_WRITE_ROLE, MCP_PLANNER_ROLE, CLERK_ROLE])
+        make_user(NEWCOMER, [MCP_USER_ROLE, MCP_WRITE_ROLE, MCP_PLANNER_ROLE])
+        frappe.get_doc({"doctype": TEMPLATE, "subject": "Hi"}).insert(set_name="Setup tools there")
+        cls.kept = frappe.get_doc({"doctype": ORDER, "customer_name": "Setup kept", "amount": 1}).insert().name
+        frappe.db.commit()  # nosemgrep
+
+    @classmethod
+    def delete_fixtures(cls):
+        frappe.set_user("Administrator")
+        plans_made = frappe.get_all(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}, pluck="name")
+        if plans_made:
+            steps = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": ("in", plans_made)}, pluck="name")
+            if steps:
+                frappe.db.delete(SETUP_CHANGE_DOCTYPE, {"parent": ("in", steps)})
+                frappe.db.delete(SETUP_STEP_DOCTYPE, {"name": ("in", steps)})
+            for doctype in (SETUP_SECTION_DOCTYPE, SETUP_REQUIREMENT_DOCTYPE):
+                frappe.db.delete(doctype, {"parent": ("in", plans_made)})
+            frappe.db.delete(SETUP_PLAN_DOCTYPE, {"name": ("in", plans_made)})
+        for email in USERS:
+            if frappe.db.exists("User", email):
+                frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+        delete_test_records()
+        frappe.db.commit()  # nosemgrep
+
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        super().tearDown()
+
+    def call(self, tool: str, as_user: str = PLANNER, **arguments) -> dict:
+        frappe.set_user(as_user)
+        return call_tool(tool, server=get_server(), **arguments)
+
+    def ask(self, tool: str, as_user: str = PLANNER, **arguments) -> dict:
+        result = self.call(tool, as_user, **arguments)
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def confirm(self, tool: str, as_user: str = PLANNER, **arguments) -> dict:
+        token = self.ask(tool, as_user, **arguments)["confirmation_token"]
+        return self.ask(tool, as_user, **arguments, confirmation_token=token)
+
+    def refused(self, tool: str, *messages: str, as_user: str = PLANNER, **arguments) -> str:
+        result = self.call(tool, as_user, **arguments)
+        self.assertTrue(result.get("isError"), result)
+        text = result["content"][0]["text"]
+        for message in messages:
+            self.assertIn(message, text)
+        return text
+
+    def save(self, *steps: dict, **arguments) -> dict:
+        """Save a new plan with the test sections and requirement, once the user confirms it."""
+        plan = {"title": PLAN_TITLE, "requirements": REQUIREMENTS, "sections": SECTIONS, "steps": list(steps)}
+        return self.confirm("save_setup_plan", **plan | arguments)
+
+    def changes(self, plan: str, step_id: str) -> list:
+        return frappe.get_doc(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": step_id}).changes
+
+    def test_only_planners_get_the_planner_tools(self):
+        frappe.set_user(PLANNER)
+        self.assertLessEqual(PLANNER_TOOLS, tool_names(get_server()))
+        with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
+            self.assertFalse(PLANNER_TOOLS & tool_names(get_server()))
+
+    def test_a_plan_is_checked_as_a_whole_before_it_is_saved(self):
+        self.refused(
+            "save_setup_plan",
+            "Step S-01 uses records it can't: S-03 is applied after S-01.",
+            "Step S-03 names requirements the plan doesn't list: R-09.",
+            "Step S-02: the plan has no section Billing.",
+            title=PLAN_TITLE,
+            requirements=REQUIREMENTS,
+            sections=SECTIONS,
+            steps=[
+                step("S-01", "Orders", ORDER, create(ORDER, customer_name="{{S-03.name}}")),
+                step("S-02", "Billing", ORDER, create(ORDER, customer_name="B")),
+                step("S-03", "Follow-ups", ORDER, create(ORDER, customer_name="C"), requirement_ids=["R-09"]),
+            ],
+        )
+        # Then each change, on the site as it is.
+        self.refused(
+            "save_setup_plan",
+            "S-01.2: Amount takes a number.",
+            "S-02.2: S-02.1 makes MCP Test Template Twice already.",
+            "S-03: There is already a MCP Test Template named Setup tools there, with other values",
+            title=PLAN_TITLE,
+            requirements=REQUIREMENTS,
+            sections=SECTIONS,
+            steps=[
+                step("S-01", "Orders", ORDER, create(ORDER, customer_name="A"), create(ORDER, amount="lots")),
+                step("S-02", "Templates", TEMPLATE, create(TEMPLATE, "Twice", subject="x"), create(TEMPLATE, "Twice")),
+                step("S-03", "Follow-ups", TEMPLATE, create(TEMPLATE, "Setup tools there", subject="Other")),
+            ],
+        )
+        self.assertFalse(frappe.db.exists(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}))
+
+    def test_saving_a_plan_keeps_what_each_change_would_do_on_the_site(self):
+        steps = [
+            step(
+                "S-01",
+                "Orders",
+                ORDER,
+                create(ORDER, customer_name="Setup fresh"),
+                create(ORDER, customer_name="Setup kept", amount=1),
+            ),
+            step(
+                "S-02",
+                "Templates",
+                TEMPLATE,
+                create(TEMPLATE, "Setup tools there", subject="Hi"),
+                # Uses the record of a change not made yet: checked as far as it can be.
+                create(TEMPLATE, "Setup tools new", subject="{{S-01.1.name}}"),
+            ),
+            step("S-03", "Follow-ups", ORDER, update(ORDER, self.kept, amount=1), update(ORDER, self.kept, amount=2)),
+            {
+                "step_id": "S-04",
+                "section": "Follow-ups",
+                "kind": "Manual",
+                "summary": "Naming",
+                "instructions": "Set it.",
+            },
+        ]
+        preview = self.ask(
+            "save_setup_plan", title=PLAN_TITLE, requirements=REQUIREMENTS, sections=SECTIONS, steps=steps
+        )["preview"]
+        details = {detail["label"]: detail["value"] for detail in preview["details"]}
+        self.assertEqual((preview["action"], preview["subject"]), ("Save setup plan", PLAN_TITLE))
+        self.assertEqual(details["Changes to apply"], "2 New, 3 Exists, 1 Change")
+        self.assertEqual([table["label"] for table in preview["tables"]], ["Orders", "Templates", "Follow-ups"])
+        self.assertEqual(preview["tables"][0]["rows"], [["S-01", f"{ORDER}: 2", "1 New, 1 Exists"]])
+        self.assertIn("changes nothing on the site", preview["note"])
+
+        saved = self.save(*steps)
+        plan = saved["plan"]
+        self.assertTrue(saved["prerequisites"]["met"])
+        self.assertIn("Next is section Orders, with 1 changes", saved["message"])
+        states = {
+            (step_id, row.idx): (row.site_state, row.result_name)
+            for step_id in ("S-01", "S-02", "S-03")
+            for row in self.changes(plan, step_id)
+        }
+        self.assertEqual(
+            states,
+            {
+                ("S-01", 1): ("New", None),
+                ("S-01", 2): ("Exists", self.kept),
+                ("S-02", 1): ("Exists", "Setup tools there"),
+                ("S-02", 2): ("New", None),
+                ("S-03", 1): ("Exists", self.kept),
+                ("S-03", 2): ("Change", None),
+            },
+        )
+        logged = frappe.get_all(
+            ACTION_LOG_DOCTYPE,
+            {"tool": "save_setup_plan", "result": "Success", "user": PLANNER},
+            ["ref_doctype", "ref_name"],
+        )
+        self.assertEqual((logged[0].ref_doctype, logged[0].ref_name), (SETUP_PLAN_DOCTYPE, plan))
+
+        # Undoing it deletes the new plan, with its steps.
+        undo = self.ask("undo_change", change_id=saved["change_id"])["preview"]
+        self.assertEqual((undo["action"], undo["details"][0]["value"]), ("Delete setup plan", "4"))
+        self.confirm("undo_change", change_id=saved["change_id"])
+        self.assertFalse(frappe.db.exists(SETUP_PLAN_DOCTYPE, plan))
+        self.assertFalse(frappe.db.exists(SETUP_STEP_DOCTYPE, {"plan": plan}))
+
+    def test_a_plan_is_revised_by_step(self):
+        first = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup revised"))
+        template = step("S-02", "Templates", TEMPLATE, create(TEMPLATE, "Setup tools revised", subject="Hi"))
+        plan = self.save(first, template)["plan"]
+        self.confirm("apply_setup_section", plan=plan, section="Orders")
+
+        changed = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Other"))
+        self.refused(
+            "save_setup_plan",
+            "Change 1 of step S-01 is applied: revert it before changing or removing it.",
+            plan=plan,
+            steps=[changed],
+        )
+        # Kept as it is, with one more.
+        more = step("S-01", "Orders", ORDER, *first["changes"], create(ORDER, customer_name="Setup more"))
+        self.confirm("save_setup_plan", plan=plan, steps=[more], drop_steps=["S-02"])
+        step_doc = frappe.get_doc(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": "S-01"})
+        self.assertEqual(
+            (step_doc.status, [row.status for row in step_doc.changes]), ("Partly applied", ["Applied", "Proposed"])
+        )
+        self.assertEqual(
+            frappe.db.get_value(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": "S-02"}, "status"), "Skipped"
+        )
+
+        uses_dropped = step(
+            "S-03", "Follow-ups", ORDER, create(ORDER, customer_name="Setup C", previous_order="{{S-02.name}}")
+        )
+        self.refused(
+            "save_setup_plan", "S-02 is skipped, so the record it makes isn't there.", plan=plan, steps=[uses_dropped]
+        )
+
+        # Proposed again, and checked again on the site as it is now: the template is there already.
+        frappe.set_user("Administrator")
+        frappe.get_doc({"doctype": TEMPLATE, "subject": "Hi"}).insert(set_name="Setup tools revised")
+        frappe.db.commit()  # nosemgrep
+        self.confirm("save_setup_plan", plan=plan, steps=[template])
+        [row] = self.changes(plan, "S-02")
+        self.assertEqual((row.status, row.site_state, row.result_name), ("Proposed", "Exists", "Setup tools revised"))
+
+    def test_a_section_is_applied_on_its_approval_as_far_as_each_call_goes(self):
+        names = ("Setup one", "Setup two", "Setup three")
+        orders = step("S-01", "Orders", ORDER, *(create(ORDER, customer_name=name) for name in names))
+        plan = self.save(orders, step("S-02", "Templates", TEMPLATE, create(TEMPLATE, "Setup tools later")))["plan"]
+
+        self.refused(
+            "apply_setup_section",
+            "Set up what the plan needs first:",
+            f"To create {ORDER}, one of these roles: {CLERK_ROLE}, System Manager.",
+            as_user=NEWCOMER,
+            plan=plan,
+            section="Orders",
+        )
+        self.refused("apply_setup_section", "Apply or skip Orders first", plan=plan, section="Templates")
+
+        preview = self.ask("apply_setup_section", plan=plan, section="Orders")["preview"]
+        self.assertEqual(preview["action"], "Apply Orders")
+        self.assertEqual(
+            [item["action"] for item in preview["steps"]][:2], [f"S-01.1: Create {ORDER}", f"S-01.2: Create {ORDER}"]
+        )
+
+        with patch("rtcamp_mcp.mcp.setup_runs.plan_run_seconds", return_value=0):
+            progress = self.confirm("apply_setup_section", plan=plan, section="Orders")
+            self.assertEqual((progress["status"], progress["done"], progress["of"]), ("running", 1, 3))
+            self.assertIn("Call apply_setup_section again to carry on", progress["message"])
+            # Without a token: it carries on, on the approval.
+            self.assertEqual(self.ask("apply_setup_section", plan=plan, section="Orders")["done"], 2)
+            progress = self.ask("apply_setup_section", plan=plan, section="Orders")
+        self.assertEqual(progress["status"], "finished")
+        self.assertTrue(progress["message"].startswith("Section Orders is applied. Next is section Templates"))
+        # The planner reverts its changes a step at a time.
+        self.assertNotIn("change_id", progress["changes"][0]["result"])
+        self.assertEqual({row.status for row in self.changes(plan, "S-01")}, {"Applied"})
+
+        logged = frappe.get_all(
+            ACTION_LOG_DOCTYPE,
+            {"user": PLANNER, "result": "Success", "ref_name": plan, "tool": "apply_setup_section"},
+            pluck="plan",
+        )
+        made = frappe.get_all(
+            ACTION_LOG_DOCTYPE, {"plan": ("in", logged), "tool": "create_document"}, pluck="ref_doctype"
+        )
+        self.assertEqual(made, [ORDER] * 3)
+
+    def test_a_skipped_section_is_put_back_until_a_later_one_is_applied(self):
+        plan = self.save(
+            step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup skipped")),
+            step("S-02", "Templates", TEMPLATE, create(TEMPLATE, "Setup tools after skip")),
+        )["plan"]
+        preview = self.ask("skip_setup_section", plan=plan, section="Orders")["preview"]
+        self.assertEqual((preview["action"], preview["tables"][0]["rows"]), ("Skip Orders", [["S-01", f"{ORDER}: 1"]]))
+        skipped = self.confirm("skip_setup_section", plan=plan, section="Orders")
+        self.assertEqual(skipped["skipped"], ["S-01"])
+        self.assertIn("Next is section Templates", skipped["message"])
+
+        self.assertEqual(
+            self.ask("undo_change", change_id=skipped["change_id"])["preview"]["action"], "Put back Orders"
+        )
+        self.assertEqual(self.confirm("undo_change", change_id=skipped["change_id"])["put_back"], ["S-01"])
+        self.assertEqual(self.changes(plan, "S-01")[0].status, "Proposed")
+
+        skipped = self.confirm("skip_setup_section", plan=plan, section="Orders")
+        self.confirm("apply_setup_section", plan=plan, section="Templates")
+        self.refused(
+            "undo_change",
+            "Changes of later sections are applied (S-02), so the changes of Orders can't be put back.",
+            change_id=skipped["change_id"],
+        )
+
+    def test_a_step_is_reverted_last_first(self):
+        first = step(
+            "S-01",
+            "Orders",
+            ORDER,
+            create(ORDER, customer_name="Setup A"),
+            # The record of the change before it, in the same step.
+            create(ORDER, customer_name="Setup B", previous_order="{{S-01.1.name}}"),
+        )
+        follow_up = step(
+            "S-02", "Follow-ups", ORDER, create(ORDER, customer_name="Setup C", previous_order="{{S-01.2.name}}")
+        )
+        plan = self.save(first, follow_up)["plan"]
+        self.confirm("apply_setup_section", plan=plan, section="Orders")
+        self.confirm("apply_setup_section", plan=plan, section="Follow-ups")
+        a, b = (row.result_name for row in self.changes(plan, "S-01"))
+        self.assertEqual(frappe.db.get_value(ORDER, b, "previous_order"), a)
+
+        # The follow-up links to B.
+        self.refused("revert_setup_step", "S-01.2:", plan=plan, step="S-01")
+        reverted = self.confirm("revert_setup_step", plan=plan, step="S-02")
+        self.assertEqual((reverted["reverted"], reverted["status"]), (["S-02"], "Reverted"))
+
+        preview = self.ask("revert_setup_step", plan=plan, step="S-01")["preview"]
+        self.assertEqual(
+            [item["action"] for item in preview["steps"]], [f"S-01.2: Delete {ORDER}", f"S-01.1: Delete {ORDER}"]
+        )
+        reverted = self.confirm("revert_setup_step", plan=plan, step="S-01")
+        self.assertEqual((reverted["reverted"], reverted["status"]), (["S-01.2", "S-01.1"], "Reverted"))
+        self.assertFalse(frappe.db.exists(ORDER, a) or frappe.db.exists(ORDER, b))
+        self.assertEqual({row.status for row in self.changes(plan, "S-01")}, {"Reverted"})
+        undone = frappe.get_all(
+            ACTION_LOG_DOCTYPE, {"user": PLANNER, "tool": "undo_change", "result": "Success"}, pluck="ref_name"
+        )
+        self.assertLessEqual({a, b}, set(undone))
+
+        sections = self.ask("show_setup_plan", plan=plan)["sections"]
+        self.assertEqual(
+            [(item["section"], item["state"]) for item in sections],
+            [("Orders", "Ready"), ("Templates", "Done"), ("Follow-ups", "Waiting")],
+        )
+
+    def test_a_plan_shows_what_the_user_needs_first_and_where_each_step_stands(self):
+        script = {"dt": ORDER, "script": "frappe.ui.form.on('MCP Test Order', {});"}
+        plan = self.save(
+            step(
+                "S-01",
+                "Orders",
+                "Client Script",
+                create("Client Script", "Setup tools script", **script),
+                requirement_ids=["R-01"],
+            ),
+            {"step_id": "S-02", "section": "Orders", "kind": "Manual", "summary": "Naming", "instructions": "Set it."},
+        )["plan"]
+
+        shown = self.ask("show_setup_plan", plan=plan)
+        self.assertFalse(shown["prerequisites"]["met"])
+        self.assertIn(
+            "Before any section is applied, the user needs:\nTo create Client Script, one of these roles:",
+            shown["message"],
+        )
+        [orders, templates, _follow_ups] = shown["sections"]
+        self.assertEqual((orders["state"], orders["to_do"], templates["description"]), ("Ready", 1, "Mail"))
+        script_step, manual = orders["steps"]
+        self.assertEqual(
+            script_step["changes"],
+            [{"change": "S-01", "tool": "create_document", "site_state": "Not checked", "status": "Proposed"}],
+        )
+        self.assertEqual((manual["kind"], manual["instructions"]), ("Manual", "Set it."))
+        self.assertNotIn("requirements", shown)
+
+        detailed = self.ask("show_setup_plan", plan=plan, detail=True)
+        [change] = detailed["sections"][0]["steps"][0]["changes"]
+        # Created enabled, as approved.
+        self.assertEqual(change["arguments"]["values"]["enabled"], 1)
+        self.assertEqual(change["code"], {"script": "JS"})
+        self.assertEqual(detailed["requirements"], REQUIREMENTS)
+
+        self.refused("apply_setup_section", "Set up what the plan needs first:", plan=plan, section="Orders")

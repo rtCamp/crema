@@ -1,0 +1,483 @@
+"""
+The planner's tools: setup plans the AI makes from a client's requirements, which a consultant
+applies to a site one section at a time (see rtcamp_mcp/mcp/setup_plans.py). Only users who may use
+the planner get them (MCPTool.planner).
+
+save_setup_plan saves a plan, or revises one, once it is checked as a whole against the site (see
+setup_proposals.py), and show_setup_plan shows where it stands. apply_setup_section makes the
+changes of the plan's next section once the user approves them, as far as one call goes: called
+again, it carries on, on the same approval (see setup_runs.py). skip_setup_section skips a section,
+and revert_setup_step undoes the changes a step applied, last first, each as undo_change would.
+"""
+
+from typing import ClassVar
+
+import frappe
+from frappe import _
+from frappe.utils import get_url_to_form
+
+from rtcamp_mcp.mcp.log import current_call
+from rtcamp_mcp.mcp.plans import FAILED, STOPPED
+from rtcamp_mcp.mcp.preview import make_preview, make_table, record_of
+from rtcamp_mcp.mcp.setup_plans import CHANGE, CHANGE_TOOLS, MANUAL, NEEDS_DEVELOPMENT, SKIPPED, listed_ids
+from rtcamp_mcp.mcp.setup_proposals import check_proposal, proposal_preview, propose, save_proposal, state_label
+from rtcamp_mcp.mcp.setup_runs import (
+    READY,
+    check_section_ready,
+    check_unskippable,
+    checked,
+    label,
+    plan_prerequisites,
+    plan_steps,
+    prerequisites_text,
+    revert_plan,
+    revert_step,
+    revert_version,
+    run_section,
+    running_approval,
+    saved_version,
+    section_changes,
+    section_plan,
+    section_run,
+    section_states,
+    section_version,
+    skip_section,
+    start_section_run,
+    steps_version,
+    unskip_section,
+)
+from rtcamp_mcp.mcp.tool import MCPTool, register
+from rtcamp_mcp.mcp.undo import remember_undo
+from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
+from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE
+
+CHANGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tool": {"enum": list(CHANGE_TOOLS)},
+        "arguments": {
+            "type": "object",
+            "description": 'The tool\'s arguments. "{{S-07.name}}" stands for the record step S-07 makes.',
+        },
+        "requirement_id": {"type": "string"},
+    },
+    "required": ["tool", "arguments"],
+    "additionalProperties": False,
+}
+STEP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "step_id": {"type": "string", "description": 'e.g. "S-07".'},
+        "section": {"type": "string"},
+        "position": {"type": "integer", "description": "Its place in its section."},
+        "kind": {"enum": [CHANGE, MANUAL, NEEDS_DEVELOPMENT]},
+        "summary": {"type": "string", "description": 'e.g. "Sales Invoice: 4 Custom Fields".'},
+        "target_doctype": {"type": "string", "description": "The DocType of the records its changes make or change."},
+        "changes": {"type": "array", "items": CHANGE_SCHEMA},
+        "requirement_ids": {"type": "array", "items": {"type": "string"}},
+        "instructions": {"type": "string", "description": "For a step that isn't a Change: what to do, or build."},
+    },
+    "required": ["step_id", "section", "kind", "summary"],
+    "additionalProperties": False,
+}
+REQUIREMENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "requirement_id": {"type": "string", "description": 'e.g. "R-12".'},
+        "requirement": {"type": "string"},
+        "quote": {"type": "string", "description": "The client's words it comes from."},
+        "page": {"type": "string"},
+    },
+    "required": ["requirement_id", "requirement"],
+    "additionalProperties": False,
+}
+SECTION_SCHEMA = {
+    "type": "object",
+    "properties": {"section": {"type": "string"}, "description": {"type": "string"}},
+    "required": ["section"],
+    "additionalProperties": False,
+}
+
+
+@register
+class SaveSetupPlan(MCPTool):
+    """Save a setup plan made from a client's requirements, or revise one. Its sections are applied
+    later, one at a time."""
+
+    name = "save_setup_plan"
+    kind = "write"
+    planner = True
+    input_schema: ClassVar[dict] = {
+        "type": "object",
+        "properties": {
+            "plan": {"type": "string", "description": "The plan to revise. Left out for a new one."},
+            "title": {"type": "string"},
+            "client": {"type": "string"},
+            "domain": {"type": "string", "description": 'The client\'s business, e.g. "Manufacturing".'},
+            "summary": {"type": "string"},
+            "requirements": {"type": "array", "items": REQUIREMENT_SCHEMA},
+            "sections": {
+                "type": "array",
+                "items": SECTION_SCHEMA,
+                "description": "All of them, in the order they are applied.",
+            },
+            "steps": {"type": "array", "items": STEP_SCHEMA, "description": "New ones, or ones to replace."},
+            "drop_steps": {"type": "array", "items": {"type": "string"}, "description": "Step IDs to skip."},
+        },
+    }
+
+    def execute(self, plan: str | None = None, **arguments) -> dict:
+        proposal = propose(plan, **arguments)
+        doc = save_proposal(proposal, check_proposal(proposal))
+        _about_plan(doc.name)
+        if plan is None:
+            remember_undo(doctype=SETUP_PLAN_DOCTYPE, name=doc.name, version=saved_version(doc.name))
+        steps = plan_steps(doc.name)
+        prerequisites = plan_prerequisites(doc.name, steps)
+        return {
+            "plan": doc.name,
+            "title": doc.title,
+            "form_url": get_url_to_form(SETUP_PLAN_DOCTYPE, doc.name),
+            "prerequisites": prerequisites,
+            "message": _("The plan is saved. Show it to the user with show_setup_plan.")
+            + " "
+            + next_to_do(section_states(doc.name, steps), prerequisites, steps),
+        }
+
+    def preview(self, plan: str | None = None, **arguments) -> dict:
+        proposal = propose(plan, **arguments)
+        return proposal_preview(proposal, check_proposal(proposal))
+
+    def version(self, plan: str | None = None, **arguments) -> str | None:
+        return saved_version(plan) if plan else None
+
+    def undo_preview(self, doctype: str, name: str, version: str) -> dict:
+        doc = _plan_to_delete(name, version)
+        steps = len(plan_steps(name))
+        note = _("This undoes saving it: its steps are deleted with it.")
+        return make_preview(_("Delete setup plan"), record_of(doc), [(_("Steps"), steps)], note)
+
+    def undo(self, doctype: str, name: str, version: str) -> dict:
+        _plan_to_delete(name, version)
+        frappe.delete_doc(SETUP_PLAN_DOCTYPE, name)
+        return {"doctype": SETUP_PLAN_DOCTYPE, "name": name, "deleted": True}
+
+    def undo_version(self, doctype: str, name: str, **undo) -> str:
+        return saved_version(name)
+
+    def undo_removal(self, doctype: str, name: str, **undo) -> tuple[str, str, str]:
+        return doctype, name, "Delete"
+
+
+@register
+class ShowSetupPlan(MCPTool):
+    """Show a setup plan: what the user must set up first, then its sections in order, each step and
+    where it stands, and what to do next."""
+
+    name = "show_setup_plan"
+    planner = True
+
+    def execute(self, plan: str, detail: bool = False) -> dict:
+        """
+        Args:
+            plan: The plan's ID, from save_setup_plan.
+            detail: Also each change's arguments, and the plan's requirements.
+        """
+        doc = frappe.get_doc(SETUP_PLAN_DOCTYPE, plan)
+        doc.check_permission("read")
+        _about_plan(plan)
+        steps = plan_steps(plan)
+        states = section_states(plan, steps)
+        prerequisites = plan_prerequisites(plan, steps)
+        descriptions = {row.section: row.description for row in doc.sections}
+        sections = [
+            {
+                **state,
+                "description": descriptions.get(state["section"]),
+                "steps": [step_shown(step, detail) for step in steps if step.section == state["section"]],
+            }
+            for state in states
+        ]
+        shown = {
+            "plan": doc.name,
+            "title": doc.title,
+            "client": doc.client,
+            "domain": doc.domain,
+            "summary": doc.summary,
+            "form_url": get_url_to_form(SETUP_PLAN_DOCTYPE, doc.name),
+            "prerequisites": prerequisites,
+            "sections": sections,
+            "message": next_to_do(states, prerequisites, steps),
+        }
+        if detail:
+            shown["requirements"] = [
+                {
+                    "requirement_id": row.requirement_id,
+                    "requirement": row.requirement,
+                    "quote": row.quote,
+                    "page": row.page,
+                }
+                for row in doc.requirements
+            ]
+        return shown
+
+
+@register
+class ApplySetupSection(MCPTool):
+    """Apply the next section of a setup plan: make its changes, in order, once the user approves
+    them."""
+
+    name = "apply_setup_section"
+    kind = "write"
+    planner = True
+
+    def execute(self, plan: str, section: str) -> dict:
+        """
+        Args:
+            plan: The plan's ID.
+            section: The section, as the plan names it.
+        """
+        call = current_call()
+        # Approved now, with the preview's token, rather than carrying on with a run approved before.
+        if call is None or call.confirmation != running_approval(plan, section):
+            check_section_ready(plan, section)
+            start_section_run(plan, section, *section_plan(plan, section))
+        _about_plan(plan)
+        if call:
+            call.plan = section_run(plan, section)[0].plan_id
+        progress = run_section(self, plan, section)
+        return {"plan": plan, "section": section, **progress, "message": after_section(plan, section, progress)}
+
+    def preview(self, plan: str, section: str) -> dict:
+        check_section_ready(plan, section)
+        planned, _changes, labels = section_plan(plan, section)
+        note = _(
+            "Its changes are made as soon as the user approves them, in this order. If one fails, the section "
+            "stops there, and the changes made before it stay."
+        )
+        title = frappe.db.get_value(SETUP_PLAN_DOCTYPE, plan, "title")
+        return run_preview(_("Apply {0}").format(section), f"{title}: {section}", planned, labels, note)
+
+    def version(self, plan: str, section: str) -> str:
+        return section_version(plan, section)
+
+    def approval(self, plan: str, section: str) -> str | None:
+        """A run of the section the user approved carries on without asking them again."""
+        return running_approval(plan, section)
+
+
+@register
+class SkipSetupSection(MCPTool):
+    """Skip the next section of a setup plan: its changes aren't made, and the section after it can
+    be applied."""
+
+    name = "skip_setup_section"
+    kind = "write"
+    planner = True
+
+    def execute(self, plan: str, section: str) -> dict:
+        """
+        Args:
+            plan: The plan's ID.
+            section: The section, as the plan names it.
+        """
+        skipped = skip_section(plan, section)
+        _about_plan(plan)
+        remember_undo(doctype=SETUP_PLAN_DOCTYPE, name=plan, section=section, skipped=skipped)
+        steps = plan_steps(plan)
+        message = _("Section {0} is skipped.").format(section)
+        message += " " + next_to_do(section_states(plan, steps), plan_prerequisites(plan, steps), steps)
+        return {"plan": plan, "section": section, "skipped": [item["change"] for item in skipped], "message": message}
+
+    def preview(self, plan: str, section: str) -> dict:
+        check_section_ready(plan, section, skipping=True)
+        doc = frappe.get_doc(SETUP_PLAN_DOCTYPE, plan)
+        changes = section_changes(plan, section)
+        rows = [[label(step, row), step.summary] for step, row in changes]
+        note = _(
+            "Its changes aren't made, and the next section can be applied. Undoing this puts them back, until a "
+            "later section has changes applied."
+        )
+        table = make_table(_("Changes"), [_("Change"), _("Step")], rows)
+        return make_preview(_("Skip {0}").format(section), record_of(doc), [(_("Changes"), len(rows))], note, [table])
+
+    def version(self, plan: str, section: str) -> str:
+        return steps_version(plan_steps(plan, section))
+
+    def undo_preview(self, doctype: str, name: str, section: str, skipped: list[dict]) -> dict:
+        check_unskippable(name, section, skipped)
+        note = _("This undoes skipping it: its changes are to be applied again.")
+        changes = ", ".join(item["change"] for item in skipped)
+        doc = frappe.get_doc(SETUP_PLAN_DOCTYPE, name)
+        return make_preview(_("Put back {0}").format(section), record_of(doc), [(_("Changes"), changes)], note)
+
+    def undo(self, doctype: str, name: str, section: str, skipped: list[dict]) -> dict:
+        return {"plan": name, "section": section, "put_back": unskip_section(name, section, skipped)}
+
+    def undo_version(self, doctype: str, name: str, section: str, **undo) -> str:
+        return steps_version(plan_steps(name, section))
+
+
+@register
+class RevertSetupStep(MCPTool):
+    """Revert the changes a step of a setup plan applied, last first."""
+
+    name = "revert_setup_step"
+    kind = "destructive"
+    planner = True
+
+    def execute(self, plan: str, step: str) -> dict:
+        """
+        Args:
+            plan: The plan's ID.
+            step: The step's ID, e.g. "S-07".
+        """
+        doc, rows, proposed, labels = revert_plan(plan, step)
+        _about_plan(plan)
+        result = revert_step(self, plan, doc, rows, checked(proposed, labels), labels)
+        return {"plan": plan, **result, "message": after_revert(result)}
+
+    def preview(self, plan: str, step: str) -> dict:
+        doc, _rows, proposed, labels = revert_plan(plan, step)
+        note = _(
+            "Each change is undone, last first. If one can't be, the revert stops there, and the changes undone "
+            "before it stay undone."
+        )
+        return run_preview(_("Revert {0}").format(step), doc.summary, checked(proposed, labels), labels, note)
+
+    def version(self, plan: str, step: str) -> str:
+        return revert_version(plan, step)
+
+
+def _about_plan(plan: str) -> None:
+    """Log the call as one about the plan, which its arguments don't name as a record."""
+    if call := current_call():
+        call.record = (SETUP_PLAN_DOCTYPE, plan)
+
+
+def _plan_to_delete(name: str, version: str):
+    """The plan whose saving is undone, once it is found unchanged since, with no changes applied."""
+    if not frappe.db.exists(SETUP_PLAN_DOCTYPE, name):
+        frappe.throw(_("The setup plan {0} no longer exists, so nothing was undone.").format(name))
+    if saved_version(name) != version:
+        frappe.throw(_("The setup plan {0} has changed since, so nothing was undone.").format(name))
+    doc = frappe.get_doc(SETUP_PLAN_DOCTYPE, name)
+    doc.check_permission("delete")
+    if applied_steps([step.name for step in plan_steps(name)]):
+        frappe.throw(_("The setup plan {0} has changes applied, so nothing was undone.").format(name))
+    return doc
+
+
+def run_preview(action: str, title: str, planned: list, labels: list[str], note: str) -> dict:
+    """What the user approves to make a plan's changes at once: a plans.py plan's preview, each of
+    whose steps is a change, named by its label."""
+    steps = [
+        {
+            **preview,
+            "action": f"{change}: {preview['action']}",
+            "number": step.number,
+            "asks_again": False,
+            "uses": step.uses,
+        }
+        for (step, preview), change in zip(planned, labels, strict=True)
+    ]
+    return {**make_preview(action, note=note), "title": title, "steps": steps}
+
+
+def step_shown(step, detail: bool) -> dict:
+    """A step as show_setup_plan shows it."""
+    shown = {
+        "step_id": step.step_id,
+        "summary": step.summary,
+        "kind": step.kind,
+        "target_doctype": step.target_doctype,
+        "status": step.status,
+        "requirement_ids": listed_ids(step.requirement_ids),
+        "instructions": step.instructions,
+        "error": step.error,
+    }
+    if step.kind == CHANGE:
+        shown["changes"] = [change_shown(step, row, detail) for row in step.changes]
+    return {key: value for key, value in shown.items() if value not in (None, "", [])}
+
+
+def change_shown(step, row, detail: bool) -> dict:
+    """A change as show_setup_plan shows it: with `detail`, its arguments, and which of the values
+    it sets are code (scripts, templates), by the DocType's fields."""
+    shown = {
+        "change": label(step, row),
+        "tool": row.tool,
+        "requirement_id": row.requirement_id,
+        "site_state": state_label(row.site_state),
+        "status": row.status,
+        "record": row.result_name,
+        "error": row.error,
+    }
+    if row.result_name:
+        shown["form_url"] = get_url_to_form(step.target_doctype, row.result_name)
+    if detail:
+        arguments = frappe.parse_json(row.arguments)
+        shown["arguments"] = arguments
+        shown["code"] = code_fields(step.target_doctype, arguments)
+        shown["edited"] = bool(row.edited)
+    return {key: value for key, value in shown.items() if value not in (None, "", {})}
+
+
+def code_fields(doctype: str, arguments: dict) -> dict[str, str]:
+    """The values a change sets that are code, by fieldname, with their language, e.g.
+    {"script": "JS"}, from the DocType's Code fields."""
+    values = arguments.get("values") if isinstance(arguments.get("values"), dict) else {}
+    meta = frappe.get_meta(doctype)
+    return {
+        fieldname: meta.get_field(fieldname).options or "Code"
+        for fieldname in values
+        if isinstance(fieldname, str) and meta.get_field(fieldname) and meta.get_field(fieldname).fieldtype == "Code"
+    }
+
+
+def next_to_do(states: list[dict], prerequisites: dict, steps: list) -> str:
+    """What the user does next with the plan, for the AI to tell them."""
+    if running := next((state for state in states if state["running"]), None):
+        return _("Section {0} is being applied: call apply_setup_section to carry on.").format(running["section"])
+    ready = next((state for state in states if state["state"] == READY), None)
+    if ready is None:
+        message = _("Every section is applied or skipped.")
+        if any(step.kind != CHANGE and step.status != SKIPPED for step in steps):
+            message += " " + _("The steps done by hand or by a developer are left to the user.")
+        return message
+    if not prerequisites["met"]:
+        return _("Before any section is applied, the user needs:") + "\n" + prerequisites_text(prerequisites)
+    return _("Next is section {0}, with {1} changes: apply it with apply_setup_section, or skip it.").format(
+        ready["section"], ready["to_do"]
+    )
+
+
+def after_section(plan: str, section: str, progress: dict) -> str:
+    """What came of an apply_setup_section call, for the AI to tell the user, and what it does next."""
+    if progress["status"] == "running":
+        return _(
+            "Section {0}: {1} of {2} changes made so far. Call apply_setup_section again to carry on: it runs on "
+            "the same approval."
+        ).format(section, progress["done"], progress["of"])
+    if progress["status"] == STOPPED:
+        failed = next(change for change in progress["changes"] if change["status"] == FAILED)
+        return _(
+            "{0} failed, so section {1} stopped: {2} The changes made before it stay. Fix the step with "
+            "save_setup_plan and apply the section again for the rest, or revert its applied steps with "
+            "revert_setup_step."
+        ).format(failed["change"], section, failed.get("error"))
+    steps = plan_steps(plan)
+    following = next_to_do(section_states(plan, steps), plan_prerequisites(plan, steps), steps)
+    return _("Section {0} is applied.").format(section) + " " + following
+
+
+def after_revert(result: dict) -> str:
+    """What came of a revert_setup_step call, for the AI to tell the user."""
+    if failed := result["failed"]:
+        return _("{0} couldn't be undone, so the revert stopped: {1} The changes undone before it stay undone.").format(
+            failed["change"], failed["error"]
+        )
+    return _(
+        "Step {0} is reverted. Its changes are to be applied again: apply or skip its section before the sections "
+        "after it."
+    ).format(result["step"])

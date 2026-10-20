@@ -153,7 +153,17 @@ class TestMCPSetupStep(IntegrationTestCase):
         # A later section is applied after, whatever the position.
         self.assertRefused(using("{{S-05.name}}"), "S-05 is applied after S-03.")
         later.set("changes", [change(description="{{S-05.name}}")])
-        self.assertRefused(later, "S-05 isn't an earlier step of the plan.")
+        self.assertRefused(later, "Change 1 can use only the changes of its step before it, not S-05.")
+        # A change of the step before it is made first.
+        later.reload()
+        later.set("changes", [change(), change(description="{{S-05.1.name}}"), change(description="{{S-05.3.name}}")])
+        self.assertRefused(
+            later,
+            "Step S-05 uses records it can't: Change 3 can use only the changes of its step before it, not S-05.3.",
+        )
+        later.reload()
+        later.set("changes", [change(), change(description="{{S-05.1.name}}")])
+        later.save()
         step(self.plan, "S-06", kind=MANUAL, changes=[], target_doctype=None, instructions="By hand.").insert()
         self.assertRefused(using("{{S-06.name}}"), "S-06 makes no changes.")
 
