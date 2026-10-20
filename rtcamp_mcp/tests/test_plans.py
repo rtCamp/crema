@@ -13,7 +13,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp.plans import KEY_PREFIX, get_plan, save_plan
+from rtcamp_mcp.mcp.plans import KEY_PREFIX, get_plan, plan_steps, save_plan
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.mcp.tools.documents import CreateDocument
 from rtcamp_mcp.tests.test_document_tools import (
@@ -182,6 +182,8 @@ class TestPlans(IntegrationTestCase):
         self.refused("start_plan", "Invalid arguments", steps=[create("Alone")])
         with mcp_settings(max_plan_steps=2):
             self.refused("start_plan", "A plan takes at most 2 steps.", steps=[create("1"), create("2"), create("3")])
+            # The planner gives its own limit, for a section's longer runs.
+            self.assertEqual(len(plan_steps([create("1"), create("2"), create("3")], limit=3)), 3)
 
     def test_steps_that_use_earlier_results_are_checked_before_approval(self):
         # As far as they can be without those results: the fields they set, and the other values.

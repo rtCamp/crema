@@ -318,9 +318,11 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   (`mcp/settings.py`), with defaults in `rtcamp_mcp/utils/contants.py`. The module name is
   misspelled; don't rename it as a side change.
 - A new setting needs the field and a default: in `SETTINGS_DEFAULTS`, which `get_setting()` falls
-  back to, or for a table setting such as Read-only DocTypes, in `SETTINGS_LIST_DEFAULTS`, which
-  install adds once. **Don't add patches for new settings or DocTypes:** the app is new, so sites
-  install it fresh. The patches already in `patches.txt` are for the release on `main`.
+  back to and install and every migrate store where there's no value (`create_mcp_settings`), or for
+  a table setting such as Read-only DocTypes, in `SETTINGS_LIST_DEFAULTS`, which install adds once.
+  **Don't add patches for new settings or DocTypes:** the app is new, so sites install it fresh,
+  and migrate fills in new settings. The patches already in `patches.txt` are for the release on
+  `main`.
 - **Which DocTypes and fields are kept from the AI is the admin's call, in MCP Settings, never a
   list in code.** Read them with `read_only_doctypes()`, `hidden_doctypes()` and `hidden_fields()`
   (`mcp/settings.py`); a new tool that reads or writes records goes through `get_meta_for_mcp()`,

@@ -16,6 +16,7 @@ LIMITS = (
     "confirmation_seconds",
     "max_plan_steps",
     "plan_idle_minutes",
+    "max_section_changes",
 )
 # A plan is for two or more changes: a single change is confirmed on its own.
 MIN_PLAN_STEPS = 2
@@ -42,6 +43,7 @@ class MCPSettings(Document):
         max_page_length: DF.Int
         max_plan_steps: DF.Int
         max_report_rows: DF.Int
+        max_section_changes: DF.Int
         max_statement_seconds: DF.Int
         plan_idle_minutes: DF.Int
         read_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]

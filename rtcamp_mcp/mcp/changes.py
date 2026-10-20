@@ -25,6 +25,11 @@ refused, saying why.
 
 A new record is named as the ERP names it, but for a DocType whose records are named by hand, such
 as Client Script or Print Format: the AI gives the name, and the preview shows it (new_name).
+
+Some records change other DocTypes when they are saved, which deleting them doesn't take back: a
+Custom Field adds a column to its DocType's table, and a Workflow a field to its DocType. Their
+previews say so (created_note, removed_note). A new Property Setter would delete the one already set
+for the same property, which undoing it wouldn't bring back, so it is refused (check_not_replacing).
 """
 
 from typing import Any
@@ -82,6 +87,7 @@ def new_document(doctype: str, values: dict, name: str | None = None) -> Documen
     if not frappe.has_permission(doctype, "create", doc):
         frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
     check_complete(doc)
+    check_not_replacing(doc)
     return doc
 
 
@@ -107,6 +113,62 @@ def new_name(meta: Meta, name: str | None) -> str | None:
             frappe.DuplicateEntryError,
         )
     return name
+
+
+def check_not_replacing(doc: Document) -> None:
+    """Raise if creating `doc` would delete records it replaces, which undoing it wouldn't bring
+    back: Frappe deletes the Property Setters already set for the property a new one sets."""
+    if doc.doctype != "Property Setter" or not (doc.doc_type and doc.property):
+        return
+    # What Property Setter.validate deletes (frappe.custom...property_setter.delete_property_setter).
+    filters = {"doc_type": doc.doc_type, "property": doc.property}
+    if doc.field_name:
+        filters["field_name"] = doc.field_name
+    if doc.row_name:
+        filters["row_name"] = doc.row_name
+    if existing := frappe.db.get_value("Property Setter", filters, "name"):
+        frappe.throw(
+            _("Property Setter {0} already sets this property: change it with update_document instead.").format(
+                existing
+            )
+        )
+
+
+def created_note(doc: Document) -> str | None:
+    """What the preview of creating `doc` says it changes besides the record, which undoing it
+    leaves: a Custom Field's column, and the field a Workflow adds to its DocType."""
+    if doc.doctype == "Custom Field" and doc.dt:
+        return _(
+            "It adds a column to the {0} table at once. Undoing it deletes the field, but the column and "
+            "its data stay until an admin removes them with bench trim-tables."
+        ).format(_(doc.dt))
+    if (
+        doc.doctype == "Workflow"
+        and doc.document_type
+        and doc.workflow_state_field
+        and not frappe.get_meta(doc.document_type).has_field(doc.workflow_state_field)
+    ):
+        return _("It adds a hidden {0} field to {1}, which stays if the Workflow is undone.").format(
+            doc.workflow_state_field, _(doc.document_type)
+        )
+    return None
+
+
+def removed_note(doc: Document) -> str | None:
+    """What the preview of deleting `doc`, or of undoing its create, says stays. Raises for a
+    Custom Field that Frappe lets only Administrator delete, such as the one a Workflow adds."""
+    if doc.doctype == "Custom Field":
+        if doc.owner == "Administrator" and frappe.session.user != "Administrator":
+            frappe.throw(
+                _("Custom Field {0} was added by Administrator, so only Administrator can delete it.").format(doc.name),
+                frappe.PermissionError,
+            )
+        return _(
+            "Its column and data stay in the {0} table until an admin removes them with bench trim-tables."
+        ).format(_(doc.dt))
+    if doc.doctype == "Workflow" and doc.document_type and doc.workflow_state_field:
+        return _("The {0} field of {1} stays.").format(doc.workflow_state_field, _(doc.document_type))
+    return None
 
 
 def check_planned_values(

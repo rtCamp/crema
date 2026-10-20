@@ -26,7 +26,9 @@
   "hidden_doctypes",
   "hidden_fields",
   "planner_tab",
-  "enable_planner"
+  "enable_planner",
+  "planner_limits_column",
+  "max_section_changes"
  ],
  "fields": [
   {
@@ -171,13 +173,24 @@
    "fieldname": "enable_planner",
    "fieldtype": "Check",
    "label": "Enable Planner"
+  },
+  {
+   "default": "200",
+   "description": "Most changes one section of a setup plan may apply on one approval.",
+   "fieldname": "max_section_changes",
+   "fieldtype": "Int",
+   "label": "Max Changes per Section"
+  },
+  {
+   "fieldname": "planner_limits_column",
+   "fieldtype": "Column Break"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-20 12:00:00.000000",
+ "modified": "2026-10-20 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

@@ -23,6 +23,7 @@ from frappe.utils import get_url_to_form, get_url_to_list
 from rtcamp_mcp.mcp.changes import (
     changed_document,
     check_planned_values,
+    created_note,
     form_filled,
     get_writable_meta,
     left_out_note,
@@ -31,6 +32,7 @@ from rtcamp_mcp.mcp.changes import (
     new_name,
     record_name,
     record_version,
+    removed_note,
     update_undone,
     values_preview,
     writable_document,
@@ -303,13 +305,14 @@ class CreateDocument(MCPTool):
         values, left_out = form_filled(doc.meta, values)
         details, tables = values_preview(doc.meta, values)
         draft = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
-        note = _notes(draft, left_out_note(left_out))
+        note = _notes(draft, created_note(doc), left_out_note(left_out))
         subject = doc.name if named_by_hand(doc.meta) else new_record_subject(doc.meta, values)
         return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables, subject)
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _created_draft(doctype, name, modified)
-        return _record_preview(_("Delete {0}").format(_(doctype)), doc, _("This undoes creating it."))
+        note = _notes(_("This undoes creating it."), removed_note(doc))
+        return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
 
     def undo_removal(self, doctype: str, name: str, **undo) -> tuple[str, str, str]:
         return doctype, name, "Delete"
@@ -512,7 +515,7 @@ class DeleteDocument(MCPTool):
     def preview(self, doctype: str, name: str) -> dict:
         doc = _draft_document(doctype, name)
         _check_not_linked(doc, "Delete")
-        note = _("A copy is kept in Deleted Documents, which undoing it restores.")
+        note = _notes(_("A copy is kept in Deleted Documents, which undoing it restores."), removed_note(doc))
         return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:

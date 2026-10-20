@@ -12,7 +12,13 @@ applies from the next tool call.
 import frappe
 from frappe.utils import cint
 
-from rtcamp_mcp.utils.contants import SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
+from rtcamp_mcp.utils.contants import (
+    CLIENT_CALL_SECONDS,
+    DEFAULT_HTTP_TIMEOUT,
+    RUN_TIME_SHARE,
+    SETTINGS_DEFAULTS,
+    SETTINGS_DOCTYPE,
+)
 
 DEFAULTS = SETTINGS_DEFAULTS
 
@@ -26,6 +32,14 @@ def get_setting(name: str):
         return value.strip() if isinstance(value, str) and value.strip() else default
     number = cint(value) if isinstance(value, int | float | str) and not isinstance(value, bool) else 0
     return number if number > 0 else default
+
+
+def plan_run_seconds() -> float:
+    """How long one call applying a section of a setup plan runs before it stops, to be called again:
+    worked out from the web server's request timeout (http_timeout in the site config, which bench
+    starts the web server with) and the AI client's cut-off for a tool call, so it needs no setting."""
+    http_timeout = cint(frappe.conf.get("http_timeout")) or DEFAULT_HTTP_TIMEOUT
+    return RUN_TIME_SHARE * min(http_timeout, CLIENT_CALL_SECONDS)
 
 
 def read_only_doctypes() -> frozenset[str]:

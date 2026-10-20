@@ -95,6 +95,8 @@ CONFIRMATION_SECONDS = 300
 # once no step has run (see rtcamp_mcp/mcp/plans.py).
 MAX_PLAN_STEPS = 20
 PLAN_IDLE_MINUTES = 30
+# The planner: most changes one section of a setup plan may apply on one approval.
+MAX_SECTION_CHANGES = 200
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -104,7 +106,17 @@ SETTINGS_DEFAULTS = {
     "confirmation_seconds": CONFIRMATION_SECONDS,
     "max_plan_steps": MAX_PLAN_STEPS,
     "plan_idle_minutes": PLAN_IDLE_MINUTES,
+    "max_section_changes": MAX_SECTION_CHANGES,
 }
+
+# How long one call applying a section of a setup plan runs before it stops, to be called again
+# (see settings.plan_run_seconds): RUN_TIME_SHARE of the web server's request timeout, http_timeout
+# in the site config (DEFAULT_HTTP_TIMEOUT, bench's default, when it isn't set), or of the AI
+# client's cut-off for a tool call (Claude's), whichever is less. The rest is left for the change
+# running when it stops.
+DEFAULT_HTTP_TIMEOUT = 120
+CLIENT_CALL_SECONDS = 240
+RUN_TIME_SHARE = 0.75
 
 # The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
 # adds those the site has, once, and admins change the lists there (see rtcamp_mcp/install.py).

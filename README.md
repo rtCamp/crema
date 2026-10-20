@@ -157,6 +157,7 @@ The record tools work on any DocType the user may change in the desk, with these
 - Nor the **Hidden DocTypes**, which no tool reads, nor MCP Settings itself, so the AI can never loosen its own limits or lists.
 - Settings pages (Single DocTypes, such as Stock Settings or Document Naming Settings) are changed with `update_document`, as the user, like any record, but never created or deleted. To keep one from the AI, add it to the Read-only DocTypes.
 - They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once. A value given for a field the form fills in itself (read-only, fetched or hidden there), such as a Series a site has made read-only, is left out rather than refused: the change goes ahead with what the form fills in, and the preview says what was left out. Any other field is refused, saying why.
+- Customisations say what undoing them leaves. Creating a Custom Field adds its column to the table at once, and undoing or deleting it leaves the column and its data until an admin runs `bench trim-tables`. A Workflow adds a hidden state field to its DocType, which stays. Only Administrator can delete a Custom Field Administrator added, such as that one. A new Property Setter for a property that one already sets is refused, as Frappe would silently replace it: the existing one is updated instead.
 
 Before the user confirms, the preview checks the values as the form would: their types, Select options, required fields and links to records that exist. It shows a new record's values, an update as each field's old and new value, and for submit, cancel and delete, what sums the record up and its child rows. A confirmation is refused if someone has changed the record since its preview.
 
@@ -346,7 +347,7 @@ Log time daily, against the project's tasks.
 
 ## Configuration
 
-System Managers set the limits, and what the AI may change or read, in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call. Nothing about which DocTypes or fields are kept from the AI is fixed in code: installing the app fills in the lists below, and admins may change or clear them.
+System Managers set the limits, and what the AI may change or read, in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call. `migrate` gives a setting added since the site installed the app its default. Nothing about which DocTypes or fields are kept from the AI is fixed in code: installing the app fills in the lists below, and admins may change or clear them.
 
 | Setting | Default | Controls |
 | --- | --- | --- |
@@ -362,6 +363,7 @@ System Managers set the limits, and what the AI may change or read, in **MCP Set
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | DocTypes no tool reads, lists or searches, even for users who may read them |
 | Hidden Fields | User: reset_password_key | Fields no tool returns, filters or sorts on, even for users who may read them |
 | Enable Planner | Off | Serves the planner's tools to users with the MCP Planner role. Turn it on only on demo and staging sites |
+| Max Changes per Section | 200 | Most changes one section of a setup plan may apply on one approval |
 
 The `rtcamp_mcp` block in `site_config.json` is no longer read.
 

@@ -14,6 +14,7 @@ from frappe.utils import now
 from frappe.utils.password import get_decrypted_password
 
 from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.changes import created_note, removed_note
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.tests.test_mcp import (
     call_tool,
@@ -37,7 +38,9 @@ CLERK = "mcp-docs-clerk@example.com"
 NO_WRITE_ROLE = "mcp-docs-reader@example.com"
 OUTSIDER = "mcp-docs-outsider@example.com"
 RESTRICTED = "mcp-docs-restricted@example.com"
-USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED)
+# A System Manager other than Administrator, who may customise DocTypes.
+CUSTOMISER = "mcp-docs-customiser@example.com"
+USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED, CUSTOMISER)
 DOCUMENT_TOOLS = {"create_document", "update_document", "submit_document", "cancel_document", "delete_document"}
 
 
@@ -56,6 +59,7 @@ class TestDocumentTools(IntegrationTestCase):
         make_user(NO_WRITE_ROLE, [MCP_USER_ROLE, CLERK_ROLE])
         make_user(OUTSIDER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
         make_user(RESTRICTED, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE])
+        make_user(CUSTOMISER, [MCP_USER_ROLE, MCP_WRITE_ROLE, "System Manager"])
         cls.mine = make_order("Mine")
         cls.other = make_order("Other")
         # RESTRICTED may only reach `mine`.
@@ -519,6 +523,69 @@ class TestDocumentTools(IntegrationTestCase):
         steps[1]["arguments"]["name"] = "Second"
         self.assertEqual(len(self.ask("start_plan", steps=steps)["preview"]["steps"]), 2)
 
+    def test_a_custom_field_says_its_column_stays_once_undone(self):
+        values = {"dt": ORDER, "label": "MCP Region", "fieldtype": "Data", "insert_after": "remarks"}
+        preview = self.ask("create_document", CUSTOMISER, doctype="Custom Field", values=values)["preview"]
+        self.assertIn(f"It adds a column to the {ORDER} table at once.", preview["note"])
+        result = self.confirm("create_document", CUSTOMISER, doctype="Custom Field", values=values)
+        fieldname = frappe.db.get_value("Custom Field", result["name"], "fieldname")
+        self.assertTrue(frappe.db.has_column(ORDER, fieldname))
+
+        preview, _undone = self.undo(result, CUSTOMISER)
+        self.assertIn(f"Its column and data stay in the {ORDER} table", preview["note"])
+        self.assertFalse(frappe.db.exists("Custom Field", result["name"]))
+        self.assertTrue(frappe.db.has_column(ORDER, fieldname))
+
+    def test_only_administrator_deletes_a_custom_field_it_added(self):
+        # As a Workflow adds its state field.
+        field = frappe.get_doc(
+            {"doctype": "Custom Field", "dt": ORDER, "label": "MCP Admin Field", "fieldtype": "Data"}
+        )
+        name = field.insert(ignore_permissions=True).name
+        frappe.db.commit()  # nosemgrep
+        self.refused(
+            "delete_document",
+            f"Custom Field {name} was added by Administrator, so only Administrator can delete it.",
+            as_user=CUSTOMISER,
+            doctype="Custom Field",
+            name=name,
+        )
+        self.assertIn(
+            "Its column and data stay",
+            self.ask("delete_document", "Administrator", doctype="Custom Field", name=name)["preview"]["note"],
+        )
+
+    def test_a_workflow_says_the_field_it_adds_stays(self):
+        workflow = frappe.get_doc(
+            {"doctype": "Workflow", "document_type": ORDER, "workflow_state_field": "workflow_state"}
+        )
+        self.assertEqual(
+            created_note(workflow),
+            f"It adds a hidden workflow_state field to {ORDER}, which stays if the Workflow is undone.",
+        )
+        self.assertEqual(removed_note(workflow), f"The workflow_state field of {ORDER} stays.")
+        workflow.workflow_state_field = "status"  # a field the DocType has already
+        self.assertIsNone(created_note(workflow))
+
+    def test_a_property_setter_never_replaces_one_set_already(self):
+        values = {
+            "doctype_or_field": "DocField",
+            "doc_type": ORDER,
+            "field_name": "remarks",
+            "property": "bold",
+            "property_type": "Check",
+            "value": "1",
+        }
+        result = self.confirm("create_document", CUSTOMISER, doctype="Property Setter", values=values)
+        self.refused(
+            "create_document",
+            f"Property Setter {result['name']} already sets this property: change it with update_document instead.",
+            as_user=CUSTOMISER,
+            doctype="Property Setter",
+            values={**values, "value": "0"},
+        )
+        self.assertEqual(frappe.db.get_value("Property Setter", result["name"], "value"), "1")
+
     def test_settings_pages_are_changed_but_never_created_or_deleted(self):
         preview = self.ask("update_document", doctype=SETTINGS, values={"max_orders": 5})["preview"]
         self.assertEqual((preview["action"], preview["record"]["name"]), (f"Update {SETTINGS}", SETTINGS))
@@ -643,6 +710,9 @@ class TestDocumentTools(IntegrationTestCase):
 def delete_test_records() -> None:
     """Delete the test DocTypes, their records and the users, which tool calls have committed."""
     frappe.set_user("Administrator")
+    # Customisations of the order, which deleting the DocType leaves.
+    frappe.db.delete("Custom Field", {"dt": ORDER})
+    frappe.db.delete("Property Setter", {"doc_type": ORDER})
     for doctype in (ORDER, ORDER_ITEM):
         frappe.db.delete("Version", {"ref_doctype": doctype})
         frappe.db.delete("Deleted Document", {"deleted_doctype": doctype})

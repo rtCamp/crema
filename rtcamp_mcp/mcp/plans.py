@@ -119,10 +119,11 @@ class Plan:
 # Proposing a plan
 
 
-def plan_steps(steps: list[dict]) -> list[tuple[Step, dict]]:
+def plan_steps(steps: list[dict], limit: int | None = None) -> list[tuple[Step, dict]]:
     """The steps the AI proposes, each checked, with its preview. Raises, listing what is wrong with
-    every step at once, so the AI can fix them all before the user is asked."""
-    limit = get_setting("max_plan_steps")
+    every step at once, so the AI can fix them all before the user is asked. At most `limit` steps,
+    or the max_plan_steps setting: the planner runs longer ones (see setup_plans.py)."""
+    limit = limit or get_setting("max_plan_steps")
     if len(steps) > limit:
         frappe.throw(
             _("A plan takes at most {0} steps. Plan the first {0}, and the rest once they are done.").format(limit)

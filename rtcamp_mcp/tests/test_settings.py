@@ -11,9 +11,11 @@ from rtcamp_mcp.mcp.settings import (
     get_setting,
     hidden_doctypes,
     hidden_fields,
+    plan_run_seconds,
     planner_enabled,
     read_only_doctypes,
 )
+from rtcamp_mcp.migrate import after_migrate
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 
@@ -79,6 +81,11 @@ class TestSettings(UnitTestCase):
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
             self.assertFalse(planner_enabled())
 
+    def test_a_section_runs_for_most_of_the_request_timeout_and_the_clients_cut_off(self):
+        for http_timeout, seconds in ((None, 90), (60, 45), (600, 180)):
+            with patch.dict(frappe.conf, {"http_timeout": http_timeout}):
+                self.assertEqual(plan_run_seconds(), seconds, http_timeout)
+
 
 class TestCreateMCPSettings(IntegrationTestCase):
     def tearDown(self):
@@ -94,6 +101,15 @@ class TestCreateMCPSettings(IntegrationTestCase):
         frappe.db.set_single_value(SETTINGS_DOCTYPE, "max_page_length", 30)
         create_mcp_settings()
         self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_page_length"), 30)
+
+    def test_migrate_gives_settings_added_since_install_their_defaults(self):
+        frappe.db.delete("Singles", {"doctype": SETTINGS_DOCTYPE, "field": "max_section_changes"})
+        frappe.db.set_single_value(SETTINGS_DOCTYPE, "max_report_rows", 30)
+        after_migrate()
+        self.assertEqual(
+            frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_section_changes"), DEFAULTS["max_section_changes"]
+        )
+        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_report_rows"), 30)
 
     def test_lists_start_with_their_defaults_and_keep_the_admins_rows(self):
         settings = frappe.get_single(SETTINGS_DOCTYPE)
