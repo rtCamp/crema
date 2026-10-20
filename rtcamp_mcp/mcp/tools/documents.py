@@ -26,7 +26,9 @@ from rtcamp_mcp.mcp.changes import (
     form_filled,
     get_writable_meta,
     left_out_note,
+    named_by_hand,
     new_document,
+    new_name,
     record_name,
     record_version,
     update_undone,
@@ -131,6 +133,8 @@ class DescribeDoctype(MCPTool):
             "description": meta.description,
             "is_single": bool(meta.issingle),
             "is_submittable": bool(meta.is_submittable),
+            # create_document then takes the new record's name.
+            "named_by_hand": named_by_hand(meta),
             "title_field": meta.title_field,
             "search_fields": [f for f in meta.get_search_fields() if f in readable],
             "standard_fields": [f for f in meta.default_fields if f in readable],
@@ -272,29 +276,35 @@ class CreateDocument(MCPTool):
     name = "create_document"
     kind = "write"
 
-    def execute(self, doctype: str, values: dict) -> dict:
+    def execute(self, doctype: str, values: dict, name: str | None = None) -> dict:
         """
         Args:
             doctype: The DocType, e.g. "Task".
             values: Fields by fieldname, e.g. {"subject": "Fix the build"}. A Link takes the record's ID,
                 a table a list of rows.
+            name: The new record's name, only for a DocType describe_doctype marks named_by_hand, such
+                as "Client Script": a short one that says what it is, e.g. "Sales Invoice - Require PO".
         """
-        doc = new_document(doctype, values)
-        doc.insert()
+        doc = new_document(doctype, values, name)
+        # A record named by hand gets the name new_document() checked; any other, the ERP's.
+        doc.insert(set_name=doc.name if named_by_hand(doc.meta) else None)
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
-    def check_planned(self, doctype: str | None = None, values: dict | None = None) -> None:
+    def check_planned(self, doctype: str | None = None, values: dict | None = None, name: str | None = None) -> None:
         if doctype:
             check_planned_values(doctype, values or {}, create=True)
+            # A name from an earlier step's result is given as None, and checked when the step runs.
+            if name is not None:
+                new_name(get_meta_for_mcp(doctype), name)
 
-    def preview(self, doctype: str, values: dict) -> dict:
-        doc = new_document(doctype, values)
+    def preview(self, doctype: str, values: dict, name: str | None = None) -> dict:
+        doc = new_document(doctype, values, name)
         values, left_out = form_filled(doc.meta, values)
         details, tables = values_preview(doc.meta, values)
         draft = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
         note = _notes(draft, left_out_note(left_out))
-        subject = new_record_subject(doc.meta, values)
+        subject = doc.name if named_by_hand(doc.meta) else new_record_subject(doc.meta, values)
         return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables, subject)
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:

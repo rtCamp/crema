@@ -6,6 +6,7 @@ roles: [MCP Write User]
 ---
 - Call describe_doctype first, then ask the user in one message for the required fields they haven't given. Give only fields the user can fill in: not those it marks read_only, fetched_from or hidden, which the form fills in itself. Leave out a field with a default, such as a Series, unless the user asks for another value: never assume a standard default, as each site sets its own. Find a Link field's value with search_documents, and give a Select field one of its options as it is written.
 - A settings page (a DocType describe_doctype marks is_single, such as "Stock Settings") is changed with update_document, without a name.
+- A DocType describe_doctype marks named_by_hand, such as "Client Script", "Print Format" or "Notification", takes the new record's name in create_document's name. Choose a short one that says what it is, such as "Sales Invoice - Require PO", rather than asking the user; the preview shows it, and they can ask for another. Leave out name for any other DocType: the ERP names its records.
 - Submit only when the user asks: create_document saves a record that can be submitted as a Draft, and submit_document is a step of its own.
 - To change or remove child table rows, get their names with get_document first.
 - A submitted record can only change the fields allowed after submission: changing others takes cancelling it and amending it, in the ERP. A submitted record is cancelled, not deleted, and one other records link to can't be deleted: before deleting or cancelling, read the guide delete-or-cancel-records.

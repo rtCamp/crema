@@ -22,6 +22,9 @@ A value given for a field the form fills in itself, read-only, fetched or hidden
 rather than refused (form_filled), and the preview says so: the AI may give one, such as a Series it
 assumes, and the change goes ahead with what the form fills in. Any other field the AI may not set is
 refused, saying why.
+
+A new record is named as the ERP names it, but for a DocType whose records are named by hand, such
+as Client Script or Print Format: the AI gives the name, and the preview shows it (new_name).
 """
 
 from typing import Any
@@ -31,6 +34,7 @@ from frappe import _
 from frappe.model import default_fields, no_value_fields, table_fields
 from frappe.model.document import Document
 from frappe.model.meta import Meta
+from frappe.model.naming import validate_name
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 
 from rtcamp_mcp.mcp.preview import as_text, display_value, make_table
@@ -63,19 +67,46 @@ def record_name(doctype: str, name: str | None) -> str:
     return name
 
 
-def new_document(doctype: str, values: dict) -> Document:
+def new_document(doctype: str, values: dict, name: str | None = None) -> Document:
     """A new record of `doctype` with `values`, not saved, once the values are found fit and the
-    user may create it."""
+    user may create it. One whose DocType is named by hand is named `name` (see new_name)."""
     meta = _creatable_meta(doctype)
+    name = new_name(meta, name)
     values = form_filled(meta, values)[0]
     check_values(meta, values)
     doc = frappe.new_doc(doctype)
+    if name:
+        doc.name = name
     set_values(doc, values)
     # Again with the values, for the user permissions on the records it links to.
     if not frappe.has_permission(doctype, "create", doc):
         frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
     check_complete(doc)
     return doc
+
+
+def named_by_hand(meta: Meta) -> bool:
+    """Whether whoever creates a record of `meta` names it, as for Client Script or Print Format,
+    rather than the ERP."""
+    return (meta.autoname or "").lower() == "prompt"
+
+
+def new_name(meta: Meta, name: str | None) -> str | None:
+    """The name given for a new record of `meta`, checked, or raise. A DocType whose records are
+    named by hand needs one that no record has yet; any other takes none, as the ERP names it."""
+    if not named_by_hand(meta):
+        if name:
+            frappe.throw(_("{0} records are named by the ERP: leave out name.").format(_(meta.name)))
+        return None
+    if not (name or "").strip():
+        frappe.throw(_("{0} records are named by hand: give the new record's name.").format(_(meta.name)))
+    name = validate_name(meta.name, name)
+    if frappe.db.exists(meta.name, name):
+        frappe.throw(
+            _("There is already a {0} named {1}: give the new record another name.").format(_(meta.name), name),
+            frappe.DuplicateEntryError,
+        )
+    return name
 
 
 def check_planned_values(
@@ -148,8 +179,6 @@ def _creatable_meta(doctype: str) -> Meta:
         frappe.throw(_("{0} is a settings page: change it with update_document.").format(_(doctype)))
     if meta.in_create or not frappe.has_permission(doctype, "create"):
         frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
-    if (meta.autoname or "").lower() == "prompt":
-        frappe.throw(_("{0} records are named by hand, so they are created in the ERP.").format(_(doctype)))
     return meta
 
 

@@ -2,7 +2,7 @@
 are shown before they confirm, and that Frappe's own permissions still decide.
 
 They run on DocTypes of their own, made for the tests: an order that can be submitted, with a child
-table, and fields of each kind the tools treat differently. Each call commits, so the fixtures are
+table, and fields of each kind the tools treat differently, and a template named by hand. Each call commits, so the fixtures are
 committed in setUpClass and deleted by a class cleanup.
 """
 
@@ -30,6 +30,8 @@ ORDER = "MCP Test Order"
 ORDER_ITEM = "MCP Test Order Item"
 # A settings page (Single DocType) the clerk may change.
 SETTINGS = "MCP Test Settings"
+# Named by hand, as Client Script and Print Format are.
+TEMPLATE = "MCP Test Template"
 CLERK_ROLE = "MCP Test Clerk"
 CLERK = "mcp-docs-clerk@example.com"
 NO_WRITE_ROLE = "mcp-docs-reader@example.com"
@@ -459,6 +461,64 @@ class TestDocumentTools(IntegrationTestCase):
         undo_id = last_call_log(CLERK)["confirmation"]
         self.refused("undo_change", "This change can't be undone through the AI assistant.", change_id=undo_id)
 
+    def test_a_record_named_by_hand_takes_the_name_the_ai_gives(self):
+        self.assertTrue(self.ask("describe_doctype", doctype=TEMPLATE)["named_by_hand"])
+        self.assertFalse(self.ask("describe_doctype", doctype=ORDER)["named_by_hand"])
+
+        self.refused(
+            "create_document",
+            f"{TEMPLATE} records are named by hand: give the new record's name.",
+            doctype=TEMPLATE,
+            values={"subject": "Hello"},
+        )
+        self.refused(
+            "create_document",
+            f"{ORDER} records are named by the ERP: leave out name.",
+            doctype=ORDER,
+            values={"customer_name": "Acme"},
+            name="Acme order",
+        )
+        self.refused(
+            "create_document", "special characters", doctype=TEMPLATE, values={"subject": "Hello"}, name="<Welcome>"
+        )
+
+        values, name = {"subject": "Hello"}, " Welcome "
+        preview = self.ask("create_document", doctype=TEMPLATE, values=values, name=name)["preview"]
+        self.assertEqual((preview["action"], preview["subject"]), (f"Create {TEMPLATE}", "Welcome"))
+        result = self.confirm("create_document", doctype=TEMPLATE, values=values, name=name)
+        self.assertEqual((result["doctype"], result["name"]), (TEMPLATE, "Welcome"))
+        self.assertEqual(frappe.db.get_value(TEMPLATE, "Welcome", "subject"), "Hello")
+
+        self.refused(
+            "create_document",
+            f"There is already a {TEMPLATE} named Welcome: give the new record another name.",
+            doctype=TEMPLATE,
+            values={"subject": "Again"},
+            name="Welcome",
+        )
+
+        _preview, undone = self.undo(result)
+        self.assertTrue(undone["deleted"])
+        self.assertFalse(frappe.db.exists(TEMPLATE, "Welcome"))
+
+    def test_a_plan_checks_the_names_of_records_named_by_hand(self):
+        frappe.get_doc({"doctype": TEMPLATE, "subject": "Taken"}).insert(set_name="Taken", ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+        steps = [
+            {
+                "tool": "create_document",
+                "arguments": {"doctype": TEMPLATE, "values": {"subject": "A"}, "name": "First"},
+            },
+            # Checked before approval without step 1's result, but with the name it gives.
+            {
+                "tool": "create_document",
+                "arguments": {"doctype": TEMPLATE, "values": {"subject": "{{step1.name}}"}, "name": "Taken"},
+            },
+        ]
+        self.refused("start_plan", f"There is already a {TEMPLATE} named Taken", steps=steps)
+        steps[1]["arguments"]["name"] = "Second"
+        self.assertEqual(len(self.ask("start_plan", steps=steps)["preview"]["steps"]), 2)
+
     def test_settings_pages_are_changed_but_never_created_or_deleted(self):
         preview = self.ask("update_document", doctype=SETTINGS, values={"max_orders": 5})["preview"]
         self.assertEqual((preview["action"], preview["record"]["name"]), (f"Update {SETTINGS}", SETTINGS))
@@ -598,6 +658,11 @@ def delete_test_records() -> None:
     frappe.db.delete("Singles", {"doctype": SETTINGS})
     if frappe.db.exists("DocType", SETTINGS):
         frappe.delete_doc("DocType", SETTINGS, force=True, ignore_permissions=True)
+    frappe.db.delete("Deleted Document", {"deleted_doctype": TEMPLATE})
+    if frappe.db.table_exists(TEMPLATE):
+        frappe.db.delete(TEMPLATE)
+    if frappe.db.exists("DocType", TEMPLATE):
+        frappe.delete_doc("DocType", TEMPLATE, force=True, ignore_permissions=True)
     for email in USERS:
         if frappe.db.exists("User", email):
             frappe.delete_doc("User", email, force=True, ignore_permissions=True)
@@ -690,6 +755,20 @@ def make_doctypes() -> None:
             "fields": [{"fieldname": "max_orders", "label": "Max Orders", "fieldtype": "Int"}],
             "permissions": [
                 {"role": "System Manager", "read": 1, "write": 1, "create": 1},
+                {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "delete": 1},
+            ],
+        }
+    ).insert(ignore_permissions=True)
+    frappe.get_doc(
+        {
+            "doctype": "DocType",
+            "name": TEMPLATE,
+            "module": "Contacts",
+            "custom": 1,
+            "autoname": "Prompt",
+            "fields": [{"fieldname": "subject", "label": "Subject", "fieldtype": "Data"}],
+            "permissions": [
+                {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1},
                 {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "delete": 1},
             ],
         }

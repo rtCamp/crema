@@ -114,7 +114,7 @@ Every tool returns only what the user may see.
 | --- | --- |
 | `get_current_user` | The user and their roles |
 | `get_user_defaults` | Today, and the user's company, currency, fiscal year and employee ID where the site has them |
-| `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields, with what the form fills in itself: read-only, fetched and hidden fields, and defaults |
+| `list_doctypes`, `describe_doctype` | DocTypes the user can read, and a DocType's fields, with what the form fills in itself: read-only, fetched and hidden fields, and defaults, and whether its records are named by hand |
 | `list_documents`, `count_documents`, `search_documents` | Records, a count, or a text search |
 | `get_document` | One record with its child tables, and its link in the ERP |
 | `aggregate_documents` | Count, sum, average, min or max, grouped by fields or by period |
@@ -143,7 +143,7 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 | `complete_assignment` | Closes the user's own assignment | The user is the assignee and can read the record |
 | `add_tag`, `remove_tag` | Adds or removes a tag | The user can change the record |
 | `mark_notifications_read` | Marks one or all of the user's notifications read | Only the user's own |
-| `create_document` | Creates a record with its child rows, as a Draft if it can be submitted | The user can create it, with their user permissions on the records it links to |
+| `create_document` | Creates a record with its child rows, as a Draft if it can be submitted. A record of a DocType named by hand, such as Client Script or Print Format, takes the name the AI gives | The user can create it, with their user permissions on the records it links to |
 | `update_document` | Changes fields of a record or a settings page, and adds, changes or removes child rows | The user can change the record. Once submitted, only fields allowed after submission; once cancelled, nothing |
 | `submit_document`, `cancel_document` | Submits a Draft, or cancels a submitted record | The user can submit or cancel it. Not for records with a workflow, which go through it in the ERP |
 | `delete_document` | Deletes a Draft, keeping a copy in Deleted Documents | The user can delete it, and no other record links to it |
