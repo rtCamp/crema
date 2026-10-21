@@ -212,6 +212,8 @@ In clients that support MCP Apps, such as Claude, these tools' results open in t
 
 Before a plan is saved, the view shows it in full as a **draft**, above which the consultant saves it or declines it. On a draft or a saved plan, each step has **Drop**, which previews the plan without it (a step with changes applied is reverted instead), and **Change…** and **Ask…**, which send what the consultant writes about the step to the chat as their message, for Claude to revise only that step or answer. Only the view gets the draft: the AI's own result stays a summary.
 
+Above the plan, an overview shows where it stands at a glance: tiles for the requirements covered, the changes applied, the steps by hand and what needs attention (failed steps, and requirements no step meets), each of which filters the plan, and the sections in order, each opening its section. Tabs show the plan **by section**, **by requirement** (each with the client's words, where it stands, and the steps that meet it, which open the step; one no step meets has **Ask to cover…**), or its steps **by hand** and for a developer, and the list can be searched and filtered by kind and state.
+
 ### Reports
 
 - `run_report` applies the desk's checks: the report's roles, the user's user permissions, and Link filter values the user may read.

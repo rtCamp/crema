@@ -10,6 +10,13 @@ change, with the requirement it meets, the client's words and page, what it woul
 where it stands, its values, and its code in full. A section that is next has Apply and Skip, and
 a step with changes applied has Revert; steps done by hand or by a developer have none.
 
+Above them, an overview: tiles counting the requirements covered, the changes applied, the steps
+by hand and what needs attention (failed steps, requirements no step meets), each a filter, and
+the sections in order, each opening its section. Tabs show the plan by section, by requirement
+(each with the steps that meet it, and Ask to cover one none does) or its steps by hand, and the
+list can be searched and filtered by kind and state. All of it is worked out in the view, from
+what show_setup_plan returns.
+
 A button calls its tool without a confirmation_token, and the preview it returns is shown in the
 view to approve or decline, as the approval card does: Approve calls the tool again with the token,
 and Decline calls discard_confirmation. A section's run that a call leaves running is carried on by
@@ -122,6 +129,41 @@ def view_labels() -> dict:
         "expired": _("This preview has expired, so nothing changed."),
         "by_hand": _("{0} by hand"),
         "by_developer": _("{0} for a developer"),
+        # The overview: tiles, each a filter, and the sections in order.
+        "tile_requirements": _("Requirements covered"),
+        "without_step": _("{0} with no step"),
+        "tile_changes": _("Changes applied"),
+        "tile_changes_draft": _("Changes to apply"),
+        "failed_count": _("{0} failed"),
+        "tile_by_hand": _("Steps by hand"),
+        "tile_attention": _("Need attention"),
+        "nothing_to_fix": _("Nothing to fix"),
+        "sections_in_order": _("Sections, in the order they are applied"),
+        "changes_applied": _("{0} of {1} changes applied"),
+        # Tabs and filters.
+        "tab_sections": _("Sections"),
+        "tab_requirements": _("Requirements"),
+        "tab_by_hand": _("By hand"),
+        "search_steps": _("Search steps"),
+        "search_requirements": _("Search requirements"),
+        "all_kinds": _("All kinds"),
+        "any_state": _("Any state"),
+        "state_to_apply": _("To apply"),
+        "state_attention": _("Needs attention"),
+        "state_by_hand": _("By hand or by a developer"),
+        "req_by_hand": _("By hand"),
+        "not_covered": _("{0} not covered"),
+        "shown_of": _("{0} of {1} shown"),
+        "nothing_matches": _("Nothing matches."),
+        "clear_filters": _("Clear filters"),
+        "in_section": _("in {0}"),
+        "no_step": _("No step meets this"),
+        "applied_of": _("{0} of {1} applied"),
+        "by_hand_intro": _(
+            "What the consultant does in the ERP, in the plan's order: each step says where, what to enter, and how "
+            "to tell it worked. Then what a developer builds."
+        ),
+        "for_developer": _("For a developer"),
         # Reviewing the plan: a draft before it is saved, and what the user does about a step.
         "draft": _("Draft, not saved yet"),
         "draft_badge": _("Draft"),
@@ -146,6 +188,16 @@ def view_labels() -> dict:
             "step, keep the rest of the plan as it is, and show me the plan again."
         ),
         "message_ask": _("Plan view: a question about step {0} ({1}) of setup plan {2}: {3}"),
+        "cover": _("Ask to cover…"),
+        "cover_placeholder": _("Anything the AI should know to cover {0}? You can leave this empty."),
+        "message_cover": _(
+            "Plan view: no step of setup plan {2} meets requirement {0} ({1}). Add steps for it, or tell me why it "
+            "needs none."
+        ),
+        "message_cover_draft": _(
+            "Plan view: no step of the draft setup plan {2}, not saved yet, meets requirement {0} ({1}). Add steps "
+            "for it, keep the rest of the plan as it is, and show me the plan again; or tell me why it needs none."
+        ),
         # What came of the user's own calls; the AI is told more.
         "plan_saved": _("The plan is saved."),
         "section_applied": _("{0} is applied."),

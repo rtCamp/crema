@@ -90,8 +90,10 @@
   details:not([open]) > summary .chevron { transform: rotate(-45deg); }
   #sections { display: flex; flex-direction: column; gap: 10px; }
   .section { border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  /* On a narrow screen, what follows a name goes on the next line, rather than squeezing it. */
+  .section > summary, .step > details > summary { flex-wrap: wrap; row-gap: 6px; }
   .section > summary { padding: 10px 12px; font-size: 14px; }
-  .section-name { flex: 1; min-width: 0; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+  .section-name { flex: 1 1 9em; min-width: 0; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
   .count { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
   .section-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
   .section-description { margin: 0; font-size: 13px; color: var(--color-text-secondary); white-space: pre-wrap; }
@@ -99,7 +101,7 @@
   .steps > li { padding: 8px 0; border-bottom: 1px solid var(--color-border-primary); }
   .step > details > summary { font-size: 13px; }
   .id { flex: none; font: var(--font-weight-medium) 12px var(--font-mono); color: var(--color-text-secondary); }
-  .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .step-title { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
   .step-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 22px; }
   .step-body > .link { align-self: flex-start; max-width: 100%; }
   .composer { display: flex; flex-direction: column; gap: 8px; }
@@ -134,6 +136,58 @@
   #approve { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .small-text { margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
   a { color: var(--color-text-info); }
+  /* The overview: a tile per count, each a filter, and the sections in the order they are applied. */
+  .overview { display: flex; flex-direction: column; gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; height: auto; min-width: 0; padding: 10px 12px; border: 1px solid var(--color-border-primary); background: var(--color-background-primary); text-align: left; white-space: normal; }
+  .tile:hover:not(:disabled) { background: var(--color-background-secondary); }
+  .tile:disabled { opacity: 1; }
+  .tile[aria-pressed="true"] { border-color: var(--color-ring-primary); box-shadow: inset 0 0 0 1px var(--color-ring-primary); }
+  .tile-value { font-size: 20px; font-weight: var(--font-weight-semibold); line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .tile[data-tone="failed"] .tile-value { color: var(--color-text-danger); }
+  .tile[data-tone="done"] .tile-value { color: var(--color-text-success); }
+  .tile-label { font-size: 12px; font-weight: var(--font-weight-normal); color: var(--color-text-secondary); }
+  .tile-sub { font-size: 11px; font-weight: var(--font-weight-normal); color: var(--color-text-tertiary); }
+  /* How much of something is applied, failed, or still to apply. */
+  .meter { display: flex; gap: 1px; width: 100%; height: 4px; overflow: hidden; border-radius: var(--border-radius-full); background: var(--color-background-secondary); }
+  .meter > span { flex: none; height: 100%; }
+  .section-meter { flex: none; width: 56px; }
+  .stages { display: flex; align-items: center; margin: 0; padding: 0 0 2px; list-style: none; overflow-x: auto; }
+  .stages > li { flex: none; display: flex; align-items: center; }
+  .stages > li + li::before { content: ""; width: 14px; height: 2px; background: color-mix(in oklab, var(--color-text-tertiary) 35%, transparent); }
+  .stage { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-full); background: transparent; font-size: 12px; }
+  .stage-count { color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: color-mix(in oklab, var(--color-text-tertiary) 45%, transparent); }
+  [data-tone="done"] > .dot, .meter > .done { background: var(--color-text-success); }
+  [data-tone="info"] > .dot { background: var(--color-text-info); }
+  [data-tone="working"] > .dot { background: var(--color-text-info); animation: beat 1.2s ease-in-out infinite; }
+  [data-tone="failed"] > .dot, .meter > .failed { background: var(--color-text-danger); }
+  .meter > .to-do { background: color-mix(in oklab, var(--color-text-tertiary) 35%, transparent); }
+  /* Tabs, and the filters of the one shown. */
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--color-border-primary); overflow-x: auto; }
+  .tab { flex: none; height: 34px; margin-bottom: -1px; padding: 0 10px; border-bottom: 2px solid transparent; border-radius: var(--border-radius-sm) var(--border-radius-sm) 0 0; background: transparent; color: var(--color-text-secondary); }
+  .tab[aria-selected="true"] { border-bottom-color: var(--color-text-primary); color: var(--color-text-primary); }
+  .tab-count { margin-left: 6px; font-size: 11px; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+  .filters input, .filters select { height: 30px; padding: 0 8px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); font: inherit; font-size: 13px; }
+  .filters input { flex: 1 1 180px; min-width: 0; }
+  .filters select { flex: 0 1 auto; max-width: 100%; }
+  .filters input:focus-visible, .filters select:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
+  .filtered { display: flex; align-items: center; gap: 8px; }
+  /* Requirements, each with the steps that meet it. */
+  #requirements, #by-hand { display: flex; flex-direction: column; gap: 8px; }
+  .req { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  .req.gap { border-color: var(--color-text-danger); border-style: dashed; }
+  .req-head { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+  .req-head .id { padding-top: 1px; }
+  .req-text { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 9px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-full); background: transparent; font-size: 12px; font-weight: var(--font-weight-normal); }
+  .chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .in-section { flex: none; font-size: 12px; color: var(--color-text-tertiary); }
+  /* Where a jump from the overview or a requirement lands. */
+  .flash { animation: flash 1.8s ease-out; }
+  @keyframes flash { from { background: var(--color-background-info); } to { background: transparent; } }
   @keyframes beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
   @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   @media (prefers-reduced-motion: reduce) {
@@ -176,7 +230,23 @@
     <ul id="prerequisites-list"></ul>
     <div class="buttons"><button type="button" class="small" id="check-again"></button></div>
   </section>
+  <div class="overview" id="overview" hidden>
+    <div class="tiles" id="tiles"></div>
+    <ol class="stages" id="stages"></ol>
+  </div>
+  <div class="tabs" id="tabs" role="tablist" hidden></div>
+  <div class="filters" id="filters" hidden>
+    <input type="search" id="search" autocomplete="off">
+    <select id="kind"></select>
+    <select id="state"></select>
+  </div>
+  <div class="filtered" id="filtered" hidden>
+    <p class="small-text" id="filtered-text"></p>
+    <button type="button" class="small" id="clear-filters"></button>
+  </div>
   <div id="sections" hidden></div>
+  <div id="requirements" hidden></div>
+  <div id="by-hand" hidden></div>
   <p class="small-text" id="footer" hidden></p>
 </main>
 <script>
@@ -203,6 +273,9 @@
     New: "info",
     Change: "pending",
   };
+  // How far a step or a requirement has come, for the overview and the filters, with its tone.
+  const STATE_TONES = { applied: "done", attention: "failed", to_apply: "", by_hand: "", developer: "", skipped: "" };
+  const TABS = ["sections", "requirements", "by_hand"];
 
   // What the view shows. It opens on the result of the AI's call of one of the planner's tools: a
   // preview to approve, or what the tool did, then the plan in full, which it loads itself. The
@@ -218,7 +291,9 @@
     progress: null, // a section's run as it goes: { done, of }
     loading: false,
     notice: null, // [text, tone]: what came of the last call
-    composing: null, // what the user is writing to the AI about a step: { step, kind, text }
+    composing: null, // what the user is writing to the AI: { step or requirement, kind, text }
+    tab: "sections", // sections, requirements or by_hand
+    filter: { text: "", kind: "", state: "" }, // what the tab shows of its list
   };
   let host = {}; // the client's capabilities
   const hostContext = {};
@@ -491,23 +566,39 @@
     tellModel(format(L.told_dropped, step.step_id, step.summary));
   }
 
-  function compose(step, kind) {
-    view.composing = { step: step.step_id, kind, text: "" };
-    opened["step:" + step.step_id] = true;
+  // Write to the AI about a step ({ step }: change or ask) or a requirement no step meets
+  // ({ requirement }: cover).
+  function compose(about, kind) {
+    view.composing = { ...about, kind, text: "" };
+    if (about.step) opened["step:" + about.step] = true;
     render();
   }
 
-  // Send what the user wrote about a step to the chat, as their message, for the AI to answer or to
-  // revise the step. A draft the AI is to change is no longer approved here: it shows it again.
-  async function sendNote(step, plan) {
+  // What the user sends about a step: to change it, or a question.
+  function stepMessage(step, plan, text) {
+    const template = view.composing.kind === "ask" ? L.message_ask : plan.draft ? L.message_change_draft : L.message_change;
+    return format(template, step.step_id, step.summary, planName(plan), text);
+  }
+
+  // What the user sends about a requirement no step meets, with what they wrote, if anything.
+  function coverMessage(requirement, plan, text) {
+    const message = format(plan.draft ? L.message_cover_draft : L.message_cover, requirement.requirement_id, requirement.requirement, planName(plan));
+    return text ? message + "\n" + text : message;
+  }
+
+  function planName(plan) {
+    return plan.plan ? plan.title + " (" + plan.plan + ")" : plan.title;
+  }
+
+  // Send what the user wrote to the chat, as their message, for the AI to answer, or to revise the
+  // plan. A draft the AI is to change is no longer approved here: it shows it again.
+  async function sendNote(plan, message) {
     const note = view.composing;
     const text = note.text.trim();
-    if (!text) return;
-    const name = plan.plan ? plan.title + " (" + plan.plan + ")" : plan.title;
-    const template = note.kind === "ask" ? L.message_ask : plan.draft ? L.message_change_draft : L.message_change;
+    if (!text && note.kind !== "cover") return;
     Object.assign(view, { busy: L.sending, notice: null });
     render();
-    const sent = await sendMessage(format(template, step.step_id, step.summary, name, text));
+    const sent = await sendMessage(message(text));
     view.busy = "";
     if (!sent) {
       view.notice = [L.send_failed, "failed"];
@@ -515,7 +606,7 @@
     }
     view.composing = null;
     view.notice = [L.sent, "done"];
-    if (note.kind === "change" && plan.draft && view.ask) {
+    if (note.kind !== "ask" && plan.draft && view.ask) {
       stopTimer();
       Object.assign(view, { ask: null, notice: [L.sent_draft, "done"] });
     }
@@ -604,10 +695,7 @@
     if (plan) {
       show($("action"), [L.plan, plan.client, plan.domain, plan.draft && L.draft].filter(Boolean).join(" · "));
       show($("title"), plan.title);
-      const sections = plan.sections || [];
-      const done = sections.filter((section) => section.state === "Done").length;
-      const progress = plan.draft ? "" : format(L.sections_done, done, sections.length);
-      show($("summary"), [plan.summary, progress].filter(Boolean).join("\n"));
+      show($("summary"), plan.summary);
     } else {
       show($("action"), ask ? L.plan : "");
       show($("title"), ask ? ask.preview.subject || ask.preview.title || ask.preview.action : "");
@@ -620,7 +708,13 @@
     show($("notice"), notice);
     $("notice").className = "note " + noticeTone;
     renderPrerequisites(plan);
-    renderSections(plan);
+    const index = plan && planIndex(plan);
+    renderOverview(plan, index);
+    renderTabs(plan, index);
+    renderFilters(plan);
+    // The tab shown, with how many of its list the filters leave.
+    const counts = [renderSections(plan, index), renderRequirements(plan, index), renderByHand(plan, index)];
+    renderFiltered(counts.find(Boolean));
     renderFooter(plan);
   }
 
@@ -725,24 +819,293 @@
     $("check-again").disabled = !host.serverTools || Boolean(view.busy) || view.loading;
   }
 
-  function renderSections(plan) {
-    const sections = (plan && plan.sections) || [];
-    $("sections").hidden = !sections.length;
-    if (!sections.length) return $("sections").replaceChildren();
-    const requirements = Object.fromEntries((plan.requirements || []).map((item) => [item.requirement_id, item]));
-    $("sections").replaceChildren(...sections.map((section) => sectionView(section, plan, requirements)));
+  // The plan's steps, each with its section, where it stands and the requirements it meets, and its
+  // requirements, each with the steps that meet them: what the overview, the tabs and the filters
+  // are worked out from.
+  function planIndex(plan) {
+    const requirements = requirementsById(plan);
+    const steps = [];
+    for (const section of plan.sections || []) {
+      for (const step of section.steps || []) {
+        const meets = stepRequirements(step);
+        const text = searchText([step, section.section, ...meets.map((id) => requirements[id])]);
+        steps.push({ step, section, meets, state: stepState(step), text });
+      }
+    }
+    const listed = (plan.requirements || []).map((requirement) => {
+      const meeting = steps.filter((item) => item.meets.includes(requirement.requirement_id));
+      const text = searchText([requirement, ...meeting.map((item) => [item.step.step_id, item.step.summary])]);
+      return { requirement, steps: meeting, state: requirementState(meeting), text };
+    });
+    return { steps, requirements: listed };
   }
 
-  // A section: its state, how many changes it has to apply, Apply and Skip when it is next, or Carry
-  // on while a run of it is going on; then its steps.
-  function sectionView(section, plan, requirements) {
+  function requirementsById(plan) {
+    return Object.fromEntries((plan.requirements || []).map((item) => [item.requirement_id, item]));
+  }
+
+  function stepState(step) {
+    if (step.status === "Skipped") return "skipped";
+    if (step.kind === "Manual") return "by_hand";
+    if (step.kind !== "Change") return "developer";
+    if (step.status === "Applied") return "applied";
+    if (step.status === "Failed" || step.status === "Partly applied") return "attention";
+    return "to_apply";
+  }
+
+  // The requirements a step meets: its own, and its changes'.
+  function stepRequirements(step) {
+    const ids = [...(step.requirement_ids || []), ...(step.changes || []).map((change) => change.requirement_id)];
+    return [...new Set(ids.filter(Boolean))];
+  }
+
+  // A requirement no step meets, or with a step that failed, needs attention. One whose changes are
+  // all applied is applied, even with steps by hand left, which the view can't tell are done.
+  function requirementState(steps) {
+    const live = steps.filter((item) => item.state !== "skipped");
+    if (!live.length || live.some((item) => item.state === "attention")) return "attention";
+    const changes = live.filter((item) => item.step.kind === "Change");
+    if (!changes.length) return "by_hand";
+    return changes.every((item) => item.state === "applied") ? "applied" : "to_apply";
+  }
+
+  // Steps' changes: how many are applied, failed, and still to apply.
+  function changeCounts(steps) {
+    const counts = { applied: 0, failed: 0, to_do: 0 };
+    for (const step of steps) {
+      if (step.status === "Skipped") continue;
+      for (const change of step.changes || []) {
+        if (change.status === "Applied") counts.applied += 1;
+        else if (change.status === "Failed") counts.failed += 1;
+        else if (change.status !== "Skipped") counts.to_do += 1;
+      }
+    }
+    counts.total = counts.applied + counts.failed + counts.to_do;
+    return counts;
+  }
+
+  // A tile for each count, which filters the plan by it, and the sections in order, each opening
+  // the section.
+  function renderOverview(plan, index) {
+    $("overview").hidden = !plan;
+    if (!plan) return;
+    const tiles = [];
+    const gaps = index.requirements.filter((item) => !item.steps.some((step) => step.state !== "skipped")).length;
+    const total = index.requirements.length;
+    if (total) {
+      const sub = gaps ? format(L.without_step, gaps) : "";
+      tiles.push(tile(total - gaps + "/" + total, L.tile_requirements, sub, "", () => setTab("requirements"), view.tab === "requirements" && !view.filter.state));
+    }
+    const changes = changeCounts(index.steps.map((item) => item.step));
+    if (plan.draft) {
+      tiles.push(tile(String(changes.total), L.tile_changes_draft, "", "", () => setTab("sections", "Change"), isFilter("sections", "Change")));
+    } else {
+      const sub = changes.failed ? format(L.failed_count, changes.failed) : "";
+      const changesTile = tile(changes.applied + "/" + changes.total, L.tile_changes, sub, "", () => setTab("sections", "Change"), isFilter("sections", "Change"));
+      if (changes.total) changesTile.append(meter(changes));
+      tiles.push(changesTile);
+    }
+    const byHand = index.steps.filter((item) => item.state === "by_hand").length;
+    const developer = index.steps.filter((item) => item.state === "developer").length;
+    if (byHand || developer) {
+      const sub = developer ? format(L.by_developer, developer) : "";
+      tiles.push(tile(String(byHand), L.tile_by_hand, sub, "", () => setTab("by_hand"), view.tab === "by_hand"));
+    }
+    const failed = index.steps.filter((item) => item.state === "attention").length;
+    const what = [failed && format(L.failed_count, failed), gaps && format(L.not_covered, gaps)].filter(Boolean).join(" · ");
+    // Failed steps first, in their sections; else the requirements no step meets.
+    const attention = tile(String(failed + gaps), L.tile_attention, what || L.nothing_to_fix, failed + gaps ? "failed" : "done", () => {
+      view.tab = failed ? "sections" : "requirements";
+      Object.assign(view.filter, { kind: "", state: "attention" });
+      render();
+    }, view.filter.state === "attention");
+    attention.disabled = !(failed + gaps);
+    tiles.push(attention);
+    $("tiles").replaceChildren(...tiles);
+    renderStages(plan, index);
+  }
+
+  function tile(value, label, sub, tone, onClick, pressed) {
+    const node = button("", "tile", onClick, true);
+    node.dataset.tone = tone;
+    node.setAttribute("aria-pressed", String(Boolean(pressed)));
+    node.append(element("span", "tile-value", value), element("span", "tile-label", label));
+    if (sub) node.append(element("span", "tile-sub", sub));
+    return node;
+  }
+
+  // A bar of how many changes are applied, failed, and still to apply.
+  function meter(counts, className) {
+    const bar = element("span", className ? "meter " + className : "meter");
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", format(L.changes_applied, counts.applied, counts.total));
+    for (const [part, count] of [["done", counts.applied], ["failed", counts.failed], ["to-do", counts.to_do]]) {
+      if (!count) continue;
+      const piece = element("span", part);
+      piece.style.flexGrow = String(count);
+      bar.append(piece);
+    }
+    return bar;
+  }
+
+  function renderStages(plan, index) {
+    const sections = plan.sections || [];
+    $("stages").hidden = sections.length < 2;
+    const done = sections.filter((section) => section.state === "Done").length;
+    $("stages").setAttribute("aria-label", plan.draft ? L.sections_in_order : format(L.sections_done, done, sections.length));
+    $("stages").replaceChildren(...sections.map((section) => {
+      const steps = index.steps.filter((item) => item.section === section);
+      const failed = steps.some((item) => item.state === "attention");
+      const state = section.running ? "Running" : section.state;
+      const node = button("", "stage", () => jump("section:" + section.section), true);
+      node.dataset.tone = plan.draft ? "" : failed ? "failed" : TONES[state] || "";
+      node.append(element("span", "dot"), element("span", "", section.section));
+      const counts = changeCounts(steps.map((item) => item.step));
+      if (!plan.draft && counts.total) node.append(element("span", "stage-count", counts.applied + "/" + counts.total));
+      node.title = [failed ? L.state_attention : VALUES[state] || state, counts.total && format(L.changes_applied, counts.applied, counts.total)].filter(Boolean).join(" · ");
+      const item = element("li");
+      item.append(node);
+      return item;
+    }));
+  }
+
+  function renderTabs(plan, index) {
+    const counts = plan && {
+      sections: (plan.sections || []).length,
+      requirements: index.requirements.length,
+      by_hand: index.steps.filter((item) => item.state === "by_hand" || item.state === "developer").length,
+    };
+    const tabs = plan ? TABS.filter((tab) => tab === "sections" || counts[tab]) : [];
+    if (!tabs.includes(view.tab)) view.tab = "sections";
+    $("tabs").hidden = tabs.length < 2;
+    const labels = { sections: L.tab_sections, requirements: L.tab_requirements, by_hand: L.tab_by_hand };
+    $("tabs").replaceChildren(...tabs.map((tab) => {
+      const node = button(labels[tab], "tab", () => setTab(tab), true);
+      node.setAttribute("role", "tab");
+      node.setAttribute("aria-selected", String(view.tab === tab));
+      node.append(element("span", "tab-count", String(counts[tab])));
+      return node;
+    }));
+  }
+
+  // Show a tab, with only its kind filter, if given; what the user searched for stays.
+  function setTab(tab, kind) {
+    view.tab = tab;
+    Object.assign(view.filter, { kind: kind || "", state: "" });
+    render();
+  }
+
+  function isFilter(tab, kind) {
+    return view.tab === tab && view.filter.kind === kind && !view.filter.state;
+  }
+
+  function renderFilters(plan) {
+    $("filters").hidden = !plan;
+    if (!plan) return;
+    const tab = view.tab;
+    $("search").placeholder = tab === "requirements" ? L.search_requirements : L.search_steps;
+    $("search").setAttribute("aria-label", $("search").placeholder);
+    if ($("search").value !== view.filter.text) $("search").value = view.filter.text;
+    $("kind").hidden = tab !== "sections";
+    const kinds = ["Change", "Manual", "Needs development"].map((kind) => [kind, VALUES[kind] || kind]);
+    fillSelect($("kind"), [["", L.all_kinds], ...kinds], view.filter.kind);
+    // A draft's steps are all still to apply.
+    $("state").hidden = tab === "by_hand" || (tab === "sections" && plan.draft);
+    const states = tab === "requirements" ? ["attention", "to_apply", "applied", "by_hand"] : ["to_apply", "applied", "attention", "skipped"];
+    const labels = { to_apply: L.state_to_apply, applied: VALUES.Applied, attention: L.state_attention, by_hand: L.state_by_hand, skipped: VALUES.Skipped };
+    fillSelect($("state"), [["", L.any_state], ...states.map((state) => [state, labels[state]])], view.filter.state);
+  }
+
+  // A select's options, put in again only when they change, so it stays as the user left it.
+  function fillSelect(select, options, value) {
+    const key = JSON.stringify(options);
+    if (select.dataset.options !== key) {
+      select.replaceChildren(...options.map(([optionValue, text]) => {
+        const option = element("option", "", text);
+        option.value = optionValue;
+        return option;
+      }));
+      select.dataset.options = key;
+    }
+    select.value = value;
+    select.setAttribute("aria-label", options[0][1]);
+  }
+
+  function filtering() {
+    const filter = view.filter;
+    return Boolean(filter.text.trim() || filter.kind || filter.state);
+  }
+
+  // Whether text has every word the user searched for.
+  function found(text) {
+    const words = view.filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+    return words.every((word) => text.includes(word));
+  }
+
+  function stepMatches(item) {
+    const filter = view.filter;
+    return (!filter.kind || item.step.kind === filter.kind) && (!filter.state || item.state === filter.state) && found(item.text);
+  }
+
+  // The text of a value and of all it holds, but links, for the search to look in.
+  function searchText(value, key) {
+    if (value === null || value === undefined || /url$/.test(key || "")) return "";
+    if (typeof value !== "object") return String(value).toLowerCase();
+    return Object.entries(value).map(([name, item]) => searchText(item, name)).join(" ");
+  }
+
+  // "3 of 24 shown", with Clear filters, while the user filters the tab.
+  function renderFiltered(counts) {
+    $("filtered").hidden = !(counts && filtering());
+    if ($("filtered").hidden) return;
+    const [shown, total] = counts;
+    $("filtered-text").textContent = shown ? format(L.shown_of, shown, total) : L.nothing_matches;
+    $("clear-filters").textContent = L.clear_filters || "";
+  }
+
+  // Show a section or a step in the Sections tab, open, where the user can see it.
+  function jump(key, sectionKey) {
+    view.tab = "sections";
+    view.filter = { text: "", kind: "", state: "" };
+    opened[key] = true;
+    if (sectionKey) opened[sectionKey] = true;
+    render();
+    const node = [...document.querySelectorAll("[data-key]")].find((item) => item.dataset.key === key);
+    if (!node) return;
+    node.classList.remove("flash");
+    void node.offsetWidth;
+    node.classList.add("flash");
+    node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function renderSections(plan, index) {
+    const sections = (plan && view.tab === "sections" && plan.sections) || [];
+    $("sections").hidden = !sections.length;
+    if (!sections.length) return $("sections").replaceChildren();
+    const requirements = requirementsById(plan);
+    const shown = new Set(index.steps.filter(stepMatches).map((item) => item.step));
+    const views = sections
+      .map((section) => [section, (section.steps || []).filter((step) => shown.has(step))])
+      .filter(([, steps]) => steps.length || !filtering())
+      .map(([section, steps]) => sectionView(section, plan, requirements, steps));
+    $("sections").replaceChildren(...views);
+    return [shown.size, index.steps.length];
+  }
+
+  // A section: its state, how much of it is applied, how many changes it has to apply, Apply and
+  // Skip when it is next, or Carry on while a run of it is going on; then its steps, or those the
+  // filters leave.
+  function sectionView(section, plan, requirements, steps) {
     const key = "section:" + section.section;
     const state = section.running ? "Running" : section.state;
-    // A draft is there to be read: its sections open.
-    const fold = foldable(key, plan.draft || section.running || section.state === "Ready", "section");
+    // A draft is there to be read, and a filtered list to be seen: their sections open.
+    const fold = foldable(key, plan.draft || section.running || section.state === "Ready", "section", filtering());
+    fold.dataset.key = key;
     const summary = fold.firstChild;
     summary.append(element("span", "section-name", section.section));
     if (state) summary.append(tag(state));
+    const counts = changeCounts(section.steps || []);
+    if (!plan.draft && counts.total) summary.append(meter(counts, "section-meter"));
     if (section.to_do) summary.append(element("span", "count", format(L.to_apply, section.to_do)));
     // Done, as far as the planner goes, with steps still left to people.
     const left = (section.steps || []).filter((step) => step.kind !== "Change" && step.status !== "Skipped");
@@ -761,21 +1124,23 @@
     }
     const body = element("div", "section-body");
     if (section.description) body.append(element("p", "section-description", section.description));
-    const steps = element("ol", "steps");
-    steps.append(...(section.steps || []).map((step) => stepView(step, section, plan, requirements)));
-    if (steps.childElementCount) body.append(steps);
+    const list = element("ol", "steps");
+    list.append(...steps.map((step) => stepView(step, section, plan, requirements)));
+    if (list.childElementCount) body.append(list);
     fold.append(body);
     return fold;
   }
 
   // A step: its line, with its status and Revert once it has changes applied, which opens on the
-  // requirements it meets, its instructions, and its changes.
-  function stepView(step, section, plan, requirements) {
+  // requirements it meets, its instructions, and its changes. Listed out of its section, it names it.
+  function stepView(step, section, plan, requirements, named) {
     const item = element("li", "step");
+    item.dataset.key = "step:" + step.step_id;
     const failed = step.status === "Failed" || step.status === "Partly applied";
     const fold = foldable("step:" + step.step_id, failed);
     const summary = fold.firstChild;
     summary.append(element("span", "id", step.step_id), element("span", "step-title", step.summary));
+    if (named) summary.append(element("span", "in-section", format(L.in_section, section.section)));
     if (step.kind && step.kind !== "Change") summary.append(tag(step.kind));
     if (step.status && step.status !== "Proposed") summary.append(tag(step.status));
     if (step.revised) summary.append(element("span", "tag info", L.revised));
@@ -794,11 +1159,91 @@
     if (step.instructions) body.append(element("p", "instructions", step.instructions));
     if (step.error) body.append(element("p", "error", step.error));
     body.append(...(step.changes || []).map((change) => changeView(change, step, requirements)));
-    if (view.composing && view.composing.step === step.step_id) body.append(composer(step, plan));
+    if (view.composing && view.composing.step === step.step_id) body.append(stepComposer(step, plan));
     else if (plan.may_change) body.append(stepActions(step, section, plan));
     fold.append(body);
     item.append(fold);
     return item;
+  }
+
+  function renderRequirements(plan, index) {
+    const shown = Boolean(plan) && view.tab === "requirements";
+    $("requirements").hidden = !shown;
+    if (!shown) return $("requirements").replaceChildren();
+    const filter = view.filter;
+    const items = index.requirements.filter((item) => (!filter.state || item.state === filter.state) && found(item.text));
+    $("requirements").replaceChildren(...items.map((item) => requirementCard(item, plan)));
+    return [items.length, index.requirements.length];
+  }
+
+  // A requirement: what the client asked for, in their words, where the plan stands on it, and the
+  // steps that meet it, each opening the step; or, when none does, Ask to cover it.
+  function requirementCard(item, plan) {
+    const { requirement, steps, state } = item;
+    const id = requirement.requirement_id;
+    const gap = !steps.some((step) => step.state !== "skipped");
+    const card = element("div", gap ? "req gap" : "req");
+    const head = element("div", "req-head");
+    head.append(element("span", "id", id), element("span", "req-text", requirement.requirement || ""));
+    const changes = steps.filter((step) => step.step.kind === "Change" && step.state !== "skipped");
+    const applied = changes.filter((step) => step.state === "applied").length;
+    // A draft has nothing applied yet: only what no step meets is marked.
+    let status = gap ? [L.no_step, "failed"] : null;
+    if (!gap && !plan.draft) {
+      if (state === "attention") status = [L.state_attention, "failed"];
+      else if (state === "applied") status = [VALUES.Applied, "done"];
+      else if (state === "to_apply") status = [format(L.applied_of, applied, changes.length), ""];
+      else if (steps.some((step) => step.state === "by_hand")) status = [L.req_by_hand, ""];
+      else status = [L.for_developer, ""];
+    }
+    if (status) head.append(element("span", "tag " + status[1], status[0]));
+    card.append(head);
+    if (requirement.quote) card.append(element("blockquote", "", quoted(requirement)));
+    if (steps.length) {
+      const chips = element("div", "chips");
+      chips.append(...steps.map(stepChip));
+      card.append(chips);
+    }
+    if (view.composing && view.composing.requirement === id) {
+      const send = () => sendNote(plan, (text) => coverMessage(requirement, plan, text));
+      card.append(composer(format(L.cover_placeholder, id), L.send_change, send, true));
+    } else if (gap && plan.may_change) {
+      const row = element("div", "buttons");
+      row.append(button(L.cover, "small", () => compose({ requirement: id }, "cover"), !view.busy));
+      card.append(row);
+    }
+    return card;
+  }
+
+  // A step that meets a requirement, with where it stands, which opens it in its section.
+  function stepChip(item) {
+    const step = item.step;
+    const chip = button("", "chip", () => jump("step:" + step.step_id, "section:" + item.section.section), true);
+    chip.dataset.tone = STATE_TONES[item.state];
+    chip.title = [step.summary, VALUES[step.status] || step.status].filter(Boolean).join(" · ");
+    chip.append(element("span", "dot"), element("span", "id", step.step_id), element("span", "chip-text", step.summary));
+    return chip;
+  }
+
+  // The steps done by hand, in the plan's order, then those for a developer, each naming its section.
+  function renderByHand(plan, index) {
+    const shown = Boolean(plan) && view.tab === "by_hand";
+    $("by-hand").hidden = !shown;
+    if (!shown) return $("by-hand").replaceChildren();
+    const requirements = requirementsById(plan);
+    const all = index.steps.filter((item) => item.state === "by_hand" || item.state === "developer");
+    const items = all.filter(stepMatches);
+    const nodes = [element("p", "small-text", L.by_hand_intro)];
+    for (const [state, heading] of [["by_hand", ""], ["developer", L.for_developer]]) {
+      const group = items.filter((item) => item.state === state);
+      if (!group.length) continue;
+      if (heading) nodes.push(element("h2", "", heading));
+      const list = element("ol", "steps");
+      list.append(...group.map((item) => stepView(item.step, item.section, plan, requirements, true)));
+      nodes.push(list);
+    }
+    $("by-hand").replaceChildren(...nodes);
+    return [items.length, all.length];
   }
 
   // What the user can do about a step: drop it, until it has changes applied, or write to the AI to
@@ -813,23 +1258,31 @@
       row.append(button(L.drop, "small", () => dropStep(step, plan), enabled));
     }
     row.append(
-      button(L.change, "small", () => compose(step, "change"), !view.busy),
-      button(L.ask, "small", () => compose(step, "ask"), !view.busy),
+      button(L.change, "small", () => compose({ step: step.step_id }, "change"), !view.busy),
+      button(L.ask, "small", () => compose({ step: step.step_id }, "ask"), !view.busy),
     );
     return row;
   }
 
-  function composer(step, plan) {
+  function stepComposer(step, plan) {
+    const ask = view.composing.kind === "ask";
+    const placeholder = format(ask ? L.ask_placeholder : L.change_placeholder, step.step_id);
+    return composer(placeholder, ask ? L.send_question : L.send_change, () => sendNote(plan, (text) => stepMessage(step, plan, text)));
+  }
+
+  // What the user writes to the AI, and Send, which needs some text unless it is `optional`.
+  function composer(placeholder, sendText, onSend, optional) {
     const note = view.composing;
     const box = element("div", "composer");
     const input = element("textarea");
     input.rows = 3;
     input.value = note.text;
-    input.placeholder = format(note.kind === "ask" ? L.ask_placeholder : L.change_placeholder, step.step_id);
-    const send = button(note.kind === "ask" ? L.send_question : L.send_change, "small primary", () => sendNote(step, plan), Boolean(note.text.trim()) && !view.busy);
+    input.placeholder = placeholder;
+    const ready = () => (optional || Boolean(note.text.trim())) && !view.busy;
+    const send = button(sendText, "small primary", onSend, ready());
     input.addEventListener("input", () => {
       note.text = input.value;
-      send.disabled = !note.text.trim() || Boolean(view.busy);
+      send.disabled = !ready();
     });
     const cancel = button(L.cancel, "small", () => {
       view.composing = null;
@@ -838,11 +1291,16 @@
     const buttons = element("div", "buttons");
     buttons.append(send, cancel);
     box.append(input, buttons);
-    // Kept where the user was writing, whenever the view is drawn again.
-    requestAnimationFrame(() => {
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
+    // Kept where the user was writing, whenever the view is drawn again, unless they are typing in
+    // the search.
+    const writing = !note.shown || Boolean(document.activeElement && document.activeElement.closest(".composer"));
+    note.shown = true;
+    if (writing) {
+      requestAnimationFrame(() => {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      });
+    }
     return box;
   }
 
@@ -873,11 +1331,13 @@
     const requirement = requirements[id];
     const line = element("div", "requirement");
     line.append(element("span", "", requirement ? id + " · " + requirement.requirement : id));
-    if (requirement && requirement.quote) {
-      const page = requirement.page ? " (" + format(L.page, requirement.page) + ")" : "";
-      line.append(element("blockquote", "", "“" + requirement.quote + "”" + page));
-    }
+    if (requirement && requirement.quote) line.append(element("blockquote", "", quoted(requirement)));
     return line;
+  }
+
+  function quoted(requirement) {
+    const page = requirement.page ? " (" + format(L.page, requirement.page) + ")" : "";
+    return "“" + requirement.quote + "”" + page;
   }
 
   // A change's values: plain ones as a list, by their labels; code, tables and other structures in
@@ -926,10 +1386,11 @@
     box.hidden = false;
   }
 
-  // A fold that stays open or shut as the user left it, when the view is drawn again.
-  function foldable(key, openFirst, className) {
+  // A fold that stays open or shut as the user left it, when the view is drawn again, unless it is
+  // to be open.
+  function foldable(key, openFirst, className, open) {
     const fold = element("details", className || "");
-    fold.open = key in opened ? opened[key] : Boolean(openFirst);
+    fold.open = Boolean(open) || (key in opened ? opened[key] : Boolean(openFirst));
     fold.addEventListener("toggle", () => (opened[key] = fold.open));
     const summary = element("summary");
     summary.append(element("span", "chevron"));
@@ -1061,6 +1522,20 @@
   $("check-again").addEventListener("click", () => {
     view.notice = null;
     loadPlan();
+  });
+  $("search").addEventListener("input", () => {
+    view.filter.text = $("search").value;
+    render();
+  });
+  for (const name of ["kind", "state"]) {
+    $(name).addEventListener("change", () => {
+      view.filter[name] = $(name).value;
+      render();
+    });
+  }
+  $("clear-filters").addEventListener("click", () => {
+    view.filter = { text: "", kind: "", state: "" };
+    render();
   });
   new ResizeObserver(() => requestAnimationFrame(reportSize)).observe(document.body);
   render();
