@@ -46,6 +46,7 @@ class MCPSettings(Document):
         max_section_changes: DF.Int
         max_statement_seconds: DF.Int
         plan_idle_minutes: DF.Int
+        planner_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
         read_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
     # end: auto-generated types
 

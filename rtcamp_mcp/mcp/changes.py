@@ -7,6 +7,7 @@ Frappe, as the user, so its permission checks, validations and workflows all app
 writes:
 
 - the Read-only DocTypes in MCP Settings, nor its Hidden DocTypes and Fields, which no tool reads;
+- its Planner-only DocTypes, such as Client Script, unless the user may use the planner;
 - MCP Settings itself, which holds those lists and the AI's limits. Other settings pages (Single
   DocTypes, such as Stock Settings) are changed like any record, but never created or deleted;
 - a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
@@ -42,9 +43,10 @@ from frappe.model.meta import Meta
 from frappe.model.naming import validate_name
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 
+from rtcamp_mcp.mcp.access import may_use_planner
 from rtcamp_mcp.mcp.preview import as_text, display_value, make_table
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
-from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields, read_only_doctypes
+from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields, planner_only_doctypes, read_only_doctypes
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 # What a preview shows for a field with no value, before or after a change.
@@ -61,7 +63,8 @@ def get_writable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the AI may write its records."""
     meta = get_meta_for_mcp(doctype)
     # MCP Settings: the AI never loosens its own limits, nor the lists that keep data from it.
-    if meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes():
+    read_only = meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes()
+    if read_only or (meta.name in planner_only_doctypes() and not may_use_planner()):
         frappe.throw(_("{0} can't be changed through the AI assistant.").format(_(doctype)), frappe.PermissionError)
     return meta
 

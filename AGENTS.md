@@ -195,9 +195,10 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   Its result includes the ERP link to what changed, as `form_url` for a record.
 - **The record tools** (`create_document`, `update_document`, `submit_document`,
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
-  DocTypes MCP Settings keeps read-only and off MCP Settings itself, and off fields the user
-  couldn't fill in on the form. Settings pages (Singles) are updated like any record, never created
-  or deleted. Then they insert, save, submit, cancel and delete through
+  DocTypes MCP Settings keeps read-only and off MCP Settings itself, off its Planner-only DocTypes
+  (Client Script and Server Script, to start with) for users who may not use the planner, and off
+  fields the user couldn't fill in on the form. Settings pages (Singles) are updated like any
+  record, never created or deleted. Then they insert, save, submit, cancel and delete through
   Frappe, as the user, so its permissions, validations and workflows apply. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it.
@@ -275,7 +276,11 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   instructions tell the AI the same.
 - **Generic, not per DocType.** Tools work for any DocType from its metadata and permissions at
   runtime. Fix a gap found with one DocType in the generic code; don't
-  add DocType-specific branches.
+  add DocType-specific branches. The few rules that follow from what a DocType is stay in one place
+  each: `mcp/changes.py` says what creating or undoing a Custom Field or Workflow leaves behind
+  (`created_note`, `removed_note`) and refuses a Property Setter that would replace another
+  (`check_not_replacing`), and `setup_plans.CREATE_DEFAULTS` creates a plan's Client Scripts
+  enabled, as Frappe's default is off.
 - **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
   of tools that change data is written in `mcp/instructions.py`. Tests assert their key phrases, so
   update the tests when you change the wording.
@@ -336,11 +341,17 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 - A new setting needs the field and a default: in `SETTINGS_DEFAULTS`, which `get_setting()` falls
   back to and install and every migrate store where there's no value (`create_mcp_settings`), or for
   a table setting such as Read-only DocTypes, in `SETTINGS_LIST_DEFAULTS`, which install adds once.
-  **Don't add patches for new settings or DocTypes:** the app is new, so sites install it fresh,
-  and migrate fills in new settings. The patches already in `patches.txt` are for the release on
-  `main`.
+- **A new table setting also gets a one-time patch**, because install doesn't run again on sites
+  that already have the app, and an empty list there may leave something open to the AI. The patch
+  calls `create_mcp_settings()` and then `set_settings_lists_default("<fieldname>")`, as
+  `patches/v1_0/set_planner_only_doctypes_default.py` does. `create_mcp_settings()` comes first
+  because patches run before `after_migrate`, and MCP Settings can't be saved until new settings
+  have their defaults. Never have migrate add a list's rows instead: an admin may clear a list, and
+  it must stay that way. Other settings and new DocTypes need no patch, since every migrate fills
+  in the settings' defaults.
 - **Which DocTypes and fields are kept from the AI is the admin's call, in MCP Settings, never a
-  list in code.** Read them with `read_only_doctypes()`, `hidden_doctypes()` and `hidden_fields()`
+  list in code.** Read them with `read_only_doctypes()`, `planner_only_doctypes()`,
+  `hidden_doctypes()` and `hidden_fields()`
   (`mcp/settings.py`); a new tool that reads or writes records goes through `get_meta_for_mcp()`,
   `get_readable_fieldnames()` or `mcp/changes.py`, which apply them. Rules that follow from what a
   DocType or field is, such as MCP Settings never being written by the AI, child tables being read

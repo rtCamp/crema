@@ -25,7 +25,14 @@ from rtcamp_mcp.tests.test_mcp import (
     rpc,
     tool_names,
 )
-from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRITE_ROLE
+from rtcamp_mcp.tests.test_registry import planner_on
+from rtcamp_mcp.utils.contants import (
+    ACTION_LOG_DOCTYPE,
+    MCP_PLANNER_ROLE,
+    MCP_USER_ROLE,
+    MCP_WRITE_ROLE,
+    SETTINGS_LIST_DEFAULTS,
+)
 
 ORDER = "MCP Test Order"
 ORDER_ITEM = "MCP Test Order Item"
@@ -40,7 +47,9 @@ OUTSIDER = "mcp-docs-outsider@example.com"
 RESTRICTED = "mcp-docs-restricted@example.com"
 # A System Manager other than Administrator, who may customise DocTypes.
 CUSTOMISER = "mcp-docs-customiser@example.com"
-USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED, CUSTOMISER)
+# A clerk who may use the planner too, where it is on.
+PLANNER = "mcp-docs-planner@example.com"
+USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED, CUSTOMISER, PLANNER)
 DOCUMENT_TOOLS = {"create_document", "update_document", "submit_document", "cancel_document", "delete_document"}
 
 
@@ -60,6 +69,7 @@ class TestDocumentTools(IntegrationTestCase):
         make_user(OUTSIDER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
         make_user(RESTRICTED, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE])
         make_user(CUSTOMISER, [MCP_USER_ROLE, MCP_WRITE_ROLE, "System Manager"])
+        make_user(PLANNER, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE, MCP_PLANNER_ROLE])
         cls.mine = make_order("Mine")
         cls.other = make_order("Other")
         # RESTRICTED may only reach `mine`.
@@ -634,6 +644,31 @@ class TestDocumentTools(IntegrationTestCase):
         # Nothing else is kept from it in code: the user's own permissions decide.
         with mcp_lists():
             self.ask("update_document", **update)
+
+    def test_only_planners_have_the_ai_write_the_planner_only_doctypes(self):
+        update = {"doctype": ORDER, "name": self.mine, "values": {"amount": 992}}
+        with mcp_lists(planner_only_doctypes=[{"document_type": ORDER}]):
+            for tool, arguments in (
+                ("create_document", {"doctype": ORDER, "values": {"customer_name": "Kept"}}),
+                ("update_document", update),
+                ("delete_document", {"doctype": ORDER, "name": self.mine}),
+            ):
+                self.refused(tool, f"{ORDER} can't be changed through the AI assistant.", **arguments)
+            # They are still read.
+            self.ask("get_document", doctype=ORDER, name=self.mine)
+            # Planners may, only where the planner is on.
+            with planner_on(False):
+                self.refused("update_document", f"{ORDER} can't be changed", as_user=PLANNER, **update)
+            with planner_on(True):
+                self.refused("update_document", f"{ORDER} can't be changed", **update)
+                self.ask("update_document", as_user=PLANNER, **update)
+        self.assertNotEqual(frappe.db.get_value(ORDER, self.mine, "amount"), 992)
+
+        # Sites start with the scripts, which a System Manager could otherwise have the AI write.
+        script = {"doctype": "Client Script", "name": "MCP Docs Script", "values": {"dt": ORDER, "script": "1;"}}
+        with mcp_lists(planner_only_doctypes=SETTINGS_LIST_DEFAULTS["planner_only_doctypes"]):
+            self.refused("create_document", "Client Script can't be changed", as_user=CUSTOMISER, **script)
+        self.assertFalse(frappe.db.exists("Client Script", "MCP Docs Script"))
 
     def test_hidden_fields_and_tables_are_neither_shown_nor_set(self):
         name = make_order("Hidden", items=[("Bolt", 2)], remarks="Fragile")

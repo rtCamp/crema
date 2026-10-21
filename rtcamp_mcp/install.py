@@ -62,15 +62,17 @@ def create_mcp_settings():
     settings.save(ignore_permissions=True)
 
 
-def set_settings_lists_default():
-    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has.
+def set_settings_lists_default(*fieldnames: str):
+    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has: to
+    the lists named, or to all of them.
 
-    Runs once, on install: an admin may change or clear these lists, and they must stay that way.
+    Runs once, on install, and for a list added since, once in a patch on sites that had the app
+    already: an admin may change or clear these lists, and they must stay that way.
     """
     settings = frappe.get_single(SETTINGS_DOCTYPE)
     added = False
-    for fieldname, rows in SETTINGS_LIST_DEFAULTS.items():
-        for row in rows:
+    for fieldname in fieldnames or SETTINGS_LIST_DEFAULTS:
+        for row in SETTINGS_LIST_DEFAULTS[fieldname]:
             listed = any(
                 all(entry.get(key) == value for key, value in row.items()) for entry in settings.get(fieldname)
             )
@@ -78,7 +80,7 @@ def set_settings_lists_default():
                 settings.append(fieldname, row)
                 added = True
     if added:
-        # Install sets the app up, for no user in particular.
+        # Install, or a patch, sets the app up, for no user in particular.
         settings.save(ignore_permissions=True)
 
 

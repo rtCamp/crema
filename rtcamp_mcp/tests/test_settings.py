@@ -13,6 +13,7 @@ from rtcamp_mcp.mcp.settings import (
     hidden_fields,
     plan_run_seconds,
     planner_enabled,
+    planner_only_doctypes,
     read_only_doctypes,
 )
 from rtcamp_mcp.migrate import after_migrate
@@ -54,6 +55,7 @@ class TestSettings(UnitTestCase):
                 "doctype": SETTINGS_DOCTYPE,
                 **DEFAULTS,
                 "read_only_doctypes": [{"document_type": "Note"}],
+                "planner_only_doctypes": [{"document_type": "Client Script"}],
                 "hidden_doctypes": [{"document_type": "OAuth Client"}],
                 "hidden_fields": [
                     {"document_type": "User", "fieldname": "bio"},
@@ -63,6 +65,7 @@ class TestSettings(UnitTestCase):
         )
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings):
             self.assertEqual(read_only_doctypes(), {"Note"})
+            self.assertEqual(planner_only_doctypes(), {"Client Script"})
             self.assertEqual(hidden_doctypes(), {"OAuth Client"})
             self.assertEqual(hidden_fields("User"), {"bio"})
             self.assertEqual(hidden_fields("Note"), set())
@@ -113,10 +116,18 @@ class TestCreateMCPSettings(IntegrationTestCase):
 
     def test_lists_start_with_their_defaults_and_keep_the_admins_rows(self):
         settings = frappe.get_single(SETTINGS_DOCTYPE)
-        for fieldname in ("hidden_doctypes", "hidden_fields"):
+        for fieldname in ("planner_only_doctypes", "hidden_doctypes", "hidden_fields"):
             settings.set(fieldname, [])
         settings.set("read_only_doctypes", [{"document_type": "Note"}])
         settings.save(ignore_permissions=True)
+
+        # A list added since install gets its defaults on its own, as its patch adds them.
+        set_settings_lists_default("planner_only_doctypes")
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        self.assertEqual(
+            [row.document_type for row in settings.planner_only_doctypes], ["Client Script", "Server Script"]
+        )
+        self.assertEqual((settings.hidden_doctypes, len(settings.read_only_doctypes)), ([], 1))
 
         set_settings_lists_default()
         set_settings_lists_default()  # adds nothing twice

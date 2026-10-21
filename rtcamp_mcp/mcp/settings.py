@@ -52,6 +52,11 @@ def read_only_doctypes() -> frozenset[str]:
     return frozenset(row.document_type for row in listed("read_only_doctypes"))
 
 
+def planner_only_doctypes() -> frozenset[str]:
+    """The DocTypes the AI may write only for users who may use the planner, and only read for others."""
+    return frozenset(row.document_type for row in listed("planner_only_doctypes"))
+
+
 def hidden_doctypes() -> frozenset[str]:
     """The DocTypes no tool reads, lists or searches, even for users who may read them."""
     return frozenset(row.document_type for row in listed("hidden_doctypes"))

@@ -130,14 +130,18 @@ CLIENT_CALL_SECONDS = 240
 RUN_TIME_SHARE = 0.75
 
 # The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
-# adds those the site has, once, and admins change the lists there (see rtcamp_mcp/install.py).
+# adds those the site has, once, as does a patch on sites that had the app before a list was added,
+# and admins change the lists there (see rtcamp_mcp/install.py).
 # - Read-only DocTypes: the AI never creates, changes, submits, cancels or deletes their records.
 #   The action layer's launch list.
+# - Planner-only DocTypes: read-only too, but for users who may use the planner. Their records hold
+#   code that runs in users' browsers or on the server.
 # - Hidden DocTypes and fields: no tool returns them, even to users who can read them. These hold
 #   live credentials in plain (non-Password) fields, and the MCP endpoint itself authenticates with
 #   OAuth bearer tokens.
 SETTINGS_LIST_DEFAULTS = {
     "read_only_doctypes": [{"document_type": doctype} for doctype in ("Salary Slip", "Payroll Entry", "Journal Entry")],
+    "planner_only_doctypes": [{"document_type": doctype} for doctype in ("Client Script", "Server Script")],
     "hidden_doctypes": [
         {"document_type": doctype} for doctype in ("OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client")
     ],

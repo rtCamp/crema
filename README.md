@@ -27,7 +27,7 @@ bench --site <site> install-app rtcamp_mcp
 | **MCP User** | Connecting and using the tools. Every request without it gets HTTP 403, even for System Managers (Administrator needs no role). |
 | **MCP Write User** | Together with MCP User: the [tools that change data](#changing-data). |
 | **MCP Manager** | Adding and editing [skills](#skills) in Desk. |
-| **MCP Planner** | Together with MCP User: the planner's tools, which plan and apply a site's setup from a client's requirements. Served only where **Enable Planner** is on in MCP Settings, even to Administrator. Its tools that change data need MCP Write User as well. |
+| **MCP Planner** | Together with MCP User: the planner's tools, which plan and apply a site's setup from a client's requirements. Served only where **Enable Planner** is on in MCP Settings, even to Administrator. Its tools that change data need MCP Write User as well. With both, the AI may also write the Planner-only DocTypes, such as Client Script. |
 
 The roles are created on install and migrate, and grant no data access by themselves. What a user can see or change is decided by their normal Frappe permissions. On sites that had the older MCP Prefill User role, `migrate` renames it to MCP Write User.
 
@@ -159,6 +159,7 @@ In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-a
 The record tools work on any DocType the user may change in the desk, with these exceptions:
 
 - Never the **Read-only DocTypes** in MCP Settings (see [Configuration](#configuration)). New sites start with Salary Slip, Payroll Entry and Journal Entry, where the site has them.
+- The **Planner-only DocTypes** only for users who may use the planner (MCP Planner, where **Enable Planner** is on); for anyone else they are read-only. Sites start with Client Script and Server Script, whose code runs in users' browsers and on the server.
 - Nor the **Hidden DocTypes**, which no tool reads, nor MCP Settings itself, so the AI can never loosen its own limits or lists.
 - Settings pages (Single DocTypes, such as Stock Settings or Document Naming Settings) are changed with `update_document`, as the user, like any record, but never created or deleted. To keep one from the AI, add it to the Read-only DocTypes.
 - They set only the fields the user could fill in on the form: not read-only, fetched, hidden or password fields, those at a permission level the user can't write, a Hidden Field, or a field that is set only once. A value given for a field the form fills in itself (read-only, fetched or hidden there), such as a Series a site has made read-only, is left out rather than refused: the change goes ahead with what the form fills in, and the preview says what was left out. Any other field is refused, saying why.
@@ -354,7 +355,7 @@ Log time daily, against the project's tasks.
 - Tools that change data need the MCP Write User role, then pass Frappe's permission checks. Each call is its own transaction, rolled back if it fails.
 - Tools that change data first return a preview and change nothing. They run only when called again with the confirmation token, which works once, for the same user, tool and arguments, and only if the record hasn't changed since the preview.
 - Only the user who made a change can undo it, and only while what it touched is unchanged. The undo is previewed, confirmed and permission-checked like any change.
-- The AI never writes the Read-only DocTypes in MCP Settings, nor settings pages (see [Changing data](#changing-data)). Otherwise the user's own permissions decide what it may change.
+- The AI never writes the Read-only DocTypes in MCP Settings, nor settings pages (see [Changing data](#changing-data)), and writes the Planner-only DocTypes, such as Client Script, only for users who may use the planner. Otherwise the user's own permissions decide what it may change.
 - The approval card loads nothing from outside and connects to nothing: it reaches the server only through the client. It shows every value as text, never as HTML.
 - A query that runs longer than the time limit (120 seconds by default) is stopped.
 - Arguments are checked against each tool's schema. Fields and filters must be fieldnames the user can read; SQL is refused.
@@ -365,7 +366,7 @@ Log time daily, against the project's tasks.
 
 ## Configuration
 
-System Managers set the limits, and what the AI may change or read, in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call. `migrate` gives a setting added since the site installed the app its default. Nothing about which DocTypes or fields are kept from the AI is fixed in code: installing the app fills in the lists below, and admins may change or clear them.
+System Managers set the limits, and what the AI may change or read, in **MCP Settings** (`/app/mcp-settings`). Changes apply from the next call. `migrate` gives a setting added since the site installed the app its default. Nothing about which DocTypes or fields are kept from the AI is fixed in code: installing the app fills in the lists below (and for a list added since, the next `migrate` does, once), and admins may change or clear them.
 
 | Setting | Default | Controls |
 | --- | --- | --- |
@@ -378,6 +379,7 @@ System Managers set the limits, and what the AI may change or read, in **MCP Set
 | Max Steps per Plan | 20 | Most changes the AI may plan for the user to approve at once (see [Plans](#plans)) |
 | Plan Idle Lifetime (Minutes) | 30 | When no step of an approved plan has run for this long, the plan expires |
 | Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | DocTypes the AI may read but never create, change, submit, cancel or delete |
+| Planner-only DocTypes | Client Script, Server Script | DocTypes the AI may write only for users who may use the planner; read-only for anyone else |
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | DocTypes no tool reads, lists or searches, even for users who may read them |
 | Hidden Fields | User: reset_password_key | Fields no tool returns, filters or sorts on, even for users who may read them |
 | Enable Planner | Off | Serves the planner's tools to users with the MCP Planner role. Turn it on only on demo and staging sites |
