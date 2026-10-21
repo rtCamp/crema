@@ -36,10 +36,10 @@ def instructions_for(skill_texts: list[str], write_tools: list[str], guides: lis
     each, then the tools that change data, if there are any, and how to use them: ask the user
     first.
 
-    Only a guide's slug and description go in the instructions, which every conversation carries;
-    the AI reads the rest when it needs it. MCP clients show the model each tool's name,
-    description and arguments, but not whether it changes data (its annotations), so the
-    instructions say which do.
+    Only a guide's slug and description go in the instructions, which every conversation carries,
+    and not its parts, which get_skill offers with it; the AI reads the rest when it needs it. MCP
+    clients show the model each tool's name, description and arguments, but not whether it changes
+    data (its annotations), so the instructions say which do.
     """
     parts = [text.strip() for text in skill_texts if text and text.strip()]
     if guides:

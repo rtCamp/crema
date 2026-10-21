@@ -121,7 +121,7 @@ Every tool returns only what the user may see.
 | `get_linked_documents`, `get_document_history` | A record's connections, and its changes, comments and emails |
 | `global_search`, `get_tree` | Records of any type matching some text, and hierarchies such as Department |
 | `list_reports`, `describe_report`, `run_report`, `list_report_runs` | Reports, their filters, their rows, and stored background runs |
-| `get_skill` | A guide the server instructions list (see [Skills](#skills)) |
+| `get_skill` | A guide the server instructions list, with the parts it is split into, or one of those parts (see [Skills](#skills)) |
 | `discard_confirmation` | Only the [approval card](#changing-data) calls it, when the user declines a change. Clients that support MCP Apps hide it from the AI |
 | `get_plan_progress` | Only the approval card calls it, to show a [plan](#plans)'s steps as they run. Clients that support MCP Apps hide it from the AI |
 | `show_setup_plan` | The planner's: a [setup plan](#setup-plans), what the user needs before applying it, and where each section and step stands |
@@ -299,6 +299,7 @@ Skills are what the AI is told beyond each tool's own description. Admins add an
 
 - **Roles** limit who gets a skill. Leave them empty for every MCP user.
 - The server instructions list every guide (Resource) the user gets, by slug and description, and the AI reads one with the `get_skill` tool when a request calls for it. Clients such as Claude.ai and ChatGPT don't let the AI open MCP resources itself, so the description should say when to use it, e.g. "Use when...".
+- A long guide can be split into **parts**: guides whose **Part of** links to the main guide, each with its own description and its own 32 KB. A file names the guide by its slug, in `part_of`. The server instructions list only the main guide. `get_skill` returns it with its parts and their descriptions, and the AI reads a part only when the request needs it. A part is served only with its guide, so disabling the guide disables its parts too. Domain guides for the planner, for example, can be added this way in Desk as parts of `erpnext-setup-planner`.
 
 This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
 
@@ -316,8 +317,11 @@ This app ships these standard skills (in `rtcamp_mcp/mcp_skills/`):
 | `create-and-change-records` | Resource | Creating, updating, submitting, cancelling and deleting records (MCP Write User only) |
 | `multi-step-changes` | Resource | Requests that take two or more changes, as a plan (MCP Write User only) |
 | `delete-or-cancel-records` | Resource | What links to a record before it is deleted or cancelled, and what each linked record needs, as a plan when it takes several changes (MCP Write User only) |
-| `setup-plans` | Resource | Saving, applying, skipping and reverting setup plans (MCP Planner only, where the planner is on) |
-| `erpnext-setup-planner` | Resource | Turning a client's requirements into an ERPNext setup plan: reading them, mapping each to settings, masters and customisations, naming, and rolling back (MCP Planner only, where the planner is on) |
+| `setup-plans` | Resource | Making, saving and revising setup plans (MCP Planner only, where the planner is on) |
+| `setup-plans-applying` | Part of `setup-plans` | Applying, skipping and reverting a plan's sections and steps |
+| `erpnext-setup-planner` | Resource | Turning a client's requirements into an ERPNext setup plan: reading them, mapping each to settings, masters and customisations, sections and naming (MCP Planner only, where the planner is on) |
+| `erpnext-setup-fields`, `erpnext-setup-scripts`, `erpnext-setup-workflows`, `erpnext-setup-messages` | Parts of `erpnext-setup-planner` | The arguments of each kind of change, with examples: settings, Custom Fields and Property Setters; Client and Server Scripts; workflows; email templates, notifications and print formats |
+| `erpnext-setup-rollback` | Part of `erpnext-setup-planner` | What reverting each kind of change leaves, and the ways on when a section stops part-way |
 | `explain-record` | Prompt | What a record is and where it stands |
 - Content is Markdown, up to 32 KB. Each change to what the AI reads raises the skill's version, and the form's history shows who changed what.
 
@@ -336,6 +340,7 @@ title: Timesheet rules
 type: resource            # instructions, resource or prompt
 description: How to log time at rtCamp.
 roles: [Employee]         # optional
+part_of: timesheets       # optional, a resource's: the guide it is a part of
 arguments:                # a prompt's
   - name: project
     description: The project's name
@@ -345,7 +350,7 @@ Log time daily, against the project's tasks.
 ```
 
 - The file name is the skill's slug: lowercase letters, digits and hyphens.
-- Standard skills stay generic: how to use the tools, for any DocType. Rules for particular DocTypes or business processes are added in Desk, or shipped by the app they belong to. The one exception is `erpnext-setup-planner`, the planner's ERPNext guide.
+- Standard skills stay generic: how to use the tools, for any DocType. Rules for particular DocTypes or business processes are added in Desk, or shipped by the app they belong to. The one exception is `erpnext-setup-planner`, the planner's ERPNext guide, with its parts.
 - Admins may disable a standard skill or change its roles, and migrate keeps that. Editing anything else marks it **Customised**, and migrate stops updating it until someone clicks **Reset to Standard** on its form.
 - A standard skill can't be deleted; disable it instead. When an app stops shipping one, migrate deletes it, unless it was customised: then it stays, as the admin's own.
 

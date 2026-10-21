@@ -12,6 +12,7 @@
   "skill_type",
   "enabled",
   "description",
+  "part_of",
   "content_section",
   "content",
   "arguments",
@@ -70,6 +71,16 @@
    "fieldtype": "Small Text",
    "label": "Description",
    "mandatory_depends_on": "eval:doc.skill_type !== 'Server Instructions'"
+  },
+  {
+   "depends_on": "eval:doc.skill_type === 'Resource'",
+   "description": "For a guide split into parts, so the AI reads only what a request needs: the guide this is a part of. The server instructions list only the guide; reading it lists its parts, by their descriptions.",
+   "fieldname": "part_of",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Part of",
+   "link_filters": "[[\"MCP Skill\",\"skill_type\",\"=\",\"Resource\"],[\"MCP Skill\",\"part_of\",\"is\",\"not set\"]]",
+   "options": "MCP Skill"
   },
   {
    "fieldname": "content_section",
@@ -148,7 +159,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-14 21:00:00.000000",
+ "modified": "2026-10-21 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Skill",

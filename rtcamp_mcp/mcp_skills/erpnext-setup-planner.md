@@ -1,7 +1,7 @@
 ---
 title: Planning an ERPNext setup
 type: resource
-description: Use before save_setup_plan, when turning a client's requirements into an ERPNext setup plan, for reading them, mapping each to settings, masters and customisations, naming, and rolling back.
+description: Use before save_setup_plan, when turning a client's requirements into an ERPNext setup plan, for reading them, mapping each to settings, masters and customisations, sections and naming. Its parts cover each kind of change, and rolling back.
 roles: [MCP Planner]
 ---
 How to turn a client's requirements into an ERPNext setup plan. The guide setup-plans covers the tools.
@@ -15,7 +15,7 @@ How to turn a client's requirements into an ERPNext setup plan. The guide setup-
 
 ## The client's business
 
-- Work out what the client does, such as manufacturing, trading, services or retail, and save it as the plan's domain. If the guides list an erpnext-domain-* guide that fits, read it.
+- Work out what the client does, such as manufacturing, trading, services or retail, and save it as the plan's domain. If this guide has a part for that kind of business (erpnext-domain-*), read it.
 
 ## Mapping each requirement: what ERPNext has first
 
@@ -39,17 +39,7 @@ Every requirement ends up met by a step, or as a question to the user, a Manual 
 
 ## Writing each change
 
-Look at each DocType's fields with describe_doctype; these are the ones most plans need.
-
-- Settings page: {"tool": "update_document", "arguments": {"doctype": "Selling Settings", "values": {"so_required": "Yes"}}}, with only the fields that change.
-- Custom Field: {"doctype": "Custom Field", "values": {"dt": "Sales Invoice", "fieldname": "customer_po_date", "label": "Customer PO Date", "fieldtype": "Date", "insert_after": "po_no"}}. Also options (a Link's DocType, or a Select's options one per line), reqd, in_list_view, depends_on, fetch_from, description. fieldname is lowercase with underscores, and unique in the DocType. insert_after is a field the DocType has, or one an earlier change adds. Its record is named "Sales Invoice-customer_po_date".
-- Property Setter: {"doctype": "Property Setter", "values": {"doctype_or_field": "DocField", "doc_type": "Sales Invoice", "field_name": "po_no", "property": "reqd", "property_type": "Check", "value": "1"}}. For the DocType itself, doctype_or_field "DocType" and no field_name. Its record is named "Sales Invoice-po_no-reqd" ("Sales Invoice-main-…" for the DocType): if one is there, change its value with update_document by that name, as a new one for the same property is refused.
-- Client Script: {"doctype": "Client Script", "name": "Sales Invoice - Require PO", "values": {"dt": "Sales Invoice", "view": "Form", "script": "frappe.ui.form.on('Sales Invoice', {...});"}}. It is created enabled. Wrap messages in __().
-- Server Script: {"doctype": "Server Script", "name": "Sales Invoice - PO Before Submit", "values": {"script_type": "DocType Event", "reference_doctype": "Sales Invoice", "doctype_event": "Before Submit", "script": "if not doc.po_no:\n    frappe.throw(_(\"Enter the customer's PO number.\"))"}}. It runs only where Server Scripts are enabled for the bench, which the plan's prerequisites then list. Its Python is restricted: no imports.
-- Workflow: its states and actions are masters first, in an earlier section: Workflow State {"workflow_state_name": "Pending Approval", "style": "Warning"} and Workflow Action Master {"workflow_action_name": "Send for Approval"}, for those the site doesn't have (list_documents; most sites have Pending, Approved, Rejected and the actions Approve, Reject and Review). Then {"doctype": "Workflow", "values": {"workflow_name": "Purchase Order Approval", "document_type": "Purchase Order", "is_active": 1, "workflow_state_field": "workflow_state", "states": [{"state": "Pending", "doc_status": "0", "allow_edit": "Purchase User"}, {"state": "Approved", "doc_status": "1", "allow_edit": "Purchase Manager"}], "transitions": [{"state": "Pending", "action": "Approve", "next_state": "Approved", "allowed": "Purchase Manager"}]}}. On a DocType that can be submitted, doc_status is 0 for drafts, 1 once submitted, 2 once cancelled. Its roles must be there already.
-- Email Template: {"doctype": "Email Template", "name": "Payment Reminder", "values": {"subject": "Payment due for {{ doc.name }}", "response": "..."}}. It comes before the Notifications that use it.
-- Notification: {"doctype": "Notification", "name": "Sales Invoice - Overdue - Customer", "values": {"document_type": "Sales Invoice", "event": "Days After", "date_changed": "due_date", "days_in_advance": 1, "channel": "Email", "subject": "...", "message": "...", "condition": "doc.outstanding_amount > 0", "recipients": [{"receiver_by_document_field": "contact_email"}]}}. A role is {"receiver_by_role": "Accounts Manager"}. event is one of New, Save, Submit, Cancel, Days After, Days Before, Value Change.
-- Print Format: {"doctype": "Print Format", "name": "Sales Invoice - Acme", "values": {"doc_type": "Sales Invoice", "standard": "No", "custom_format": 1, "print_format_type": "Jinja", "html": "..."}}. Keep the HTML short and plain.
+- Before writing the changes of a kind, read its part: erpnext-setup-fields for settings pages, Custom Fields and Property Setters, erpnext-setup-scripts, erpnext-setup-workflows, and erpnext-setup-messages for Email Templates, Notifications and Print Formats. Read only the parts for the kinds the plan has.
 
 ## Naming
 
@@ -63,8 +53,4 @@ Look at each DocType's fields with describe_doctype; these are the ones most pla
 
 ## When something fails, and rolling back
 
-- Reverting a step undoes each of its changes: a record it made is deleted, and one it changed gets its old values back, so a deleted Property Setter puts back the standard property.
-- A Custom Field's column, and any data in it, stays in the table when the field is deleted, until an admin runs `bench --site <site> trim-tables`. Say so before reverting one.
-- A Workflow adds a hidden workflow_state field to its DocType, which stays when the Workflow is reverted. Only Administrator can delete that field.
-- A Custom Field is added to its table as soon as its change runs, even if its step then fails. Saving the plan again (save_setup_plan with only the plan) then shows it as Exists, so it isn't added twice.
-- When a section stops part-way, offer the user two ways on: fix the step that failed and apply the section again for the rest, or revert the section's applied steps, last first.
+- Read the part erpnext-setup-rollback before reverting, or when a section stops part-way.

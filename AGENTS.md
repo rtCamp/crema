@@ -298,6 +298,12 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   belong in Desk, or in the app that owns them (through its own `rtcamp_mcp_skills` folder).
   A guide's description says when to use it ("Use when..."): it is all the AI sees until it calls
   `get_skill`.
+- **Split a long guide into parts rather than growing it.** A part is a Resource skill whose
+  Part of links to its guide (a file gives the guide's slug in `part_of`), with a description of
+  its own that says when it's needed. Only the guide is listed in the server instructions.
+  `get_skill` returns the guide with its parts, and the AI reads only the parts a request needs.
+  Keep in the guide what every request it covers needs, and say in it when to read each part. A
+  part is served only with its guide, and has its own size limit.
 - **Never run skill content.** Admins write it and it reaches every user's AI: prompts fill in
   their arguments by plain text replacement, never as a template.
 - **Serving a skill never writes to it:** no use counts or last-used dates on `MCP Skill`. A write
@@ -318,11 +324,12 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   registration (`oauth.register_client`) is open because clients register before anyone signs in;
   it is rate-limited. Any other open endpoint must be added to
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
-- **The planner's ERPNext guide** (`mcp_skills/erpnext-setup-planner.md`) names ERPNext DocTypes,
-  fields and business processes, though standard skills stay generic. Mapping a client's
-  requirements to ERPNext's settings, masters and customisations is what the planner is for, and
-  it is the planner's own guide, only for MCP Planner where the planner is on. Keep its examples
-  ones `save_setup_plan` accepts on a site with ERPNext, and have a consultant review changes.
+- **The planner's ERPNext guide** (`mcp_skills/erpnext-setup-planner.md`, and its parts
+  `erpnext-setup-*.md`) names ERPNext DocTypes, fields and business processes, though standard
+  skills stay generic. Mapping a client's requirements to ERPNext's settings, masters and
+  customisations is what the planner is for, and it is the planner's own guide, only for MCP
+  Planner where the planner is on. Keep its examples ones `save_setup_plan` accepts on a site with
+  ERPNext, and have a consultant review changes.
 - **The planner names roles.** Refusals elsewhere say only "not allowed", but a setup plan's
   prerequisites (`setup_runs.plan_prerequisites`) list the roles that would let the user make each
   change, from the DocType's permissions. Only planner users see them, consultants who set the site

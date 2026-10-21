@@ -20,9 +20,9 @@ name is already taken, or that can't be served, is left out and recorded in the 
 app's mistake can't break the server; this app's own tools come first, so no app can replace them.
 
 The site's enabled skills (skills.py) are loaded with the tools. Each user gets the server
-instructions, resources and prompts of the skills meant for their roles. The planner's tools
-(MCPTool.planner) go only to users who may use the planner, and so do skills for the MCP Planner
-role: a site with the planner off doesn't list its guides.
+instructions, resources and prompts of the skills meant for their roles, and a guide's parts only
+with the guide. The planner's tools (MCPTool.planner) go only to users who may use the planner, and
+so do skills for the MCP Planner role: a site with the planner off doesn't list its guides.
 
 Loading the tools imports their modules and works out their schemas, so it is done once per site
 in each worker and kept. It is done again when the site's hooks change, or when the registry
@@ -42,7 +42,7 @@ from rtcamp_mcp.mcp.card import approval_card
 from rtcamp_mcp.mcp.instructions import instructions_for
 from rtcamp_mcp.mcp.plan_view import plan_view
 from rtcamp_mcp.mcp.server import MCPServer, Prompt, Resource
-from rtcamp_mcp.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills
+from rtcamp_mcp.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills, served_skills
 from rtcamp_mcp.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
 from rtcamp_mcp.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, MCP_PLANNER_ROLE, SKILL_URI_PREFIX
 
@@ -76,14 +76,17 @@ class Registry:
     servers: dict[tuple, MCPServer] = field(default_factory=dict)
 
     def server(self, may_write: bool, roles: set[str], may_plan: bool = False) -> MCPServer:
-        # The planner's guides go only to those who get its tools, wherever the role is held.
-        roles = roles if may_plan else roles - {MCP_PLANNER_ROLE}
-        skills = [skill for skill in self.skills if skill.visible_to(roles)]
+        skills = self.skills_for(roles, may_plan)
         key = (may_write, may_plan, tuple(skill.slug for skill in skills))
         if key not in self.servers:
             tools = [tool for tool in self.tools if (may_write or not tool.writes) and (may_plan or not tool.planner)]
             self.servers[key] = build_server(tools, skills)
         return self.servers[key]
+
+    def skills_for(self, roles: set[str], may_plan: bool) -> list[Skill]:
+        """The skills a user with `roles` gets. The planner's guides go only to those who get its
+        tools, wherever the role is held."""
+        return served_skills(self.skills, roles if may_plan else roles - {MCP_PLANNER_ROLE})
 
 
 # Each site's registry, in this worker.
@@ -175,13 +178,14 @@ def import_module(path: str) -> ModuleType | None:
 def build_server(tools: list[MCPTool], skills: list[Skill] = ()) -> MCPServer:
     """A server offering `tools`, and `skills` as its instructions, resources and prompts. The
     instructions also name the tools that change data, since clients show the AI a tool's name,
-    description and arguments, but not its annotations. A server with tools that change data also
+    description and arguments, but not its annotations. They list the guides but not their parts,
+    which get_skill offers with each guide. A server with tools that change data also
     serves the approval card they are shown in (see card.py), and one with the planner's tools the
     plan view theirs are (see plan_view.py)."""
     instructions = instructions_for(
         [skill.content for skill in skills if skill.type == INSTRUCTIONS],
         [tool.name for tool in tools if tool.writes],
-        [(skill.slug, skill.description) for skill in skills if skill.type == RESOURCE],
+        [(skill.slug, skill.description) for skill in skills if skill.type == RESOURCE and not skill.part_of],
     )
     server = MCPServer(SERVER_NAME, instructions)
     for tool in tools:

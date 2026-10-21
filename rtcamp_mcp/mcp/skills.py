@@ -10,6 +10,12 @@ Skills: what the AI is told beyond the tools' own descriptions. Each MCP Skill r
 
 A skill with roles goes only to users who have one of them; one without goes to every MCP user.
 
+A guide too long to read at once is split into parts: Resource skills that link to it in Part of
+(part_of; a file names the guide by its slug). Only the guide is listed in the server instructions;
+get_skill returns its parts with their descriptions, and the AI reads a part only when the request
+needs what it covers. A part is served only with its guide. Each part is a skill of its own, with
+its own size limit, and an admin can add one in Desk, such as a guide to one business domain.
+
 Admins (MCP Manager or System Manager) add skills in Desk. Apps ship standard ones as .md files in
 the folders their rtcamp_mcp_skills hook lists, by path from the app's folder; this app's own
 server instructions are one. Each file is named <slug>.md and starts with YAML front matter:
@@ -19,6 +25,7 @@ server instructions are one. Each file is named <slug>.md and starts with YAML f
     type: resource                  # instructions, resource or prompt
     description: How to log time.   # what a resource or prompt is for
     roles: [Projects User]          # optional
+    part_of: timesheets             # a resource's: the slug of the guide it is a part of
     arguments:                      # a prompt's
       - name: project
         description: The project's name
@@ -67,6 +74,8 @@ class Skill:
     arguments: tuple[dict[str, Any], ...] = ()
     # Who gets it; empty for everyone.
     roles: frozenset[str] = frozenset()
+    # A guide's part: the slug of the guide it is a part of.
+    part_of: str = ""
 
     def visible_to(self, roles: set[str]) -> bool:
         return not self.roles or bool(self.roles & roles)
@@ -91,6 +100,7 @@ class StandardSkill:
     description: str = ""
     arguments: list[dict[str, Any]] = field(default_factory=list)
     roles: list[str] = field(default_factory=list)
+    part_of: str = ""
 
 
 def load_skills() -> list[Skill]:
@@ -98,11 +108,14 @@ def load_skills() -> list[Skill]:
     rows = frappe.get_all(
         SKILL_DOCTYPE,
         filters={"enabled": 1},
-        fields=["name", "slug", "title", "skill_type", "description", "content"],
+        fields=["name", "slug", "title", "skill_type", "description", "content", "part_of"],
         order_by="is_standard desc, creation asc",
     )
     if not rows:
         return []
+    # A part is loaded only with its guide, by the guide's slug.
+    slugs = {row.name: row.slug for row in rows}
+    rows = [row for row in rows if not row.part_of or row.part_of in slugs]
     names = [row.name for row in rows]
     arguments, roles = {}, {}
     for row in frappe.get_all(
@@ -129,9 +142,23 @@ def load_skills() -> list[Skill]:
             content=row.content or "",
             arguments=tuple(arguments.get(row.name, ())),
             roles=frozenset(roles.get(row.name, ())),
+            part_of=slugs.get(row.part_of, ""),
         )
         for row in rows
     ]
+
+
+def served_skills(skills: list[Skill], roles: set[str]) -> list[Skill]:
+    """The skills users with `roles` get: those meant for one of their roles, with each part only
+    if its guide is among them."""
+    visible = [skill for skill in skills if skill.visible_to(roles)]
+    guides = {skill.slug for skill in visible if skill.type == RESOURCE and not skill.part_of}
+    return [skill for skill in visible if not skill.part_of or skill.part_of in guides]
+
+
+def guide_parts(skills: list[Skill], slug: str) -> list[Skill]:
+    """The parts of the guide `slug` among `skills`, in order."""
+    return [skill for skill in skills if skill.type == RESOURCE and skill.part_of == slug]
 
 
 def placeholders(content: str) -> set[str]:
@@ -191,6 +218,9 @@ def parse_skill_file(app: str, path: Path) -> StandardSkill:
     arguments = meta.get("arguments") or []
     if not isinstance(arguments, list) or not all(isinstance(a, dict) and a.get("name") for a in arguments):
         raise ValueError("arguments must be a list, each with a name.")
+    part_of = meta.get("part_of") or ""
+    if part_of and (meta["type"] != "resource" or not isinstance(part_of, str) or not SLUG.fullmatch(part_of)):
+        raise ValueError("part_of is a resource's, and is the slug of the guide it is a part of.")
 
     return StandardSkill(
         app=app,
@@ -208,6 +238,7 @@ def parse_skill_file(app: str, path: Path) -> StandardSkill:
             for argument in arguments
         ],
         roles=roles,
+        part_of=part_of,
     )
 
 
@@ -216,10 +247,12 @@ def sync_standard_skills(folders: list[tuple[str, Path]] | None = None) -> None:
     apps' when `folders` is None). Runs as Administrator, on install, migrate and app changes."""
     standard = read_standard_skills(skill_folders() if folders is None else folders)
     existing = {
-        row.slug: row for row in frappe.get_all(SKILL_DOCTYPE, fields=["name", "slug", "is_standard", "customised"])
+        row.slug: row
+        for row in frappe.get_all(SKILL_DOCTYPE, fields=["name", "slug", "is_standard", "customised", "part_of"])
     }
 
-    for slug, skill in standard.items():
+    # Guides before their parts, which must name a guide that is there.
+    for slug, skill in sorted(standard.items(), key=lambda item: bool(item[1].part_of)):
         row = existing.get(slug)
         if row and not row.is_standard:
             frappe.log_error(f"MCP skill {slug} of {skill.app} was not added: an admin's skill has that slug")
@@ -232,12 +265,13 @@ def sync_standard_skills(folders: list[tuple[str, Path]] | None = None) -> None:
         if doc.is_new() or standard_values(doc) != before:
             _save_quietly(doc, slug)
 
-    for slug, row in existing.items():
+    # Parts before their guides, which can't be deleted while a part links to them.
+    for slug, row in sorted(existing.items(), key=lambda item: not item[1].part_of):
         if row.is_standard and slug not in standard:
             doc = frappe.get_doc(SKILL_DOCTYPE, row.name)
             doc.flags.from_standard_file = True
-            if row.customised:
-                # The admin's edits are kept, as a skill of their own.
+            if row.customised or frappe.db.exists(SKILL_DOCTYPE, {"part_of": row.name}):
+                # The admin's edits are kept, as a skill of their own, and so is a guide with parts left.
                 doc.is_standard, doc.app, doc.customised = 0, None, 0
                 _save_quietly(doc, slug)
             else:
@@ -260,6 +294,7 @@ def apply_standard_skill(doc, skill: StandardSkill) -> None:
             "skill_type": skill.type,
             "description": skill.description,
             "content": skill.content,
+            "part_of": guide_name(skill.part_of),
             "is_standard": 1,
             "app": skill.app,
             "customised": 0,
@@ -276,6 +311,14 @@ def apply_standard_skill(doc, skill: StandardSkill) -> None:
         doc.set("roles", [{"role": role} for role in skill.roles])
 
 
+def guide_name(slug: str) -> str | None:
+    """The record of the guide with `slug`, which a part's file names. One that isn't there is left
+    by its slug, for the save to refuse."""
+    if not slug:
+        return None
+    return frappe.db.get_value(SKILL_DOCTYPE, {"slug": slug}) or slug
+
+
 def standard_values(doc) -> tuple:
     """The values of the fields a standard skill's file decides, to tell whether they changed."""
     return (
@@ -283,6 +326,7 @@ def standard_values(doc) -> tuple:
         doc.get("skill_type"),
         doc.get("description") or "",
         doc.get("content") or "",
+        doc.get("part_of") or "",
         doc.get("is_standard"),
         doc.get("app"),
         argument_rows(doc),

@@ -15,6 +15,7 @@ from rtcamp_mcp.mcp.skills import (
     ARGUMENT_NAME,
     INSTRUCTIONS,
     PROMPT,
+    RESOURCE,
     SLUG,
     apply_standard_skill,
     argument_rows,
@@ -29,7 +30,7 @@ from rtcamp_mcp.utils.contants import (
 )
 
 # The fields a change to which makes a new version, and marks a standard skill customised.
-VERSIONED_FIELDS = ("title", "skill_type", "description", "content")
+VERSIONED_FIELDS = ("title", "skill_type", "description", "content", "part_of")
 
 
 class MCPSkill(Document):
@@ -51,6 +52,7 @@ class MCPSkill(Document):
         description: DF.SmallText | None
         enabled: DF.Check
         is_standard: DF.Check
+        part_of: DF.Link | None
         roles: DF.TableMultiSelect[HasRole]
         skill_type: DF.Literal["Server Instructions", "Resource", "Prompt"]
         slug: DF.Data
@@ -61,6 +63,7 @@ class MCPSkill(Document):
     def validate(self) -> None:
         self.keep_standard_fields()
         self.validate_slug()
+        self.validate_parts()
         self.validate_description()
         self.validate_content()
         if self.skill_type == PROMPT:
@@ -125,6 +128,21 @@ class MCPSkill(Document):
             )
         if frappe.db.exists(SKILL_DOCTYPE, {"slug": self.slug, "name": ["!=", self.name]}):
             frappe.throw(_("There is already a skill with the slug {0}.").format(self.slug), frappe.DuplicateEntryError)
+
+    def validate_parts(self) -> None:
+        """A part is a part of a guide that isn't itself a part, and a guide with parts stays a guide."""
+        if self.skill_type != RESOURCE:
+            self.part_of = None
+        parts = frappe.get_all(SKILL_DOCTYPE, filters={"part_of": self.name}, pluck="slug") if self.name else []
+        if parts and self.skill_type != RESOURCE:
+            frappe.throw(_("{0} are parts of this guide, so it stays a Resource.").format(", ".join(parts)))
+        if not self.part_of:
+            return
+        if parts:
+            frappe.throw(_("This guide has parts of its own, so it can't be a part of another."))
+        guide = frappe.db.get_value(SKILL_DOCTYPE, self.part_of, ["skill_type", "part_of"], as_dict=True)
+        if self.part_of == self.name or not guide or guide.skill_type != RESOURCE or guide.part_of:
+            frappe.throw(_("Part of must be a guide (a Resource skill) that isn't itself a part."))
 
     def validate_description(self) -> None:
         """A resource's or prompt's description is how the AI, or the user, knows when to use it: the

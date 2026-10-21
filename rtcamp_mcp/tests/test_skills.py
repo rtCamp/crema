@@ -21,6 +21,8 @@ from rtcamp_mcp.mcp.skills import (
     RESOURCE,
     Skill,
     find_standard_skill,
+    guide_parts,
+    load_skills,
     parse_skill_file,
     read_standard_skills,
     skill_folders,
@@ -55,6 +57,15 @@ arguments:
   - name: week
 ---
 Summarise {{ project }} for the week of {{week}}.
+"""
+# A part of GUIDE, read only when a request needs it.
+GUIDE_PART = """---
+title: Overtime
+type: resource
+description: Use when logging overtime.
+part_of: test-guide
+---
+Log overtime separately.
 """
 RULES = """---
 title: House rules
@@ -113,6 +124,13 @@ class TestSkillFiles(UnitTestCase):
         )
         self.assertEqual(skill.content, "Summarise {{ project }} for the week of {{week}}.\n")
 
+    def test_a_part_names_the_guide_it_is_a_part_of(self):
+        part = self.parse(GUIDE_PART, "test-guide-overtime.md")
+        self.assertEqual(
+            (part.type, part.part_of, part.description), (RESOURCE, "test-guide", "Use when logging overtime.")
+        )
+        self.assertEqual(self.parse(GUIDE).part_of, "")
+
     def test_invalid_files_are_refused(self):
         cases = {
             "no front matter": ("# Just text\n", "a.md"),
@@ -120,6 +138,8 @@ class TestSkillFiles(UnitTestCase):
             "unknown type": ("---\ntitle: A\ntype: script\n---\nText\n", "a.md"),
             "roles not a list": ("---\ntitle: A\ntype: resource\nroles: Admin\n---\nText\n", "a.md"),
             "argument without a name": ("---\ntitle: A\ntype: prompt\narguments: [{}]\n---\nText\n", "a.md"),
+            "a prompt as a part": ("---\ntitle: A\ntype: prompt\npart_of: guide\n---\nText\n", "a.md"),
+            "part_of not a slug": ("---\ntitle: A\ntype: resource\npart_of: The Guide\n---\nText\n", "a.md"),
             "bad file name": (GUIDE, "Timesheet Guide.md"),
         }
         for case, (text, name) in cases.items():
@@ -259,6 +279,76 @@ class TestServingSkills(SkillTestCase):
                 with self.assertRaisesRegex(frappe.ValidationError, f"There is no guide named {slug}.*test-guide"):
                     GetSkill().execute(slug=slug)
 
+    def test_a_guides_parts_are_offered_with_it_and_not_listed(self):
+        guide = make_skill(title="Guide", slug="test-guide", skill_type=RESOURCE, content="# Guide\n")
+        make_skill(title="Fields", slug="test-guide-fields", skill_type=RESOURCE, part_of=guide.name)
+        make_skill(
+            title="Writers",
+            slug="test-guide-writers",
+            skill_type=RESOURCE,
+            part_of=guide.name,
+            roles=[{"role": MCP_WRITE_ROLE}],
+        )
+        server = server_as(READER)
+        # Only the guide is listed, in every conversation; a part is a resource like any guide.
+        instructions = rpc(server, "initialize")["result"]["instructions"]
+        self.assertIn("- test-guide: Use when testing.", instructions)
+        self.assertNotIn("test-guide-fields", instructions)
+        uris = [r["uri"] for r in rpc(server, "resources/list")["result"]["resources"]]
+        self.assertIn("erp://rtcamp/skills/test-guide-fields", uris)
+
+        # Called directly: a call through the server commits, and this test's records must not be.
+        with patch.dict("rtcamp_mcp.mcp.registry._registries", clear=True):
+            self.assertEqual(
+                GetSkill().execute(slug="test-guide")["parts"],
+                [{"slug": "test-guide-fields", "description": "Use when testing."}],
+            )
+            self.assertEqual(GetSkill().execute(slug="test-guide-fields")["part_of"], "test-guide")
+            frappe.set_user(WRITER)
+            self.assertEqual(len(GetSkill().execute(slug="test-guide")["parts"]), 2)
+
+        # A part goes only with its guide.
+        frappe.set_user("Administrator")
+        guide.enabled = 0
+        guide.save()
+        self.assertNotIn(
+            "erp://rtcamp/skills/test-guide-fields",
+            [r["uri"] for r in rpc(server_as(READER), "resources/list")["result"]["resources"]],
+        )
+        with patch.dict("rtcamp_mcp.mcp.registry._registries", clear=True):
+            with self.assertRaisesRegex(frappe.ValidationError, "There is no guide named test-guide-fields"):
+                GetSkill().execute(slug="test-guide-fields")
+
+    def test_a_part_belongs_to_a_guide_that_stays_one(self):
+        guide = make_skill(title="Guide", slug="test-guide", skill_type=RESOURCE)
+        prompt = make_skill(title="Prompt", slug="test-prompt", skill_type=PROMPT)
+        part = make_skill(title="Part", slug="test-guide-part", skill_type=RESOURCE, part_of=guide.name)
+        other = make_skill(title="Other", slug="test-other", skill_type=RESOURCE)
+        with self.assertRaises(frappe.ValidationError):
+            make_skill(title="Lost", slug="test-lost", skill_type=RESOURCE, part_of="no-such-guide")
+        for part_of in (prompt.name, part.name, other.name):
+            other.reload()
+            other.part_of = part_of
+            with self.assertRaisesRegex(frappe.ValidationError, "Part of must be a guide"):
+                other.save()
+        # Only a guide has parts; a prompt's Part of is dropped.
+        self.assertIsNone(make_skill(title="P", slug="test-p", skill_type=PROMPT, part_of=guide.name).part_of)
+
+        # A guide with parts may change its slug, but stays a guide, not a part, and is kept.
+        guide.slug = "test-renamed"
+        guide.save()
+        self.assertEqual([skill.slug for skill in guide_parts(load_skills(), "test-renamed")], ["test-guide-part"])
+        guide.skill_type = PROMPT
+        with self.assertRaisesRegex(frappe.ValidationError, "test-guide-part are parts of this guide"):
+            guide.save()
+        guide.reload()
+        guide.part_of = make_skill(title="Second", slug="test-second", skill_type=RESOURCE).name
+        with self.assertRaisesRegex(frappe.ValidationError, "has parts of its own"):
+            guide.save()
+        guide.reload()
+        with self.assertRaises(frappe.LinkExistsError):
+            guide.delete()
+
     def test_disabled_skills_are_not_served(self):
         make_skill(title="Guide", slug="test-off", skill_type=RESOURCE, enabled=0)
         uris = [r["uri"] for r in rpc(server_as(READER), "resources/list")["result"]["resources"]]
@@ -306,6 +396,17 @@ class TestStandardSkills(SkillTestCase):
 
             sync_standard_skills(folders)  # nothing changed: nothing saved
             self.assertEqual(self.standard("test-guide").version, 2)
+
+    def test_a_part_is_synced_after_its_guide_and_deleted_before_it(self):
+        # Its file comes first by name, but names a guide that must be there.
+        with skill_folder({"test-a-part.md": GUIDE_PART, "test-guide.md": GUIDE}) as folders:
+            sync_standard_skills(folders)
+            self.assertEqual(self.standard("test-a-part").part_of, self.standard("test-guide").name)
+            # The files are gone: the guide can be deleted once its part is.
+            for name in ("test-a-part.md", "test-guide.md"):
+                (folders[0][1] / name).unlink()
+            sync_standard_skills(folders)
+        self.assertFalse(frappe.db.exists(SKILL_DOCTYPE, {"slug": ["in", ["test-a-part", "test-guide"]]}))
 
     def test_disabling_or_changing_roles_is_kept_by_the_sync(self):
         with skill_folder({"test-guide.md": GUIDE}) as folders:

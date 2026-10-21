@@ -44,6 +44,14 @@ PLAN_TITLE = "rtcamp_mcp setup tools test"
 SECTIONS = [{"section": "Orders"}, {"section": "Templates", "description": "Mail"}, {"section": "Follow-ups"}]
 REQUIREMENTS = [{"requirement_id": "R-01", "requirement": "Orders and templates", "quote": "We need", "page": "2"}]
 PLANNER_GUIDES = {"setup-plans", "erpnext-setup-planner"}
+PLANNER_GUIDE_PARTS = {
+    "setup-plans-applying",
+    "erpnext-setup-fields",
+    "erpnext-setup-scripts",
+    "erpnext-setup-workflows",
+    "erpnext-setup-messages",
+    "erpnext-setup-rollback",
+}
 PLANNER_TOOLS = {"save_setup_plan", "show_setup_plan", "apply_setup_section", "skip_setup_section", "revert_setup_step"}
 
 
@@ -195,9 +203,17 @@ class TestSetupTools(IntegrationTestCase):
             frappe.set_user(PLANNER)
             return {resource["name"] for resource in rpc(get_server(), "resources/list")["result"]["resources"]}
 
-        self.assertLessEqual(PLANNER_GUIDES, guides())
+        self.assertLessEqual(PLANNER_GUIDES | PLANNER_GUIDE_PARTS, guides())
+        # Only the guides are listed; get_skill offers their parts.
+        instructions = rpc(get_server(), "initialize")["result"]["instructions"]
+        self.assertIn("- erpnext-setup-planner: Use before save_setup_plan", instructions)
+        self.assertFalse([part for part in PLANNER_GUIDE_PARTS if part in instructions])
+        parts = self.ask("get_skill", slug="erpnext-setup-planner")["parts"]
+        self.assertEqual({part["slug"] for part in parts}, PLANNER_GUIDE_PARTS - {"setup-plans-applying"})
         with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
-            self.assertFalse(PLANNER_GUIDES & guides())
+            self.assertFalse((PLANNER_GUIDES | PLANNER_GUIDE_PARTS) & guides())
+            # Nor are they read by name.
+            self.refused("get_skill", "There is no guide named setup-plans", slug="setup-plans")
 
     def test_a_plan_is_checked_as_a_whole_before_it_is_saved(self):
         self.refused(
