@@ -210,6 +210,8 @@ With the planner on (**Enable Planner** in MCP Settings, and the MCP Planner rol
 
 In clients that support MCP Apps, such as Claude, these tools' results open in the **plan view** rather than the approval card. It shows the whole plan: what the user needs first, with **Check again**, then each section in order, its steps, and each change with the requirement it meets (the client's words and page), what it would do on the site, where it stands, its values, and scripts and templates in full. A step done by hand links to the page it is done on. The next section has **Apply** and **Skip**, and a step with changes applied has **Revert**. Each button shows its tool's preview in the view to approve or decline, carries on a section's run until it is done, and tells the AI what the user did. Other clients get the same as text.
 
+Before a plan is saved, the view shows it in full as a **draft**, above which the consultant saves it or declines it. On a draft or a saved plan, each step has **Drop**, which previews the plan without it (a step with changes applied is reverted instead), and **Change…** and **Ask…**, which send what the consultant writes about the step to the chat as their message, for Claude to revise only that step or answer. Only the view gets the draft: the AI's own result stays a summary.
+
 ### Reports
 
 - `run_report` applies the desk's checks: the report's roles, the user's user permissions, and Link filter values the user may read.

@@ -122,6 +122,30 @@ def view_labels() -> dict:
         "expired": _("This preview has expired, so nothing changed."),
         "by_hand": _("{0} by hand"),
         "by_developer": _("{0} for a developer"),
+        # Reviewing the plan: a draft before it is saved, and what the user does about a step.
+        "draft": _("Draft, not saved yet"),
+        "draft_badge": _("Draft"),
+        "revised": _("In this revision"),
+        "drop": _("Drop"),
+        "drop_step": _("Drop {0}"),
+        "change": _("Change…"),
+        "ask": _("Ask…"),
+        "change_placeholder": _("What should change in {0}?"),
+        "ask_placeholder": _("What would you like to know about {0}?"),
+        "send_change": _("Send"),
+        "send_question": _("Ask"),
+        "cancel": _("Cancel"),
+        "sending": _("Sending to the chat…"),
+        "sent": _("Sent to the chat."),
+        "sent_draft": _("Sent to the chat. The changed plan is shown there to approve."),
+        "send_failed": _("This chat app didn't take the message. Write it in the chat instead."),
+        # What the user sends to the chat, as their own message.
+        "message_change": _("Plan view: change step {0} ({1}) of setup plan {2}: {3}\nRevise only this step."),
+        "message_change_draft": _(
+            "Plan view: change step {0} ({1}) of the draft setup plan {2}, not saved yet: {3}\nChange only this "
+            "step, keep the rest of the plan as it is, and show me the plan again."
+        ),
+        "message_ask": _("Plan view: a question about step {0} ({1}) of setup plan {2}: {3}"),
         # What came of the user's own calls; the AI is told more.
         "plan_saved": _("The plan is saved."),
         "section_applied": _("{0} is applied."),
@@ -141,6 +165,10 @@ def view_labels() -> dict:
         "told_failed": _("In the plan view, the user approved “{0}”, but it was not done: {1}"),
         "told_declined": _("In the plan view, the user declined “{0}”. Nothing changed."),
         "told_refused": _("In the plan view, the user asked to “{0}”, which was refused: {1}"),
+        "told_dropped": _(
+            "In the plan view, the user dropped step {0} ({1}) from the draft before saving it: its preview, now "
+            "waiting for their approval, is without it. Leave it out when you send the plan again."
+        ),
         # The values of the plan's states, as the user reads them.
         "values": {
             value: _(value)

@@ -51,7 +51,7 @@ from rtcamp_mcp.mcp.setup_runs import (
 from rtcamp_mcp.mcp.tool import MCPTool, register
 from rtcamp_mcp.mcp.undo import remember_undo
 from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
-from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE
+from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, VIEW_ONLY
 
 CHANGE_SCHEMA = {
     "type": "object",
@@ -159,7 +159,9 @@ class SaveSetupPlan(MCPTool):
 
     def preview(self, plan: str | None = None, **arguments) -> dict:
         proposal = propose(plan, **arguments)
-        return proposal_preview(proposal, check_proposal(proposal))
+        preview = proposal_preview(proposal, check_proposal(proposal))
+        # The plan as it would be saved, in full, for the plan view to show before the user approves it.
+        return {**preview, VIEW_ONLY: {"draft": draft_shown(proposal, preview["prerequisites"])}}
 
     def version(self, plan: str | None = None, **arguments) -> str | None:
         return saved_version(plan) if plan else None
@@ -226,15 +228,7 @@ class ShowSetupPlan(MCPTool):
         if detail:
             # Whether the plan view offers its buttons: only users who may write get those tools.
             shown["may_change"] = can_write() and doc.has_permission("write")
-            shown["requirements"] = [
-                {
-                    "requirement_id": row.requirement_id,
-                    "requirement": row.requirement,
-                    "quote": row.quote,
-                    "page": row.page,
-                }
-                for row in doc.requirements
-            ]
+            shown["requirements"] = requirements_shown(doc)
         return shown
 
 
@@ -401,6 +395,49 @@ def run_preview(action: str, title: str, planned: list, labels: list[str], note:
         for (step, preview), change in zip(planned, labels, strict=True)
     ]
     return {**make_preview(action, note=note), "title": title, "steps": steps}
+
+
+def draft_shown(proposal, prerequisites: dict) -> dict:
+    """The plan a save_setup_plan call proposes, as show_setup_plan(detail=True) shows a saved one,
+    for the plan view: each step saved already or not, and those the call gives or drops."""
+    plan = proposal.plan
+    sections = [
+        {
+            "section": row.section,
+            "description": row.description,
+            "steps": [draft_step(step, proposal) for step in proposal.steps if step.section == row.section],
+        }
+        for row in plan.sections
+    ]
+    shown = {
+        "plan": None if plan.is_new() else plan.name,
+        "title": plan.title,
+        "client": plan.client,
+        "domain": plan.domain,
+        "summary": plan.summary,
+        "prerequisites": prerequisites,
+        "sections": sections,
+        "requirements": requirements_shown(plan),
+        "may_change": can_write(),
+    }
+    return {key: value for key, value in shown.items() if value is not None}
+
+
+def draft_step(step, proposal) -> dict:
+    """A step of a proposed plan, as show_setup_plan(detail=True) shows it, and whether it is saved
+    already, and given or dropped by the call."""
+    shown = step_shown(step, detail=True)
+    shown["saved"] = not step.is_new()
+    if not proposal.plan.is_new() and step.step_id in proposal.touched:
+        shown["revised"] = True
+    return shown
+
+
+def requirements_shown(plan) -> list[dict]:
+    return [
+        {"requirement_id": row.requirement_id, "requirement": row.requirement, "quote": row.quote, "page": row.page}
+        for row in plan.requirements
+    ]
 
 
 def step_shown(step, detail: bool) -> dict:

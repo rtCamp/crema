@@ -102,6 +102,9 @@
   .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .step-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 22px; }
   .step-body > .link { align-self: flex-start; max-width: 100%; }
+  .composer { display: flex; flex-direction: column; gap: 8px; }
+  .composer textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); font: inherit; font-size: 13px; resize: vertical; }
+  .composer textarea:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
   .instructions { margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .change { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--color-border-primary); }
   .change:first-child { padding-top: 0; border-top: 0; }
@@ -184,6 +187,7 @@
   const VALUES = L.values || {};
 
   const SHOW_TOOL = "show_setup_plan";
+  const SAVE_TOOL = "save_setup_plan";
   const APPLY_TOOL = "apply_setup_section";
   const SKIP_TOOL = "skip_setup_section";
   const REVERT_TOOL = "revert_setup_step";
@@ -214,6 +218,7 @@
     progress: null, // a section's run as it goes: { done, of }
     loading: false,
     notice: null, // [text, tone]: what came of the last call
+    composing: null, // what the user is writing to the AI about a step: { step, kind, text }
   };
   let host = {}; // the client's capabilities
   const hostContext = {};
@@ -352,9 +357,21 @@
       deadline: data.expires_at ? Math.min(deadline, data.expires_at * 1000) : deadline,
     };
     view.user = data.user || view.user;
+    // save_setup_plan's preview has the plan as it would be saved, shown in full until it is.
+    const draft = data.view_only && data.view_only.draft;
+    if (draft) view.plan = { ...draft, draft: true };
     if (view.ask.deadline > Date.now()) return startTimer();
     view.ask = null;
     view.notice = [L.expired, ""];
+    dropDraft();
+  }
+
+  // Once its preview is over, a draft is no longer shown: the plan as saved is, if there is one.
+  function dropDraft() {
+    if (!(view.plan && view.plan.draft)) return;
+    view.plan = null;
+    if (view.planId) loadPlan();
+    else render();
   }
 
   async function approve() {
@@ -368,6 +385,7 @@
       Object.assign(view, { busy: "", notice: [errorText(result), "failed"] });
       render();
       tellModel(format(L.told_failed, ask.preview.action, errorText(result)));
+      if (view.plan && view.plan.draft) return dropDraft();
       return loadPlan();
     }
     return ran(ask.tool, ask.args, ask.preview.action, resultData(result) || {});
@@ -378,6 +396,7 @@
     if (!ask) return;
     stopTimer();
     Object.assign(view, { ask: null, notice: [L.declined, ""] });
+    dropDraft();
     render();
     tellModel(format(L.told_declined, ask.preview.action));
     try {
@@ -449,6 +468,78 @@
     return null;
   }
 
+  // Drop a step: from a draft, by previewing it again without the step, and telling the AI so; from
+  // a saved plan, with save_setup_plan's drop_steps, previewed to approve like any change.
+  async function dropStep(step, plan) {
+    const action = format(L.drop_step, step.step_id);
+    if (!plan.draft) return act(SAVE_TOOL, { plan: plan.plan, drop_steps: [step.step_id] }, action);
+    const args = { ...view.ask.args };
+    if (Array.isArray(args.steps)) args.steps = args.steps.filter((item) => item.step_id !== step.step_id);
+    if (step.saved) args.drop_steps = [...(args.drop_steps || []), step.step_id];
+    Object.assign(view, { busy: L.preparing, notice: null });
+    render();
+    const result = await callTool(SAVE_TOOL, args);
+    view.busy = "";
+    const data = resultData(result);
+    // Refused, such as when later steps use its records: the preview before stays to approve.
+    if (result.isError || !isConfirmation(data)) {
+      view.notice = [errorText(result), "failed"];
+      return render();
+    }
+    askFor(SAVE_TOOL, args, data);
+    render();
+    tellModel(format(L.told_dropped, step.step_id, step.summary));
+  }
+
+  function compose(step, kind) {
+    view.composing = { step: step.step_id, kind, text: "" };
+    opened["step:" + step.step_id] = true;
+    render();
+  }
+
+  // Send what the user wrote about a step to the chat, as their message, for the AI to answer or to
+  // revise the step. A draft the AI is to change is no longer approved here: it shows it again.
+  async function sendNote(step, plan) {
+    const note = view.composing;
+    const text = note.text.trim();
+    if (!text) return;
+    const name = plan.plan ? plan.title + " (" + plan.plan + ")" : plan.title;
+    const template = note.kind === "ask" ? L.message_ask : plan.draft ? L.message_change_draft : L.message_change;
+    Object.assign(view, { busy: L.sending, notice: null });
+    render();
+    const sent = await sendMessage(format(template, step.step_id, step.summary, name, text));
+    view.busy = "";
+    if (!sent) {
+      view.notice = [L.send_failed, "failed"];
+      return render();
+    }
+    view.composing = null;
+    view.notice = [L.sent, "done"];
+    if (note.kind === "change" && plan.draft && view.ask) {
+      stopTimer();
+      Object.assign(view, { ask: null, notice: [L.sent_draft, "done"] });
+    }
+    render();
+  }
+
+  // MCP Apps' ui/message, whose content is one block; a client that takes a list of them is tried
+  // with one too. A client that has no chat to send to, or a user who doesn't allow it, refuses it.
+  async function sendMessage(text) {
+    const block = { type: "text", text };
+    try {
+      await request("ui/message", { role: "user", content: block });
+      return true;
+    } catch (error) {
+      if (!/format/i.test(error.message)) return false;
+    }
+    try {
+      await request("ui/message", { role: "user", content: [block] });
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   // Tell the AI what the user did in the view, which it can't see, for its next turn.
   function tellModel(text) {
     request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
@@ -489,6 +580,7 @@
       stopTimer();
       if (!view.ask) return;
       Object.assign(view, { ask: null, notice: [L.expired, ""] });
+      dropDraft();
       render();
     }, 1000);
   }
@@ -510,11 +602,12 @@
     $("badge").className = "badge " + tone;
 
     if (plan) {
-      show($("action"), [L.plan, plan.client, plan.domain].filter(Boolean).join(" · "));
+      show($("action"), [L.plan, plan.client, plan.domain, plan.draft && L.draft].filter(Boolean).join(" · "));
       show($("title"), plan.title);
       const sections = plan.sections || [];
       const done = sections.filter((section) => section.state === "Done").length;
-      show($("summary"), [plan.summary, format(L.sections_done, done, sections.length)].filter(Boolean).join("\n"));
+      const progress = plan.draft ? "" : format(L.sections_done, done, sections.length);
+      show($("summary"), [plan.summary, progress].filter(Boolean).join("\n"));
     } else {
       show($("action"), ask ? L.plan : "");
       show($("title"), ask ? ask.preview.subject || ask.preview.title || ask.preview.action : "");
@@ -537,6 +630,7 @@
     if (view.ask) return [L.pending, "pending"];
     const plan = view.plan;
     if (!plan) return view.notice && view.notice[1] === "failed" ? [L.failed, "failed"] : ["", ""];
+    if (plan.draft) return [L.draft_badge, ""];
     const sections = plan.sections || [];
     if (sections.some((section) => section.running)) return [VALUES.Running || "", "working"];
     if (sections.every((section) => section.state === "Done")) return [L.done, "done"];
@@ -554,7 +648,8 @@
     const details = preview.details || [];
     $("ask-details").replaceChildren(...details.map(detailRow));
     $("ask-details").hidden = !details.length;
-    const tables = preview.tables || [];
+    // A draft is shown in full below.
+    const tables = view.plan && view.plan.draft ? [] : preview.tables || [];
     $("ask-tables").replaceChildren(...tables.map(tableSection));
     $("ask-tables").hidden = !tables.length;
     const steps = preview.steps || [];
@@ -626,6 +721,7 @@
     }
     $("prerequisites-list").replaceChildren(...items);
     $("check-again").textContent = L.check_again || "";
+    $("check-again").hidden = Boolean(plan.draft);
     $("check-again").disabled = !host.serverTools || Boolean(view.busy) || view.loading;
   }
 
@@ -642,9 +738,11 @@
   function sectionView(section, plan, requirements) {
     const key = "section:" + section.section;
     const state = section.running ? "Running" : section.state;
-    const fold = foldable(key, section.running || section.state === "Ready", "section");
+    // A draft is there to be read: its sections open.
+    const fold = foldable(key, plan.draft || section.running || section.state === "Ready", "section");
     const summary = fold.firstChild;
-    summary.append(element("span", "section-name", section.section), tag(state));
+    summary.append(element("span", "section-name", section.section));
+    if (state) summary.append(tag(state));
     if (section.to_do) summary.append(element("span", "count", format(L.to_apply, section.to_do)));
     // Done, as far as the planner goes, with steps still left to people.
     const left = (section.steps || []).filter((step) => step.kind !== "Change" && step.status !== "Skipped");
@@ -680,6 +778,7 @@
     summary.append(element("span", "id", step.step_id), element("span", "step-title", step.summary));
     if (step.kind && step.kind !== "Change") summary.append(tag(step.kind));
     if (step.status && step.status !== "Proposed") summary.append(tag(step.status));
+    if (step.revised) summary.append(element("span", "tag info", L.revised));
     const applied = (step.changes || []).some((change) => change.status === "Applied");
     if (applied && plan.may_change && !section.running) {
       const action = format(L.revert_step, step.step_id);
@@ -695,9 +794,56 @@
     if (step.instructions) body.append(element("p", "instructions", step.instructions));
     if (step.error) body.append(element("p", "error", step.error));
     body.append(...(step.changes || []).map((change) => changeView(change, step, requirements)));
+    if (view.composing && view.composing.step === step.step_id) body.append(composer(step, plan));
+    else if (plan.may_change) body.append(stepActions(step, section, plan));
     fold.append(body);
     item.append(fold);
     return item;
+  }
+
+  // What the user can do about a step: drop it, until it has changes applied, or write to the AI to
+  // change it or ask about it.
+  function stepActions(step, section, plan) {
+    const row = element("div", "buttons");
+    const free = Boolean(host.serverTools && !view.busy);
+    const applied = (step.changes || []).some((change) => change.status === "Applied");
+    if (step.status !== "Skipped" && !applied && !section.running) {
+      // A draft's while its preview waits; a saved plan's when nothing else waits.
+      const enabled = plan.draft ? free && Boolean(view.ask) : canAct();
+      row.append(button(L.drop, "small", () => dropStep(step, plan), enabled));
+    }
+    row.append(
+      button(L.change, "small", () => compose(step, "change"), !view.busy),
+      button(L.ask, "small", () => compose(step, "ask"), !view.busy),
+    );
+    return row;
+  }
+
+  function composer(step, plan) {
+    const note = view.composing;
+    const box = element("div", "composer");
+    const input = element("textarea");
+    input.rows = 3;
+    input.value = note.text;
+    input.placeholder = format(note.kind === "ask" ? L.ask_placeholder : L.change_placeholder, step.step_id);
+    const send = button(note.kind === "ask" ? L.send_question : L.send_change, "small primary", () => sendNote(step, plan), Boolean(note.text.trim()) && !view.busy);
+    input.addEventListener("input", () => {
+      note.text = input.value;
+      send.disabled = !note.text.trim() || Boolean(view.busy);
+    });
+    const cancel = button(L.cancel, "small", () => {
+      view.composing = null;
+      render();
+    }, true);
+    const buttons = element("div", "buttons");
+    buttons.append(send, cancel);
+    box.append(input, buttons);
+    // Kept where the user was writing, whenever the view is drawn again.
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+    return box;
   }
 
   // A change: what it does, to which record, what it would do on the site and where it stands, the
@@ -767,7 +913,7 @@
   function renderFooter(plan) {
     const box = $("footer");
     const url = plan && plan.form_url;
-    if (!isWebUrl(url)) return show(box, "");
+    if (!isWebUrl(url) || plan.draft) return show(box, "");
     const link = element("a", "", format(L.open_plan, L.site));
     link.href = url;
     link.target = "_blank";
@@ -791,10 +937,10 @@
     return fold;
   }
 
-  function button(text, className, onClick) {
+  function button(text, className, onClick, enabled = canAct()) {
     const node = element("button", className, text);
     node.type = "button";
-    node.disabled = !canAct();
+    node.disabled = !enabled;
     node.addEventListener("click", (event) => {
       // In a fold's line: it acts, without opening or shutting the fold.
       event.preventDefault();

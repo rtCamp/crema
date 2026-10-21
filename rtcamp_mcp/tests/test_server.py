@@ -263,6 +263,14 @@ class TestServer(UnitTestCase):
 
     # MCP Apps
 
+    def test_what_a_tool_returns_for_its_view_is_kept_from_the_model(self):
+        shown = {"sum": 5, "view_only": {"detail": "long"}}
+        self.server.add_tool(Tool("draw", "Draw it.", {"type": "object"}, lambda: shown))
+        result = rpc(self.server, "tools/call", {"name": "draw", "arguments": {}})["result"]
+        # MCP Apps clients give the view the structured content, and the model the text.
+        self.assertEqual(result["structuredContent"], shown)
+        self.assertEqual(json.loads(result["content"][0]["text"]), {"sum": 5})
+
     def test_a_tool_names_its_view_in_its_meta(self):
         meta = {"ui": {"resourceUri": "ui://test/view"}}
         self.server.add_tool(Tool("show", "Show it.", {"type": "object"}, lambda: {}, meta=meta))

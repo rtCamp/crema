@@ -180,6 +180,8 @@ class TestSetupTools(IntegrationTestCase):
         self.assertEqual((view["mimeType"], view["_meta"]), (MCP_APP_MIME_TYPE, {"ui": {"prefersBorder": False}}))
         labels = json.loads(re.search(r"const L = (\{.*\});", view["text"]).group(1))
         self.assertEqual(set(labels), set(view_labels()))
+        # Every text the view uses is there.
+        self.assertLessEqual(set(re.findall(r"\bL\.(\w+)", view["text"])), set(labels))
         self.assertEqual((labels["apply"], labels["values"]["Partly applied"]), ("[Apply]", "[Partly applied]"))
         # Views in earlier chats ask for the URI of their version.
         [older] = self.read_view(f"{SETUP_PLAN_VIEW_URI}/0123456789ab")["result"]["contents"]
@@ -251,6 +253,34 @@ class TestSetupTools(IntegrationTestCase):
             ],
         )
         self.assertFalse(frappe.db.exists(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}))
+
+    def test_the_plan_view_shows_a_plan_in_full_before_it_is_saved(self):
+        first = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup draft"))
+        manual = {"step_id": "S-02", "section": "Orders", "kind": "Manual", "summary": "By hand", "instructions": "Do."}
+        plan = {"title": f"{PLAN_TITLE} draft", "requirements": REQUIREMENTS, "sections": SECTIONS}
+        frappe.set_user(PLANNER)
+        result = call_tool("save_setup_plan", server=get_server(), **plan, steps=[first, manual])
+        # The model is given the preview; the view, the plan as it would be saved.
+        self.assertNotIn("view_only", result["content"][0]["text"])
+        draft = result["structuredContent"]["view_only"]["draft"]
+        self.assertEqual((draft["title"], draft["may_change"]), (plan["title"], True))
+        self.assertNotIn("plan", draft)
+        [orders, *_rest] = draft["sections"]
+        saved_first, saved_manual = orders["steps"]
+        self.assertEqual(saved_first["changes"][0]["arguments"]["values"], {"customer_name": "Setup draft"})
+        self.assertEqual((saved_first["changes"][0]["site_state"], saved_first["saved"]), ("New", False))
+        self.assertEqual((saved_manual["kind"], saved_manual["instructions"]), ("Manual", "Do."))
+        self.assertEqual([item["requirement_id"] for item in draft["requirements"]], ["R-01"])
+
+        # A revision shows the whole plan, with the steps it gives or drops.
+        saved = self.confirm("save_setup_plan", **plan, steps=[first, manual])
+        frappe.set_user(PLANNER)
+        revised = call_tool("save_setup_plan", server=get_server(), plan=saved["plan"], drop_steps=["S-02"])
+        draft = revised["structuredContent"]["view_only"]["draft"]
+        shown = {item["step_id"]: item for item in draft["sections"][0]["steps"]}
+        self.assertEqual(draft["plan"], saved["plan"])
+        self.assertEqual((shown["S-01"]["saved"], shown["S-01"].get("revised")), (True, None))
+        self.assertEqual((shown["S-02"]["status"], shown["S-02"]["revised"]), ("Skipped", True))
 
     def test_a_plan_is_revised_by_its_id_not_saved_again(self):
         saved = self.save(step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup once")))

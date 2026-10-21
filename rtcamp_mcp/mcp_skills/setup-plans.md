@@ -21,7 +21,7 @@ A setup plan turns a client's requirements into the changes a consultant would m
 ## Saving it
 
 - Call save_setup_plan without a confirmation_token. It checks the whole plan, each change as its tool would, and lists every problem by change, such as "S-07.2: ...": fix them all, then call it again. Save a long plan in parts: the requirements, sections and first steps, then the other steps, with the plan's ID.
-- Show the user the preview and wait for a clear yes, then call it again with the token. In the plan view they may approve it there instead: you are then told.
+- Show the user the preview and wait for a clear yes, then call it again with the token. The plan view shows the draft in full, and they may approve it there instead: you are then told. They may also drop a step there, which you are told: leave it out when you send the plan again. A message starting "Plan view:" is theirs, about one step: answer it, or change only that step.
 - Each change is marked New, Change, Exists (the record is there already, with those values, so it isn't made again) or Not checked (the user may not make it yet).
 - Then, before anything else, tell the user what the result's prerequisites list: the roles they need for each DocType, and site settings such as server_script_enabled. No section can be applied until they are set up. When the user says they are, call show_setup_plan to check again, and save_setup_plan with only the plan to check its Not checked changes against the site.
 

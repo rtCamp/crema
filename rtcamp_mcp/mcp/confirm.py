@@ -31,7 +31,7 @@ from frappe import _
 
 from rtcamp_mcp.mcp.settings import get_setting
 from rtcamp_mcp.mcp.tool import MCPTool
-from rtcamp_mcp.utils.contants import CHANGE_ID
+from rtcamp_mcp.utils.contants import CHANGE_ID, VIEW_ONLY
 
 TOKEN_ARGUMENT = "confirmation_token"
 AWAITING_CONFIRMATION = "awaiting_confirmation"
@@ -65,7 +65,7 @@ def request_confirmation(tool: MCPTool, arguments: dict, preview: dict, version:
     pending = {**_pending(tool, arguments), "version": version}
     frappe.cache.set_value(KEY_PREFIX + token, pending, expires_in_sec=seconds)
     frappe.cache.set_value(latest, token, expires_in_sec=seconds)
-    return {
+    reply = {
         "status": AWAITING_CONFIRMATION,
         "tool": tool.name,
         "user": frappe.session.user,
@@ -79,6 +79,10 @@ def request_confirmation(tool: MCPTool, arguments: dict, preview: dict, version:
         # Unix time, so the approval card knows when it has expired, even shown again later.
         "expires_at": int(time.time()) + seconds,
     }
+    # What the preview has only for the tool's view stays out of the model's text (see tool_result).
+    if VIEW_ONLY in preview:
+        reply[VIEW_ONLY] = preview.pop(VIEW_ONLY)
+    return reply
 
 
 def check_confirmation(tool: MCPTool, arguments: dict, token: str) -> None:

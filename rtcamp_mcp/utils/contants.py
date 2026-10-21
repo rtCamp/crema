@@ -76,6 +76,10 @@ APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
 # planner's tools name (see rtcamp_mcp/mcp/plan_view.py).
 SETUP_PLAN_VIEW_URI = "ui://rtcamp/setup-plan"
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+# The key of what a tool returns only for its view: it goes in the result's structured content,
+# which MCP Apps clients give the view but not the model, and is left out of the text the model reads
+# (see rtcamp_mcp/mcp/server.py).
+VIEW_ONLY = "view_only"
 
 # The key, in a change's result, of the ID it is undone by: the Confirmation ID it was made with
 # (see rtcamp_mcp/mcp/undo.py).
