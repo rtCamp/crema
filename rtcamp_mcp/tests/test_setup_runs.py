@@ -69,7 +69,8 @@ def make_plan(*steps: tuple) -> str:
     plan = frappe.get_doc(
         {
             "doctype": SETUP_PLAN_DOCTYPE,
-            "title": PLAN_TITLE,
+            # A title of its own: no two plans share one.
+            "title": f"{PLAN_TITLE} {frappe.generate_hash(length=8)}",
             "sections": [{"section": section} for section in SECTIONS],
             "requirements": [{"requirement_id": "R-01", "requirement": "Orders and templates"}],
         }
@@ -114,7 +115,7 @@ class TestSetupRuns(IntegrationTestCase):
     @classmethod
     def delete_fixtures(cls):
         frappe.set_user("Administrator")
-        plans_made = frappe.get_all(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}, pluck="name")
+        plans_made = frappe.get_all(SETUP_PLAN_DOCTYPE, {"title": ["like", f"{PLAN_TITLE}%"]}, pluck="name")
         if plans_made:
             steps = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": ("in", plans_made)}, pluck="name")
             if steps:

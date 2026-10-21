@@ -17,9 +17,11 @@ from frappe.utils import now
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp.card import TOOL_META
 from rtcamp_mcp.mcp.plan_view import VIEW_META, VIEW_URI, view_labels
+from rtcamp_mcp.mcp.plans import FAILED, STOPPED
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.mcp.server import RESOURCE_NOT_FOUND
 from rtcamp_mcp.mcp.skills import sync_standard_skills
+from rtcamp_mcp.mcp.tools.setup import after_section
 from rtcamp_mcp.tests.test_document_tools import CLERK_ROLE, ORDER, TEMPLATE, delete_test_records, make_doctypes
 from rtcamp_mcp.tests.test_mcp import call_tool, delete_call_logs, make_user, rpc, tool_names
 from rtcamp_mcp.utils.contants import (
@@ -103,7 +105,7 @@ class TestSetupTools(IntegrationTestCase):
     @classmethod
     def delete_fixtures(cls):
         frappe.set_user("Administrator")
-        plans_made = frappe.get_all(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}, pluck="name")
+        plans_made = frappe.get_all(SETUP_PLAN_DOCTYPE, {"title": ["like", f"{PLAN_TITLE}%"]}, pluck="name")
         if plans_made:
             steps = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": ("in", plans_made)}, pluck="name")
             if steps:
@@ -144,8 +146,10 @@ class TestSetupTools(IntegrationTestCase):
         return text
 
     def save(self, *steps: dict, **arguments) -> dict:
-        """Save a new plan with the test sections and requirement, once the user confirms it."""
-        plan = {"title": PLAN_TITLE, "requirements": REQUIREMENTS, "sections": SECTIONS, "steps": list(steps)}
+        """Save a new plan with the test sections and requirement, once the user confirms it, with a
+        title of its own: no two plans share one."""
+        title = f"{PLAN_TITLE} {frappe.generate_hash(length=8)}"
+        plan = {"title": title, "requirements": REQUIREMENTS, "sections": SECTIONS, "steps": list(steps)}
         return self.confirm("save_setup_plan", **plan | arguments)
 
     def changes(self, plan: str, step_id: str) -> list:
@@ -246,6 +250,25 @@ class TestSetupTools(IntegrationTestCase):
             ],
         )
         self.assertFalse(frappe.db.exists(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}))
+
+    def test_a_plan_is_revised_by_its_id_not_saved_again(self):
+        saved = self.save(step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup once")))
+        again = {"title": saved["title"], "requirements": REQUIREMENTS, "sections": SECTIONS}
+        self.refused(
+            "save_setup_plan",
+            f"There is already a setup plan titled {saved['title']} ({saved['plan']}). Revise that plan",
+            **again,
+        )
+        # Revised by its ID, with only what changes.
+        fixed = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup fixed"))
+        self.confirm("save_setup_plan", plan=saved["plan"], steps=[fixed])
+        self.assertEqual(frappe.db.count(SETUP_PLAN_DOCTYPE, {"title": saved["title"]}), 1)
+
+    def test_a_failed_change_says_how_to_fix_only_its_step(self):
+        stopped = {"status": STOPPED, "changes": [{"change": "S-03.2", "status": FAILED, "error": "No good."}]}
+        message = after_section("plan-1", "Orders", stopped)
+        self.assertIn("S-03.2 failed, so section Orders stopped: No good.", message)
+        self.assertIn("call save_setup_plan with plan plan-1 and only step S-03, whole", message)
 
     def test_saving_a_plan_keeps_what_each_change_would_do_on_the_site(self):
         steps = [

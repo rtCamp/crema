@@ -101,6 +101,7 @@ def propose(
     )
     if not (doc.title or "").strip():
         frappe.throw(_("Give the plan a title."))
+    doc.check_title()
     listed = {row.requirement_id: row for row in doc.requirements}
     for item in requirements or []:
         if row := listed.get(item["requirement_id"].strip()):

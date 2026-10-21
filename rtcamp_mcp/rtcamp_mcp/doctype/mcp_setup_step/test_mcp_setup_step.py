@@ -27,7 +27,8 @@ def make_plan(**values) -> str:
         frappe.get_doc(
             {
                 "doctype": SETUP_PLAN_DOCTYPE,
-                "title": "Test plan",
+                # A title of its own: no two plans share one.
+                "title": f"Test plan {frappe.generate_hash(length=8)}",
                 "client": "Acme",
                 "sections": [{"section": section} for section in SECTIONS],
                 "requirements": [
@@ -205,6 +206,22 @@ class TestMCPSetupStep(IntegrationTestCase):
 
 
 class TestMCPSetupPlan(IntegrationTestCase):
+    def test_no_two_plans_share_a_title(self):
+        title = frappe.get_doc(SETUP_PLAN_DOCTYPE, make_plan()).title
+        with self.assertRaises(frappe.ValidationError) as refused:
+            make_plan(title=f" {title} ")
+        self.assertIn(f"There is already a setup plan titled {title}", str(refused.exception))
+        other = frappe.get_doc(SETUP_PLAN_DOCTYPE, make_plan())
+        other.title = title
+        self.assertRaises(frappe.ValidationError, other.save)
+
+        # Plans that shared a title before it was checked may still be revised.
+        other.reload()
+        frappe.db.set_value(SETUP_PLAN_DOCTYPE, other.name, "title", title)
+        other.reload()
+        other.summary = "Revised"
+        other.save()
+
     def test_sections_are_unique(self):
         with self.assertRaises(frappe.ValidationError) as refused:
             make_plan(sections=[{"section": "Masters"}, {"section": "Masters "}])

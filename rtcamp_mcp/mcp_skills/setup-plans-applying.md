@@ -9,7 +9,7 @@ part_of: setup-plans
 
 - show_setup_plan says where the plan stands and what is next. The plan view shows it in full, with buttons to apply, skip and revert: you are told what the user does there, so don't do it again.
 - Apply one section at a time, in order. apply_setup_section returns a preview of each change in the section: show it and wait for a clear yes, then call it again with the token. If it returns "running", call it again without a token: it carries on, on the same approval, until "finished". Then tell the user what was done, with each record's link.
-- If a change fails, the section stops there, and the changes made before it stay. Say which change failed and why. Fix its step with save_setup_plan and apply the section again for the rest, or revert the section's applied steps: the part erpnext-setup-rollback says what reverting leaves.
+- If a change fails, the section stops there, and the changes made before it stay. Say which change failed and why. Fix it by calling save_setup_plan with the plan's ID and only that step, whole, then apply the section again for the rest, or revert the section's applied steps: the part erpnext-setup-rollback says what reverting leaves.
 - skip_setup_section skips a section the user doesn't want now. undo_change with its change_id puts it back, until a later section has changes applied.
 - Once every section is applied or skipped, list the Manual and Needs development steps left, with their instructions.
 

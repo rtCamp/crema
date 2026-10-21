@@ -50,6 +50,7 @@ Every requirement ends up met by a step, or as a question to the user, a Manual 
 
 - Before planning a change, see whether it is there: describe_doctype shows a DocType's Custom Fields, and list_documents on Custom Field, Property Setter, Client Script or Server Script filtered by the DocType shows the others. Change what is there with update_document rather than making it again.
 - A change marked Exists is there with those values already, so nothing is made: say so, as it may be one an earlier attempt made.
+- A link to a tree, such as Customer Group, Warehouse, Account or Cost Center, takes a record that isn't a group (is_group 0): a Customer's customer_group can't be "All Customer Groups". Use one the site has (list_documents with is_group 0), or make one in Masters.
 
 ## When something fails, and rolling back
 

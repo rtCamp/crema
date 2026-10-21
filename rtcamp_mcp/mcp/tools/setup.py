@@ -103,8 +103,8 @@ SECTION_SCHEMA = {
 
 @register
 class SaveSetupPlan(MCPTool):
-    """Save a setup plan made from a client's requirements, or revise one. Its sections are applied
-    later, one at a time."""
+    """Save a new setup plan made from a client's requirements, or revise one: give its plan and only
+    what changes. Its sections are applied later, one at a time."""
 
     name = "save_setup_plan"
     meta: ClassVar[dict] = VIEW_META
@@ -113,7 +113,10 @@ class SaveSetupPlan(MCPTool):
     input_schema: ClassVar[dict] = {
         "type": "object",
         "properties": {
-            "plan": {"type": "string", "description": "The plan to revise. Left out for a new one."},
+            "plan": {
+                "type": "string",
+                "description": "The plan to revise, with only what changes. Left out only for a new plan.",
+            },
             "title": {"type": "string"},
             "client": {"type": "string"},
             "domain": {"type": "string", "description": 'The client\'s business, e.g. "Manufacturing".'},
@@ -480,10 +483,10 @@ def after_section(plan: str, section: str, progress: dict) -> str:
     if progress["status"] == STOPPED:
         failed = next(change for change in progress["changes"] if change["status"] == FAILED)
         return _(
-            "{0} failed, so section {1} stopped: {2} The changes made before it stay. Fix the step with "
-            "save_setup_plan and apply the section again for the rest, or revert its applied steps with "
-            "revert_setup_step."
-        ).format(failed["change"], section, failed.get("error"))
+            "{0} failed, so section {1} stopped: {2} The changes made before it stay. To fix it, call "
+            "save_setup_plan with plan {3} and only step {4}, whole, as it should be: not the whole plan. Then "
+            "apply the section again for the rest. Or revert its applied steps with revert_setup_step."
+        ).format(failed["change"], section, failed.get("error"), plan, failed["change"].split(".")[0])
     steps = plan_steps(plan)
     following = next_to_do(section_states(plan, steps), plan_prerequisites(plan, steps), steps)
     return _("Section {0} is applied.").format(section) + " " + following

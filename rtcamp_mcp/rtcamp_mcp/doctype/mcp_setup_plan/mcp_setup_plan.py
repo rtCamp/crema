@@ -12,7 +12,7 @@ from frappe import _
 from frappe.model.document import Document
 
 from rtcamp_mcp.mcp.setup_plans import APPLIED, change_arguments, listed_ids
-from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
+from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_PLAN_DOCTYPE, SETUP_STEP_DOCTYPE
 
 
 class MCPSetupPlan(Document):
@@ -36,6 +36,7 @@ class MCPSetupPlan(Document):
     # end: auto-generated types
 
     def validate(self) -> None:
+        self.check_title()
         ids, sections = self.check_lists()
         if self.is_new():
             return
@@ -45,6 +46,21 @@ class MCPSetupPlan(Document):
         if missing := sorted({step.section for step in steps} - sections):
             frappe.throw(_("Steps are in sections {0}, so they stay in the plan.").format(", ".join(missing)))
         self.check_steps_in_new_order([step.name for step in steps])
+
+    def check_title(self) -> None:
+        """Raise if a new plan, or one given a new title, takes another plan's title. A plan is found
+        again by its title, and one saved again by mistake, rather than revised, would be applied twice."""
+        self.title = (self.title or "").strip()
+        if not self.is_new() and frappe.db.get_value(SETUP_PLAN_DOCTYPE, self.name, "title") == self.title:
+            return
+        filters = {"title": self.title, "name": ["!=", self.name]} if self.name else {"title": self.title}
+        if other := frappe.db.get_value(SETUP_PLAN_DOCTYPE, filters):
+            shown = other if frappe.has_permission(SETUP_PLAN_DOCTYPE, "read", other) else _("another plan")
+            frappe.throw(
+                _(
+                    "There is already a setup plan titled {0} ({1}). Revise that plan, or give this one a title of its own."
+                ).format(self.title, shown)
+            )
 
     def check_lists(self) -> tuple[set[str], set[str]]:
         """Raise unless each requirement and section is listed once, and return their IDs and
