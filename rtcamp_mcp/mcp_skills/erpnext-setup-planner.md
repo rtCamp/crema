@@ -27,8 +27,8 @@ Use the first of these that meets the requirement:
 4. A Custom Field, only when no standard field holds the data.
 5. A Workflow for approvals, a Notification and Email Template for alerts, a Print Format for printed documents.
 6. A Client Script for how a form behaves: messages, defaults, showing fields by condition, filters on links. A Server Script for a rule that must hold however the record is saved, such as a check before submit.
-7. Manual, for what the tools don't set up: role permissions (Role Permission Manager), user permissions, naming series (Document Naming Settings), uploads such as a letter head's logo, opening balances and data imports. Say where in the ERP and what to set.
-8. Needs development, for what takes app code: new DocTypes with logic, integrations, reports Report Builder can't make. Write a short spec in its instructions: what it does, for which requirement, and how to tell it works.
+7. Manual, only for what the tools can't do, such as role permissions, naming series, uploads, opening balances and data imports: one task a step, with instructions to follow line by line. Read the part erpnext-setup-manual before writing them.
+8. Needs development, for what takes app code: new DocTypes with logic, integrations, reports Report Builder can't make, each with a spec in its instructions (the part erpnext-setup-manual says what goes in it).
 
 Every requirement ends up met by a step, or as a question to the user, a Manual step or a Needs development step. Before saving, tell the user any requirement with no step, and why.
 

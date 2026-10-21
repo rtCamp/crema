@@ -107,7 +107,7 @@
    "label": "Changes"
   },
   {
-   "description": "Every change creates or changes records of this DocType, e.g. Custom Field.",
+   "description": "The DocType of the records its changes create or change, e.g. Custom Field. For a Manual step, the one its work is done in, which the plan view links to.",
    "fieldname": "target_doctype",
    "fieldtype": "Link",
    "label": "DocType",
@@ -140,7 +140,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-20 18:00:00.000000",
+ "modified": "2026-10-21 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Setup Step",

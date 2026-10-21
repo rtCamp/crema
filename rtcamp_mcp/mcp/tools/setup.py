@@ -14,7 +14,7 @@ from typing import ClassVar
 
 import frappe
 from frappe import _
-from frappe.utils import get_url_to_form
+from frappe.utils import get_url_to_form, get_url_to_list
 
 from rtcamp_mcp.mcp.access import can_write
 from rtcamp_mcp.mcp.log import current_call
@@ -74,10 +74,17 @@ STEP_SCHEMA = {
         "position": {"type": "integer", "description": "Its place in its section."},
         "kind": {"enum": [CHANGE, MANUAL, NEEDS_DEVELOPMENT]},
         "summary": {"type": "string", "description": 'e.g. "Sales Invoice: 4 Custom Fields".'},
-        "target_doctype": {"type": "string", "description": "The DocType of the records its changes make or change."},
+        "target_doctype": {
+            "type": "string",
+            "description": "The DocType of the records its changes make or change; a Manual step's, the one its work "
+            "is done in.",
+        },
         "changes": {"type": "array", "items": CHANGE_SCHEMA},
         "requirement_ids": {"type": "array", "items": {"type": "string"}},
-        "instructions": {"type": "string", "description": "For a step that isn't a Change: what to do, or build."},
+        "instructions": {
+            "type": "string",
+            "description": "For a step that isn't a Change: what to do, step by step, or what to build.",
+        },
     },
     "required": ["step_id", "section", "kind", "summary"],
     "additionalProperties": False,
@@ -410,6 +417,11 @@ def step_shown(step, detail: bool) -> dict:
     }
     if step.kind == CHANGE:
         shown["changes"] = [change_shown(step, row, detail) for row in step.changes]
+    elif step.kind == MANUAL and step.target_doctype:
+        # Where the work is done: its list, or the settings page.
+        single = frappe.get_meta(step.target_doctype).issingle
+        doctype = step.target_doctype
+        shown["form_url"] = get_url_to_form(doctype, doctype) if single else get_url_to_list(doctype)
     return {key: value for key, value in shown.items() if value not in (None, "", [])}
 
 

@@ -101,6 +101,7 @@
   .id { flex: none; font: var(--font-weight-medium) 12px var(--font-mono); color: var(--color-text-secondary); }
   .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .step-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 22px; }
+  .step-body > .link { align-self: flex-start; max-width: 100%; }
   .instructions { margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .change { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--color-border-primary); }
   .change:first-child { padding-top: 0; border-top: 0; }
@@ -453,6 +454,20 @@
     request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
   }
 
+  // A link to a page of the ERP, which the client opens.
+  function formLink(text, url, title) {
+    const link = element("a", "link", text);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = title;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      openLink(url);
+    });
+    return link;
+  }
+
   async function openLink(url) {
     try {
       await request("ui/open-link", { url });
@@ -672,6 +687,11 @@
     }
     const body = element("div", "step-body");
     for (const id of step.requirement_ids || []) body.append(requirementView(id, requirements));
+    // A step done by hand links to where it is done.
+    if (isWebUrl(step.form_url) && step.target_doctype) {
+      const text = format(L.open_record, step.target_doctype, L.site);
+      body.append(formLink(text, step.form_url, text));
+    }
     if (step.instructions) body.append(element("p", "instructions", step.instructions));
     if (step.error) body.append(element("p", "error", step.error));
     body.append(...(step.changes || []).map((change) => changeView(change, step, requirements)));
@@ -693,16 +713,7 @@
     if (change.status && change.status !== "Proposed") head.append(tag(change.status));
     if (change.edited) head.append(element("span", "tag", L.edited));
     if (isWebUrl(change.form_url) && change.record) {
-      const link = element("a", "link", change.record);
-      link.href = change.form_url;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.title = format(L.open_record, change.record, L.site);
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        openLink(change.form_url);
-      });
-      head.append(link);
+      head.append(formLink(change.record, change.form_url, format(L.open_record, change.record, L.site)));
     }
     box.append(head);
     if (change.requirement_id) box.append(requirementView(change.requirement_id, requirements));

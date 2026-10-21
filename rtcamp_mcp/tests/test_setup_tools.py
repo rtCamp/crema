@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import now
+from frappe.utils import get_url_to_list, now
 
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp.card import TOOL_META
@@ -53,6 +53,7 @@ PLANNER_GUIDE_PARTS = {
     "erpnext-setup-workflows",
     "erpnext-setup-messages",
     "erpnext-setup-rollback",
+    "erpnext-setup-manual",
 }
 PLANNER_TOOLS = {"save_setup_plan", "show_setup_plan", "apply_setup_section", "skip_setup_section", "revert_setup_step"}
 
@@ -500,7 +501,14 @@ class TestSetupTools(IntegrationTestCase):
                 create("Client Script", "Setup tools script", **script),
                 requirement_ids=["R-01"],
             ),
-            {"step_id": "S-02", "section": "Orders", "kind": "Manual", "summary": "Naming", "instructions": "Set it."},
+            {
+                "step_id": "S-02",
+                "section": "Orders",
+                "kind": "Manual",
+                "target_doctype": ORDER,
+                "summary": "Naming",
+                "instructions": "Set it.",
+            },
         )["plan"]
 
         shown = self.ask("show_setup_plan", plan=plan)
@@ -517,6 +525,8 @@ class TestSetupTools(IntegrationTestCase):
             [{"change": "S-01", "tool": "create_document", "site_state": "Not checked", "status": "Proposed"}],
         )
         self.assertEqual((manual["kind"], manual["instructions"]), ("Manual", "Set it."))
+        # Done by hand where the plan view links to.
+        self.assertEqual(manual["form_url"], get_url_to_list(ORDER))
         self.assertNotIn("requirements", shown)
 
         detailed = self.ask("show_setup_plan", plan=plan, detail=True)
