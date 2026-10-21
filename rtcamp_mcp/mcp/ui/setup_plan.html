@@ -1346,9 +1346,11 @@
     const values = args.values && typeof args.values === "object" ? args.values : {};
     const code = change.code || {};
     const labels = change.labels || {};
-    const rows = [];
+    // A new Custom Field's fieldname, which the ERP makes from its label.
+    const rows = change.fieldname ? [{ label: L.fieldname, value: change.fieldname }] : [];
     const blocks = [];
     for (const [field, value] of Object.entries(values)) {
+      if (field === "fieldname" && change.fieldname) continue;
       const label = labels[field] || field;
       if (field in code) blocks.push(codeBlock(label + " · " + code[field], value));
       else if (value !== null && typeof value === "object") blocks.push(codeBlock(label, JSON.stringify(value, null, 1)));

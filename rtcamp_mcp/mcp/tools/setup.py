@@ -17,6 +17,8 @@ from frappe import _
 from frappe.utils import get_url_to_form, get_url_to_list
 
 from rtcamp_mcp.mcp.access import can_write
+from rtcamp_mcp.mcp.changes import CUSTOM_FIELD, custom_fieldname
+from rtcamp_mcp.mcp.field_references import made_fieldname
 from rtcamp_mcp.mcp.log import current_call
 from rtcamp_mcp.mcp.plan_view import VIEW_META
 from rtcamp_mcp.mcp.plans import FAILED, STOPPED
@@ -482,6 +484,11 @@ def change_shown(step, row, detail: bool) -> dict:
         shown["code"] = code_fields(step.target_doctype, arguments)
         shown["labels"] = field_labels(step.target_doctype, arguments)
         shown["edited"] = bool(row.edited)
+        # A new Custom Field's fieldname, as it is once the field is there, else as its form fills it
+        # in, from the label.
+        if row.tool == "create_document" and step.target_doctype == CUSTOM_FIELD:
+            made = made_fieldname(row.result_name) if row.result_name else None
+            shown["fieldname"] = made or custom_fieldname(arguments.get("values") or {})
     return {key: value for key, value in shown.items() if value not in (None, "", {})}
 
 
@@ -523,22 +530,40 @@ def next_to_do(states: list[dict], prerequisites: dict, steps: list) -> str:
 
 
 def after_section(plan: str, section: str, progress: dict) -> str:
-    """What came of an apply_setup_section call, for the AI to tell the user, and what it does next."""
+    """What came of an apply_setup_section call, for the AI to tell the user, and what it does next;
+    first, any field made under a fieldname other than the one the plan expected."""
+    made = "".join(made_note(change) for change in progress["changes"])
     if progress["status"] == "running":
-        return _(
+        return made + _(
             "Section {0}: {1} of {2} changes made so far. Call apply_setup_section again to carry on: it runs on "
             "the same approval."
         ).format(section, progress["done"], progress["of"])
     if progress["status"] == STOPPED:
         failed = next(change for change in progress["changes"] if change["status"] == FAILED)
-        return _(
+        return made + _(
             "{0} failed, so section {1} stopped: {2} The changes made before it stay. To fix it, call "
             "save_setup_plan with plan {3} and only step {4}, whole, as it should be: not the whole plan. Then "
             "apply the section again for the rest. Or revert its applied steps with revert_setup_step."
         ).format(failed["change"], section, failed.get("error"), plan, failed["change"].split(".")[0])
     steps = plan_steps(plan)
     following = next_to_do(section_states(plan, steps), plan_prerequisites(plan, steps), steps)
-    return _("Section {0} is applied.").format(section) + " " + following
+    return made + _("Section {0} is applied.").format(section) + " " + following
+
+
+def made_note(change: dict) -> str:
+    """What the AI is told of a field a change made under a fieldname other than the one expected
+    (setup_runs.use_made_field), to tell the user, or nothing."""
+    result = change.get("result") or {}
+    if not result.get("planned_fieldname"):
+        return ""
+    note = _("{0} made its field as {1}, not {2}.").format(
+        change["change"], result["fieldname"], result["planned_fieldname"]
+    )
+    if result.get("now_used_by"):
+        note += " " + _("The plan's changes that used {0} use {1} now: {2}.").format(
+            result["planned_fieldname"], result["fieldname"], result["now_used_by"]
+        )
+    return note + " "
 
 
 def after_revert(result: dict) -> str:

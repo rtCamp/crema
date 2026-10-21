@@ -284,9 +284,11 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   runtime. Fix a gap found with one DocType in the generic code; don't
   add DocType-specific branches. The few rules that follow from what a DocType is stay in one place
   each: `mcp/changes.py` says what creating or undoing a Custom Field or Workflow leaves behind
-  (`created_note`, `removed_note`) and refuses a Property Setter that would replace another
-  (`check_not_replacing`), and `setup_plans.CREATE_DEFAULTS` creates a plan's Client Scripts
-  enabled, as Frappe's default is off.
+  (`created_note`, `removed_note`), refuses a Property Setter that would replace another
+  (`check_not_replacing`) and works out a new Custom Field's fieldname from its label, as its form
+  does (`custom_fieldname`); `mcp/field_references.py` knows the fields a Custom Field or Workflow
+  adds and the field a Property Setter is for; and `setup_plans.CREATE_DEFAULTS` creates a plan's
+  Client Scripts enabled, as Frappe's default is off.
 - **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
   of tools that change data is written in `mcp/instructions.py`. Tests assert their key phrases, so
   update the tests when you change the wording.

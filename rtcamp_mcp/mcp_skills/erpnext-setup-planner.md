@@ -40,6 +40,7 @@ Every requirement ends up met by a step, or as a question to the user, a Manual 
 ## Writing each change
 
 - Before writing the changes of a kind, read its part: erpnext-setup-fields for settings pages, Custom Fields and Property Setters, erpnext-setup-scripts, erpnext-setup-workflows, and erpnext-setup-messages for Email Templates, Notifications and Print Formats. Read only the parts for the kinds the plan has.
+- Wherever a change names a field, in insert_after, depends_on, fetch_from, a Property Setter, a script, a condition or a template, use its exact fieldname: describe_doctype gives the site's, and a field the plan adds is named from its label, custom_ and the label in lowercase (erpnext-setup-fields). Never make one up, nor give a Custom Field a fieldname of your own. save_setup_plan refuses a field the DocType won't have, naming the closest one.
 
 ## Naming
 

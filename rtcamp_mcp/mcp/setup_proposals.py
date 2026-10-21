@@ -34,7 +34,17 @@ from frappe.model.meta import Meta
 
 from rtcamp_mcp.mcp import plans
 from rtcamp_mcp.mcp.access import arguments_schema, check_arguments, with_message
-from rtcamp_mcp.mcp.changes import NothingToChange, check_planned_values, form_filled, named_by_hand, record_name
+from rtcamp_mcp.mcp.changes import (
+    CUSTOM_FIELD,
+    NothingToChange,
+    check_planned_values,
+    checked_fieldname,
+    custom_fieldname,
+    form_filled,
+    named_by_hand,
+    record_name,
+)
+from rtcamp_mcp.mcp.field_references import field_problems, made_fieldname, plan_fields
 from rtcamp_mcp.mcp.preview import make_preview, make_table, record_of
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
 from rtcamp_mcp.mcp.setup_plans import (
@@ -271,31 +281,34 @@ def site_states(steps: list) -> dict[tuple[str, int], tuple[str, str | None]]:
     there: dict[tuple[str, int], str] = {}
     # The records named before they are made, by the change that makes each.
     named: dict[tuple[str, str], str] = {}
+    changes = [(step, row) for step in steps if step.kind == CHANGE for row in step.changes if row.status != SKIPPED]
+    # The fields the changes add, counted in as they are checked, which later ones may use.
+    fields = plan_fields([(row.tool, frappe.parse_json(row.arguments)) for _step, row in changes])
     states, problems, denied = {}, [], False
-    for step in steps:
-        if step.kind != CHANGE:
-            continue
-        for row in step.changes:
-            key = (step.step_id, row.idx)
-            if row.status == APPLIED:
-                there[key] = row.result_name
-                continue
-            if row.status == SKIPPED:
-                continue
+    for step, row in changes:
+        key = (step.step_id, row.idx)
+        arguments = frappe.parse_json(row.arguments)
+        if row.status == APPLIED:
+            there[key] = row.result_name
+        else:
+            states[key] = ("", None)
             ptype = "create" if row.tool == "create_document" else "write"
-            if not frappe.has_permission(step.target_doctype, ptype):
-                states[key] = ("", None)
-                continue
             try:
-                states[key] = change_state(tools[row.tool], step, row, by_id, there, named)
+                # One the user may not make yet is left unchecked; its fields are checked all the same.
+                if frappe.has_permission(step.target_doctype, ptype):
+                    states[key] = change_state(tools[row.tool], step, row, by_id, there, named)
             # A name already taken is a NameError, which isn't a ValidationError.
             except (frappe.ValidationError, frappe.PermissionError, frappe.NameError) as e:
                 denied = denied or isinstance(e, frappe.PermissionError)
                 problems.append(f"{label(step, row)}: {with_message(e)}")
-                continue
+            problems.extend(f"{label(step, row)}: {problem}" for problem in field_problems(row.tool, arguments, fields))
             if states[key][1]:
                 there[key] = states[key][1]
+        # A field is counted in by its name on the site once it is there, else by the one it will get.
+        fields.add(row.tool, arguments, there.get(key), label(step, row))
     if problems:
+        # A Custom Field's fieldname is checked both as its tool checks it and with the fields.
+        problems = list(dict.fromkeys(problems))
         frappe.throw("\n".join(problems), frappe.PermissionError if denied else frappe.ValidationError)
     return states
 
@@ -350,12 +363,17 @@ def create_state(tool: MCPTool, change: str, arguments: dict, named: dict) -> tu
     # The values fit, before a record with them is looked for.
     check_planned_values(doctype, values, create=True)
     meta = get_meta_for_mcp(doctype)
+    values = checked_fieldname(meta, values)
     name = planned_name(meta, values, arguments.get("name"))
     if name:
         if earlier := named.get((meta.name, name)):
             frappe.throw(_("{0} makes {1} {2} already.").format(earlier, _(meta.name), name))
         named[(meta.name, name)] = change
-    if found := record_there(meta, values, name):
+    found = record_there(meta, values, name)
+    if not found and name and meta.name == CUSTOM_FIELD:
+        # The field may be there with these values under a fieldname of its own.
+        found = record_there(meta, values, None)
+    if found:
         return SITE_EXISTS, found
     tool.preview(**arguments)
     return SITE_NEW, None
@@ -363,9 +381,13 @@ def create_state(tool: MCPTool, change: str, arguments: dict, named: dict) -> tu
 
 def planned_name(meta: Meta, values: dict, name: str | None) -> str | None:
     """The name a new record will get, when it is known before it is made: the one given for a
-    DocType named by hand, or the value of the field the DocType is named by, e.g. a Role's."""
+    DocType named by hand, the value of the field the DocType is named by, e.g. a Role's, or a
+    Custom Field's DocType and fieldname, e.g. "Sales Order-custom_po_date"."""
     if named_by_hand(meta):
         return (name or "").strip() or None
+    if meta.name == CUSTOM_FIELD:
+        fieldname = custom_fieldname(values)
+        return f"{values['dt']}-{fieldname}" if fieldname and isinstance(values.get("dt"), str) else None
     autoname = (meta.autoname or "").strip()
     if autoname.lower().startswith("field:"):
         value = values.get(autoname.split(":", 1)[1].strip())
@@ -467,6 +489,8 @@ def proposal_preview(proposal: Proposal, states: dict) -> dict:
         for row in plan.sections
         if any(step.section == row.section for step in shown)
     ]
+    if added := added_fields(shown):
+        tables.append(make_table(_("Fields it adds"), [_("Change"), _("DocType"), _("Fieldname"), _("Label")], added))
     prerequisites = plan_prerequisites(plan.name, proposal.steps)
     note = _("Saving the plan changes nothing on the site: each section is applied once the user approves it.")
     if not prerequisites["met"]:
@@ -474,6 +498,19 @@ def proposal_preview(proposal: Proposal, states: dict) -> dict:
     action = _("Save setup plan") if plan.is_new() else _("Revise setup plan")
     record = None if plan.is_new() else record_of(plan)
     return {**make_preview(action, record, details, note, tables, plan.title), "prerequisites": prerequisites}
+
+
+def added_fields(steps: list) -> list[list[str]]:
+    """The Custom Fields the steps' changes add, each by the fieldname it has once it is there, else
+    the one the ERP gives it, which the plan's other changes, and its scripts, must use."""
+    rows = []
+    for step in steps:
+        for row in step.changes if step.kind == CHANGE and step.status != SKIPPED else []:
+            values = frappe.parse_json(row.arguments).get("values") or {}
+            if row.tool == "create_document" and step.target_doctype == CUSTOM_FIELD and row.status != SKIPPED:
+                fieldname = (made_fieldname(row.result_name) if row.result_name else None) or custom_fieldname(values)
+                rows.append([label(step, row), values.get("dt"), fieldname, values.get("label")])
+    return rows
 
 
 def step_changes(step) -> str:

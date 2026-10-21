@@ -536,15 +536,34 @@ class TestDocumentTools(IntegrationTestCase):
     def test_a_custom_field_says_its_column_stays_once_undone(self):
         values = {"dt": ORDER, "label": "MCP Region", "fieldtype": "Data", "insert_after": "remarks"}
         preview = self.ask("create_document", CUSTOMISER, doctype="Custom Field", values=values)["preview"]
-        self.assertIn(f"It adds a column to the {ORDER} table at once.", preview["note"])
+        self.assertIn(
+            f"It adds the field custom_mcp_region to {ORDER}, with a column in its table at once.", preview["note"]
+        )
         result = self.confirm("create_document", CUSTOMISER, doctype="Custom Field", values=values)
         fieldname = frappe.db.get_value("Custom Field", result["name"], "fieldname")
+        self.assertEqual(fieldname, "custom_mcp_region")
         self.assertTrue(frappe.db.has_column(ORDER, fieldname))
 
         preview, _undone = self.undo(result, CUSTOMISER)
         self.assertIn(f"Its column and data stay in the {ORDER} table", preview["note"])
         self.assertFalse(frappe.db.exists("Custom Field", result["name"]))
         self.assertTrue(frappe.db.has_column(ORDER, fieldname))
+
+    def test_a_custom_field_is_named_from_its_label(self):
+        values = {"dt": ORDER, "label": "MCP PO Date", "fieldtype": "Date"}
+        # Its form fills the fieldname in, so one it wouldn't get is refused, not left out.
+        self.refused(
+            "create_document",
+            "The ERP names this field custom_mcp_po_date, from its label, not mcp_po_date: leave out fieldname",
+            as_user=CUSTOMISER,
+            doctype="Custom Field",
+            values={**values, "fieldname": "mcp_po_date"},
+        )
+        values["fieldname"] = "custom_mcp_po_date"
+        preview = self.ask("create_document", CUSTOMISER, doctype="Custom Field", values=values)["preview"]
+        self.assertNotIn("Left out", preview["note"])
+        result = self.confirm("create_document", CUSTOMISER, doctype="Custom Field", values=values)
+        self.assertEqual(result["name"], f"{ORDER}-custom_mcp_po_date")
 
     def test_only_administrator_deletes_a_custom_field_it_added(self):
         # As a Workflow adds its state field.

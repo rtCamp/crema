@@ -23,6 +23,7 @@ from frappe.utils import get_url_to_form, get_url_to_list
 from rtcamp_mcp.mcp.changes import (
     changed_document,
     check_planned_values,
+    checked_fieldname,
     created_note,
     form_filled,
     get_writable_meta,
@@ -302,7 +303,7 @@ class CreateDocument(MCPTool):
 
     def preview(self, doctype: str, values: dict, name: str | None = None) -> dict:
         doc = new_document(doctype, values, name)
-        values, left_out = form_filled(doc.meta, values)
+        values, left_out = form_filled(doc.meta, checked_fieldname(doc.meta, values))
         details, tables = values_preview(doc.meta, values)
         draft = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
         note = _notes(draft, created_note(doc), left_out_note(left_out))

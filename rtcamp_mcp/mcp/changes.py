@@ -31,6 +31,10 @@ Some records change other DocTypes when they are saved, which deleting them does
 Custom Field adds a column to its DocType's table, and a Workflow a field to its DocType. Their
 previews say so (created_note, removed_note). A new Property Setter would delete the one already set
 for the same property, which undoing it wouldn't bring back, so it is refused (check_not_replacing).
+
+A Custom Field's fieldname is filled in by its form, from the label (custom_fieldname). One given
+that it wouldn't get is refused, naming the one it gets, rather than left out: whatever then used
+the field by the name given would find nothing (checked_fieldname).
 """
 
 from typing import Any
@@ -51,6 +55,7 @@ from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 # What a preview shows for a field with no value, before or after a change.
 EMPTY = "—"
+CUSTOM_FIELD = "Custom Field"
 NUMBER_TYPES = ("Int", "Float", "Currency", "Percent")
 SCALAR_TYPES = (str, int, float, bool, type(None))
 
@@ -84,7 +89,7 @@ def new_document(doctype: str, values: dict, name: str | None = None) -> Documen
     user may create it. One whose DocType is named by hand is named `name` (see new_name)."""
     meta = _creatable_meta(doctype)
     name = new_name(meta, name)
-    values = form_filled(meta, values)[0]
+    values = form_filled(meta, checked_fieldname(meta, values))[0]
     check_values(meta, values)
     doc = frappe.new_doc(doctype)
     if name:
@@ -141,10 +146,49 @@ def check_not_replacing(doc: Document) -> None:
         )
 
 
+def custom_fieldname(values: dict) -> str | None:
+    """The fieldname a new Custom Field with `values` gets: its form fills it in from the label, as
+    custom_ and the label in lowercase, e.g. custom_po_date (Frappe's CustomField.set_fieldname).
+    None without a label: a break gets a random one."""
+    label = values.get("label") if isinstance(values, dict) else None
+    if not isinstance(label, str) or not label.strip():
+        return None
+    field = frappe.new_doc(CUSTOM_FIELD)
+    field.label = label
+    field.set_fieldname()
+    return field.fieldname
+
+
+def checked_fieldname(meta: Meta, values: dict) -> dict:
+    """`values` for a new record of `meta`, without a Custom Field's fieldname when it is the one
+    the field gets (custom_fieldname). Raises when it is another, naming the one it gets."""
+    if meta.name != CUSTOM_FIELD or not values.get("fieldname") or not custom_fieldname(values):
+        return values
+    if problem := fieldname_problem(values):
+        frappe.throw(problem)
+    return {key: value for key, value in values.items() if key != "fieldname"}
+
+
+def fieldname_problem(values: dict) -> str | None:
+    """Why a new Custom Field can't have the fieldname `values` give it, if it can't."""
+    given, made = values.get("fieldname"), custom_fieldname(values)
+    if not given or not made or str(given).strip().lower() == made:
+        return None
+    return _(
+        "The ERP names this field {0}, from its label, not {1}: leave out fieldname, and use {0} wherever the "
+        "field is used."
+    ).format(made, given)
+
+
 def created_note(doc: Document) -> str | None:
     """What the preview of creating `doc` says it changes besides the record, which undoing it
     leaves: a Custom Field's column, and the field a Workflow adds to its DocType."""
-    if doc.doctype == "Custom Field" and doc.dt:
+    if doc.doctype == CUSTOM_FIELD and doc.dt:
+        if fieldname := doc.fieldname or custom_fieldname(doc.as_dict()):
+            return _(
+                "It adds the field {0} to {1}, with a column in its table at once. Undoing it deletes the "
+                "field, but the column and its data stay until an admin removes them with bench trim-tables."
+            ).format(fieldname, _(doc.dt))
         return _(
             "It adds a column to the {0} table at once. Undoing it deletes the field, but the column and "
             "its data stay until an admin removes them with bench trim-tables."

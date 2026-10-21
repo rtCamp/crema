@@ -74,7 +74,8 @@ PENDING, IN_PROGRESS, DONE, FAILED = "pending", "running", "done", "failed"
 # What progress() says of a plan no step of which has run for too long.
 EXPIRED = "expired"
 # What progress() shows of a done step's result: the record it made or changed, and its change_id.
-SHOWN_RESULT = ("doctype", "name", "form_url", "list_url", CHANGE_ID)
+# The last three, for a Custom Field a setup plan's change makes (setup_runs.use_made_field).
+SHOWN_RESULT = ("doctype", "name", "form_url", "list_url", CHANGE_ID, "fieldname", "planned_fieldname", "now_used_by")
 
 
 @dataclass

@@ -8,6 +8,7 @@ cleanup.
 
 import json
 import re
+from contextlib import ExitStack
 from unittest.mock import patch
 
 import frappe
@@ -16,6 +17,7 @@ from frappe.utils import get_url_to_list, now
 
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.mcp.card import TOOL_META
+from rtcamp_mcp.mcp.changes import custom_fieldname
 from rtcamp_mcp.mcp.plan_view import VIEW_META, VIEW_URI, view_labels
 from rtcamp_mcp.mcp.plans import FAILED, STOPPED
 from rtcamp_mcp.mcp.registry import get_server
@@ -253,6 +255,138 @@ class TestSetupTools(IntegrationTestCase):
             ],
         )
         self.assertFalse(frappe.db.exists(SETUP_PLAN_DOCTYPE, {"title": PLAN_TITLE}))
+
+    def test_a_plan_uses_each_field_by_the_name_it_will_have(self):
+        def field(label: str, **values) -> dict:
+            return create("Custom Field", dt=ORDER, label=label, fieldtype="Date", **values)
+
+        def script(text: str) -> dict:
+            return create("Client Script", "Setup tools fields", dt=ORDER, view="Form", script=text)
+
+        def setter(field_name: str) -> dict:
+            values = {"doctype_or_field": "DocField", "property": "reqd", "property_type": "Check", "value": "1"}
+            return create("Property Setter", doc_type=ORDER, field_name=field_name, **values)
+
+        wrong = (
+            "frappe.ui.form.on('MCP Test Order', {\n  validate(frm) {\n"
+            "    if (!frm.doc.setup_po_date) frm.set_value('amout', 1);\n"
+            "    frappe.model.set_value(cdt, cdn, 'qty', frm.doc.custom_setup_po_dat);\n  }\n});"
+        )
+        plan = {"title": PLAN_TITLE, "requirements": REQUIREMENTS, "sections": SECTIONS}
+        self.refused(
+            "save_setup_plan",
+            "S-01: The ERP names this field custom_setup_po_date, from its label, not setup_po_date",
+            f"S-01: remarkz isn't a field of {ORDER}, and no earlier change adds it. Did you mean remarks?",
+            "S-02: setup_po_date won't be a field: the ERP names it custom_setup_po_date, from its label.",
+            f"S-02: amout isn't a field of {ORDER}, and no earlier change adds it. Did you mean amount?",
+            f"S-02: custom_setup_po_dat isn't a field of {ORDER}, and no earlier change adds it. Did you mean "
+            "custom_setup_po_date?",
+            # A field is used only once an earlier change adds it.
+            f"S-03: custom_setup_follow_up isn't a field of {ORDER}, and no earlier change adds it.",
+            **plan,
+            steps=[
+                step(
+                    "S-01",
+                    "Orders",
+                    "Custom Field",
+                    field("Setup PO Date", fieldname="setup_po_date", insert_after="remarkz"),
+                ),
+                step("S-02", "Templates", "Client Script", script(wrong)),
+                step("S-03", "Templates", "Property Setter", setter("custom_setup_follow_up")),
+                step("S-04", "Follow-ups", "Custom Field", field("Setup Follow Up")),
+            ],
+        )
+
+        right = (
+            "frappe.ui.form.on('MCP Test Order Item', {\n  qty(frm, cdt, cdn) {\n"
+            "    if (!frm.doc.custom_setup_po_date) frm.set_value('amount', 1);\n"
+            "    frappe.model.set_value(cdt, cdn, 'item', frm.doc.customer_name);\n  }\n});"
+        )
+        steps = [
+            step("S-01", "Orders", "Custom Field", field("Setup PO Date", insert_after="remarks")),
+            step("S-02", "Templates", "Client Script", script(right)),
+            step("S-03", "Templates", "Property Setter", setter("custom_setup_po_date")),
+        ]
+        plan["title"] = f"{PLAN_TITLE} fields"
+        preview = self.ask("save_setup_plan", **plan, steps=steps)
+        [added] = [table for table in preview["preview"]["tables"] if table["label"] == "Fields it adds"]
+        self.assertEqual(added["rows"], [["S-01", ORDER, "custom_setup_po_date", "Setup PO Date"]])
+        # The plan view shows it with the change.
+        [change] = preview["view_only"]["draft"]["sections"][0]["steps"][0]["changes"]
+        self.assertEqual(change["fieldname"], "custom_setup_po_date")
+
+    def test_a_field_is_used_by_the_name_it_has_once_it_is_there(self):
+        # The site has the field, with the values the plan gives it, under a fieldname of its own.
+        frappe.set_user("Administrator")
+        values = {"dt": ORDER, "label": "Setup PO Ref", "fieldtype": "Data"}
+        frappe.get_doc({"doctype": "Custom Field", "fieldname": "setup_po_ref", **values}).insert()
+        frappe.db.commit()  # nosemgrep
+        reqd = {"doctype_or_field": "DocField", "property": "reqd", "property_type": "Check", "value": "1"}
+
+        def steps(field_name: str) -> list[dict]:
+            setter = create("Property Setter", doc_type=ORDER, field_name=field_name, **reqd)
+            return [
+                step("S-01", "Orders", "Custom Field", create("Custom Field", **values)),
+                step("S-02", "Templates", "Property Setter", setter),
+            ]
+
+        plan = {"title": f"{PLAN_TITLE} there", "requirements": REQUIREMENTS, "sections": SECTIONS}
+        self.refused(
+            "save_setup_plan",
+            "S-02: custom_setup_po_ref isn't the name of the field S-01 adds: it is setup_po_ref. Use setup_po_ref.",
+            as_user="Administrator",
+            **plan,
+            steps=steps("custom_setup_po_ref"),
+        )
+        preview = self.ask("save_setup_plan", "Administrator", **plan, steps=steps("setup_po_ref"))["preview"]
+        [added] = [table for table in preview["tables"] if table["label"] == "Fields it adds"]
+        self.assertEqual(added["rows"], [["S-01", ORDER, "setup_po_ref", "Setup PO Ref"]])
+
+    def test_a_field_made_under_another_name_is_used_by_it(self):
+        """As when a hook names Custom Fields its own way: the plan expects one fieldname, and the
+        field is made with another, which the plan's later changes then use."""
+        real = custom_fieldname
+
+        def expected(values: dict) -> str | None:
+            return "custom_setup_expected" if values.get("label") == "Setup Made" else real(values)
+
+        bold = {"doctype_or_field": "DocField", "property": "bold", "property_type": "Check", "value": "1"}
+        uses = "frappe.ui.form.on('MCP Test Order', {\n  refresh(frm) {\n    frm.toggle_reqd('custom_setup_expected', 1);\n  }\n});"
+        steps = [
+            step(
+                "S-01", "Orders", "Custom Field", create("Custom Field", dt=ORDER, label="Setup Made", fieldtype="Data")
+            ),
+            step(
+                "S-02",
+                "Orders",
+                "Property Setter",
+                create("Property Setter", doc_type=ORDER, field_name="custom_setup_expected", **bold),
+            ),
+            step(
+                "S-03",
+                "Templates",
+                "Client Script",
+                create("Client Script", "Setup tools made", dt=ORDER, view="Form", script=uses),
+            ),
+        ]
+        with ExitStack() as stack:
+            for module in ("changes", "field_references", "setup_proposals", "setup_runs", "tools.setup"):
+                stack.enter_context(patch(f"rtcamp_mcp.mcp.{module}.custom_fieldname", expected))
+            plan = {"title": f"{PLAN_TITLE} made", "requirements": REQUIREMENTS, "sections": SECTIONS}
+            saved = self.confirm("save_setup_plan", "Administrator", **plan, steps=steps)
+            applied = self.confirm("apply_setup_section", "Administrator", plan=saved["plan"], section="Orders")
+
+        self.assertEqual(applied["changes"][0]["result"]["fieldname"], "custom_setup_made")
+        self.assertIn(
+            "S-01 made its field as custom_setup_made, not custom_setup_expected. The plan's changes that used "
+            "custom_setup_expected use custom_setup_made now: S-02, S-03.",
+            applied["message"],
+        )
+        # The change in the same run was made with it; the later section's uses it, edited.
+        self.assertTrue(frappe.db.exists("Property Setter", {"doc_type": ORDER, "field_name": "custom_setup_made"}))
+        [script] = self.changes(saved["plan"], "S-03")
+        self.assertIn("frm.toggle_reqd('custom_setup_made', 1)", json.loads(script.arguments)["values"]["script"])
+        self.assertEqual(script.edited, 1)
 
     def test_the_plan_view_shows_a_plan_in_full_before_it_is_saved(self):
         first = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup draft"))

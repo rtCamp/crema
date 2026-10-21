@@ -110,6 +110,7 @@ def view_labels() -> dict:
         "create": _("Create {0}"),
         "update": _("Update {0}"),
         "rows_removed": _("Rows removed"),
+        "fieldname": _("Fieldname, from the label"),
         "page": _("page {0}"),
         "edited": _("Edited"),
         "more_rows": _("{0} more rows"),

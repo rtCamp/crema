@@ -15,6 +15,11 @@ own, logged as its tool's call, with its own change_id, so undo_change reverts i
 records what came of each change in the change's own transaction, so it never says Applied for a
 change that was rolled back, nor misses one that was made.
 
+A change that makes a Custom Field reads back the fieldname it was made with (use_made_field). One
+the plan didn't expect, as when a hook names fields its own way, is then used by the plan's later
+changes about that DocType in place of the one expected, as a record an earlier step makes is: what
+the user approved is the field the change makes.
+
 A call runs changes for plan_run_seconds() at most, at least one, and stops between two: the next
 call carries on from the first change not done, on the same approval, until the run expires. A
 change whose call the web server ended part-way was rolled back with it, so once that call can no
@@ -33,6 +38,8 @@ from frappe.utils.safe_exec import is_safe_exec_enabled
 
 from rtcamp_mcp.mcp import plans
 from rtcamp_mcp.mcp.access import call_within, write_transaction
+from rtcamp_mcp.mcp.changes import CUSTOM_FIELD, custom_fieldname
+from rtcamp_mcp.mcp.field_references import about_doctype, made_fieldname, with_field_renamed
 from rtcamp_mcp.mcp.settings import get_setting, plan_run_seconds, request_timeout
 from rtcamp_mcp.mcp.setup_plans import (
     APPLIED,
@@ -331,6 +338,7 @@ def run_section(tool: MCPTool, plan: str, section: str) -> dict:
             with call_within(tool, {"plan": plan, "section": section}, plans.step_change_id(run, step)):
                 plans.run_step(run, step)
                 record_change(step_name, row_name, APPLIED, step.result or {})
+                use_made_field(plan, run, step)
         except Exception:
             if run.status != plans.STOPPED:
                 raise
@@ -340,6 +348,45 @@ def run_section(tool: MCPTool, plan: str, section: str) -> dict:
             break
         ran += 1
     return section_progress(run, info)
+
+
+def use_made_field(plan: str, run: plans.Plan, step: plans.Step) -> None:
+    """Once a change has made a Custom Field, read back the fieldname it was made with, which the
+    change's result then gives. If it isn't the one the plan expects, from its label, the plan's
+    later changes about its DocType use the one it has: those still to run in this run, as what the
+    user approved is the field the change makes, and those of later sections, which show as edited."""
+    arguments = step.arguments if isinstance(step.arguments, dict) else {}
+    record = (step.result or {}).get("name")
+    if step.tool != "create_document" or arguments.get("doctype") != CUSTOM_FIELD or not record:
+        return
+    if not (made := made_fieldname(record)):
+        return
+    step.result["fieldname"] = made
+    values = arguments.get("values") or {}
+    planned = custom_fieldname(values)
+    if not planned or planned == made:
+        return
+    step.result["planned_fieldname"] = planned
+    doctype = values.get("dt")
+    for later in run.steps[step.number :]:
+        if later.status == plans.PENDING and about_doctype(later.arguments, doctype):
+            later.arguments = with_field_renamed(later.arguments, planned, made)
+    edited = []
+    for plan_step in plan_steps(plan):
+        changed = False
+        for row in plan_step.changes:
+            proposed = frappe.parse_json(row.arguments)
+            if row.status not in TO_DO or not about_doctype(proposed, doctype):
+                continue
+            if (renamed := with_field_renamed(proposed, planned, made)) != proposed:
+                row.arguments = json.dumps(renamed, indent=1, ensure_ascii=False)
+                edited.append(label(plan_step, row))
+                changed = True
+        if changed:
+            plan_step.flags.from_runner = True
+            plan_step.save()
+    if edited:
+        step.result["now_used_by"] = ", ".join(edited)
 
 
 def _recovered(run: plans.Plan, step: plans.Step, info: dict) -> bool:
