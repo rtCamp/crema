@@ -291,7 +291,8 @@
     progress: null, // a section's run as it goes: { done, of }
     loading: false,
     notice: null, // [text, tone]: what came of the last call
-    composing: null, // what the user is writing to the AI: { step or requirement, kind, text }
+    composing: null, // what the user is writing to the AI: { step or requirement, kind, text, error }
+    sent: "", // the step or requirement the user last wrote to the AI about (noteKey)
     tab: "sections", // sections, requirements or by_hand
     filter: { text: "", kind: "", state: "" }, // what the tab shows of its list
   };
@@ -570,6 +571,7 @@
   // ({ requirement }: cover).
   function compose(about, kind) {
     view.composing = { ...about, kind, text: "" };
+    view.sent = "";
     if (about.step) opened["step:" + about.step] = true;
     render();
   }
@@ -591,21 +593,23 @@
   }
 
   // Send what the user wrote to the chat, as their message, for the AI to answer, or to revise the
-  // plan. A draft the AI is to change is no longer approved here: it shows it again.
+  // plan. A draft the AI is to change is no longer approved here: it shows it again. What came of
+  // it is shown where they wrote it, which may be far down the plan from the notice.
   async function sendNote(plan, message) {
     const note = view.composing;
     const text = note.text.trim();
     if (!text && note.kind !== "cover") return;
-    Object.assign(view, { busy: L.sending, notice: null });
+    note.error = "";
+    view.busy = L.sending;
     render();
     const sent = await sendMessage(message(text));
     view.busy = "";
     if (!sent) {
-      view.notice = [L.send_failed, "failed"];
+      note.error = L.send_failed;
       return render();
     }
     view.composing = null;
-    view.notice = [L.sent, "done"];
+    view.sent = noteKey(note);
     if (note.kind !== "ask" && plan.draft && view.ask) {
       stopTimer();
       Object.assign(view, { ask: null, notice: [L.sent_draft, "done"] });
@@ -613,19 +617,17 @@
     render();
   }
 
-  // MCP Apps' ui/message, whose content is one block; a client that takes a list of them is tried
-  // with one too. A client that has no chat to send to, or a user who doesn't allow it, refuses it.
+  // The step or requirement a note is about.
+  function noteKey(note) {
+    return note.step ? "step:" + note.step : "requirement:" + note.requirement;
+  }
+
+  // MCP Apps' ui/message, whose content is a list of blocks. A client that has no chat to send to,
+  // or a user who doesn't allow it, refuses it, with an error or a result that says so.
   async function sendMessage(text) {
-    const block = { type: "text", text };
     try {
-      await request("ui/message", { role: "user", content: block });
-      return true;
-    } catch (error) {
-      if (!/format/i.test(error.message)) return false;
-    }
-    try {
-      await request("ui/message", { role: "user", content: [block] });
-      return true;
+      const result = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+      return !result.isError;
     } catch (error) {
       return false;
     }
@@ -727,7 +729,9 @@
     if (plan.draft) return [L.draft_badge, ""];
     const sections = plan.sections || [];
     if (sections.some((section) => section.running)) return [VALUES.Running || "", "working"];
-    if (sections.every((section) => section.state === "Done")) return [L.done, "done"];
+    if (sections.every((section) => section.state === "Done")) {
+      return sections.every((section) => sectionState(section) === "Done") ? [L.done, "done"] : [L.rest_by_hand, "info"];
+    }
     if (plan.prerequisites && !plan.prerequisites.met) return [L.setup_first, "pending"];
     return [L.ready, "info"];
   }
@@ -951,12 +955,12 @@
   function renderStages(plan, index) {
     const sections = plan.sections || [];
     $("stages").hidden = sections.length < 2;
-    const done = sections.filter((section) => section.state === "Done").length;
+    const done = sections.filter((section) => sectionState(section) === "Done").length;
     $("stages").setAttribute("aria-label", plan.draft ? L.sections_in_order : format(L.sections_done, done, sections.length));
     $("stages").replaceChildren(...sections.map((section) => {
       const steps = index.steps.filter((item) => item.section === section);
       const failed = steps.some((item) => item.state === "attention");
-      const state = section.running ? "Running" : section.state;
+      const state = sectionState(section);
       const node = button("", "stage", () => jump("section:" + section.section), true);
       node.dataset.tone = plan.draft ? "" : failed ? "failed" : TONES[state] || "";
       node.append(element("span", "dot"), element("span", "", section.section));
@@ -1092,12 +1096,25 @@
     return [shown.size, index.steps.length];
   }
 
+  // Where a section stands, for the user. The server's Done means the tools have nothing left to
+  // apply in it, but steps by hand or by a developer may be left, which the view can't tell are
+  // done: such a section is Applied when it had changes, or else Manual or Needs development.
+  function sectionState(section) {
+    if (section.running) return "Running";
+    if (section.state !== "Done") return section.state;
+    const live = (section.steps || []).filter((step) => step.status !== "Skipped");
+    const left = live.filter((step) => step.kind !== "Change");
+    if (!left.length) return "Done";
+    if (live.some((step) => step.kind === "Change")) return "Applied";
+    return left.some((step) => step.kind === "Manual") ? "Manual" : "Needs development";
+  }
+
   // A section: its state, how much of it is applied, how many changes it has to apply, Apply and
   // Skip when it is next, or Carry on while a run of it is going on; then its steps, or those the
   // filters leave.
   function sectionView(section, plan, requirements, steps) {
     const key = "section:" + section.section;
-    const state = section.running ? "Running" : section.state;
+    const state = sectionState(section);
     // A draft is there to be read, and a filtered list to be seen: their sections open.
     const fold = foldable(key, plan.draft || section.running || section.state === "Ready", "section", filtering());
     fold.dataset.key = key;
@@ -1159,6 +1176,7 @@
     if (step.instructions) body.append(element("p", "instructions", step.instructions));
     if (step.error) body.append(element("p", "error", step.error));
     body.append(...(step.changes || []).map((change) => changeView(change, step, requirements)));
+    if (view.sent === "step:" + step.step_id) body.append(element("p", "note done", L.sent));
     if (view.composing && view.composing.step === step.step_id) body.append(stepComposer(step, plan));
     else if (plan.may_change) body.append(stepActions(step, section, plan));
     fold.append(body);
@@ -1204,6 +1222,7 @@
       chips.append(...steps.map(stepChip));
       card.append(chips);
     }
+    if (view.sent === "requirement:" + id) card.append(element("p", "note done", L.sent));
     if (view.composing && view.composing.requirement === id) {
       const send = () => sendNote(plan, (text) => coverMessage(requirement, plan, text));
       card.append(composer(format(L.cover_placeholder, id), L.send_change, send, true));
@@ -1290,7 +1309,9 @@
     }, true);
     const buttons = element("div", "buttons");
     buttons.append(send, cancel);
-    box.append(input, buttons);
+    box.append(input);
+    if (note.error) box.append(element("p", "error", note.error));
+    box.append(buttons);
     // Kept where the user was writing, whenever the view is drawn again, unless they are typing in
     // the search.
     const writing = !note.shown || Boolean(document.activeElement && document.activeElement.closest(".composer"));

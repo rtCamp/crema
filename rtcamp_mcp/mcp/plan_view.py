@@ -85,6 +85,8 @@ def view_labels() -> dict:
         "pending": _("Needs your approval"),
         "setup_first": _("Set up first"),
         "ready": _("Ready to apply"),
+        # Every change applied, with steps by hand or by a developer left.
+        "rest_by_hand": _("Rest by hand"),
         "done": _("Done"),
         "failed": _("Not done"),
         "preparing": _("Preparing…"),
