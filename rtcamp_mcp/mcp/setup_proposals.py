@@ -360,8 +360,9 @@ def create_state(tool: MCPTool, change: str, arguments: dict, named: dict) -> tu
     """What a create would do: New, or Exists when the record is there already with its values.
     Raises if another change of the plan makes a record of the same name."""
     doctype, values = arguments["doctype"], arguments.get("values") or {}
+    set_form_filled = arguments.get("set_form_filled")
     # The values fit, before a record with them is looked for.
-    check_planned_values(doctype, values, create=True)
+    check_planned_values(doctype, values, create=True, set_form_filled=set_form_filled)
     meta = get_meta_for_mcp(doctype)
     values = checked_fieldname(meta, values)
     name = planned_name(meta, values, arguments.get("name"))
@@ -369,10 +370,10 @@ def create_state(tool: MCPTool, change: str, arguments: dict, named: dict) -> tu
         if earlier := named.get((meta.name, name)):
             frappe.throw(_("{0} makes {1} {2} already.").format(earlier, _(meta.name), name))
         named[(meta.name, name)] = change
-    found = record_there(meta, values, name)
+    found = record_there(meta, values, name, set_form_filled)
     if not found and name and meta.name == CUSTOM_FIELD:
         # The field may be there with these values under a fieldname of its own.
-        found = record_there(meta, values, None)
+        found = record_there(meta, values, None, set_form_filled)
     if found:
         return SITE_EXISTS, found
     tool.preview(**arguments)
@@ -395,12 +396,12 @@ def planned_name(meta: Meta, values: dict, name: str | None) -> str | None:
     return None
 
 
-def record_there(meta: Meta, values: dict, name: str | None) -> str | None:
+def record_there(meta: Meta, values: dict, name: str | None, set_form_filled: list[str] | None = None) -> str | None:
     """The record a create would make that is there already, with every value the create sets but
     its tables', or None. Raises if a record has the name it would get, with other values."""
     filters = [
         [fieldname, "=", value]
-        for fieldname, value in form_filled(meta, values)[0].items()
+        for fieldname, value in form_filled(meta, values, set_form_filled)[0].items()
         if _comparable(meta, fieldname, value)
     ]
     if name:

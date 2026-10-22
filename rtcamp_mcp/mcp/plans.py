@@ -41,7 +41,7 @@ from frappe import _
 from frappe.model import table_fields
 
 from rtcamp_mcp.mcp.access import arguments_schema, check_arguments, with_message
-from rtcamp_mcp.mcp.changes import form_filled, left_out_note
+from rtcamp_mcp.mcp.changes import form_filled, left_out_note, set_form_filled_note
 from rtcamp_mcp.mcp.confirm import confirmation_id
 from rtcamp_mcp.mcp.log import current_call
 from rtcamp_mcp.mcp.preview import as_text, make_preview, make_table
@@ -227,9 +227,13 @@ def _uses_preview(tool: MCPTool, arguments: dict, summary: str | None, uses: lis
     checked when it runs."""
     doctype = arguments.get("doctype")
     meta = get_meta_for_mcp(doctype) if isinstance(doctype, str) else None
-    left_out = []
+    # Said in the note, with the values it sets, rather than listed.
+    named = arguments.get("set_form_filled")
+    arguments = {key: value for key, value in arguments.items() if key != "set_form_filled"}
+    left_out, named_note = [], None
     if meta and isinstance(arguments.get("values"), dict):
-        values, left_out = form_filled(meta, arguments["values"])
+        values, left_out = form_filled(meta, arguments["values"], named)
+        named_note = set_form_filled_note(meta, values, named)
         arguments = {**arguments, "values": values}
     details, tables = [], []
     for key, value in arguments.items():
@@ -246,6 +250,8 @@ def _uses_preview(tool: MCPTool, arguments: dict, summary: str | None, uses: lis
     note = _("Checked in full when it runs, since it uses the result of step {0}.").format(
         ", ".join(str(used) for used in uses)
     )
+    if named_note:
+        note = named_note + " " + note
     if left_out:
         note += " " + left_out_note(left_out)
     values = arguments.get("values")

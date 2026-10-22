@@ -201,6 +201,67 @@ class TestDocumentTools(IntegrationTestCase):
         self.confirm("update_document", **update)
         self.assertEqual(frappe.db.get_value(ORDER, name, ["amount", "computed"]), (4, None))
 
+    def test_the_ai_sets_a_field_the_form_fills_in_where_it_names_it(self):
+        # Reference Type is hidden and read-only, as the form's script fills it in, but Reference Name
+        # names a record only with it.
+        row = {"item": "Bolt", "ref_name": CLERK, "ref_doctype": "User"}
+        create = {
+            "doctype": ORDER,
+            "values": {"customer_name": "Linked", "computed": "kept", "items": [row]},
+            "set_form_filled": ["ref_doctype", "computed"],
+        }
+        preview = self.ask("create_document", **create)["preview"]
+        self.assertEqual(
+            preview["note"],
+            "Set, though the form fills them in itself: Computed: kept; Items row 1: Reference Type: User. "
+            "It is saved as a Draft, to be submitted later.",
+        )
+        name = self.confirm("create_document", **create)["name"]
+        self.assertEqual(frappe.db.get_value(ORDER, name, "computed"), "kept")
+        self.assertEqual(
+            frappe.db.get_value(ORDER_ITEM, {"parent": name}, ["ref_doctype", "ref_name"]), ("User", CLERK)
+        )
+
+        # Not named, it is left out as ever, and the link is refused, saying what to do.
+        self.refused(
+            "create_document",
+            "Items row 1: Reference Name needs Reference Type (ref_doctype), the DocType of the record it names, "
+            "which the form fills in itself: give ref_doctype with it, and name it in set_form_filled.",
+            doctype=ORDER,
+            values={"customer_name": "Not named", "items": [row]},
+        )
+        # A record that isn't of that DocType is refused, as any link to one that doesn't exist.
+        wrong = {"item": "Bolt", "ref_name": "nobody@example.com", "ref_doctype": "User"}
+        self.refused(
+            "create_document",
+            "Could not find",
+            doctype=ORDER,
+            values={"customer_name": "Wrong", "items": [wrong]},
+            set_form_filled=["ref_doctype"],
+        )
+
+    def test_naming_a_field_never_sets_one_the_user_may_not(self):
+        # A password, a field at a permission level the user can't write, and a name that isn't a field.
+        self.refused(
+            "create_document",
+            "pin can't be set through the AI assistant.",
+            "You are not allowed to set Secret (secret).",
+            f"set_form_filled names nothing_here, which isn't a field of {ORDER} or its tables.",
+            doctype=ORDER,
+            values={"customer_name": "Sneaky", "pin": "1234", "secret": "x"},
+            set_form_filled=["pin", "secret", "nothing_here"],
+        )
+        # Where an admin keeps these fields from the AI, naming one is refused.
+        with patch("rtcamp_mcp.mcp.changes.form_filled_allowed", return_value=False):
+            self.refused(
+                "create_document",
+                "You are not allowed to set fields the form fills in itself through the AI assistant.",
+                doctype=ORDER,
+                values={"customer_name": "Kept out", "computed": "x"},
+                set_form_filled=["computed"],
+            )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["in", ["Sneaky", "Kept out"]]}))
+
     def test_describe_doctype_says_what_the_form_fills_in(self):
         fields = {field["fieldname"]: field for field in self.ask("describe_doctype", doctype=ORDER)["fields"]}
         self.assertEqual(fields["status"]["default"], "Open")
@@ -432,6 +493,27 @@ class TestDocumentTools(IntegrationTestCase):
         doc = frappe.get_doc(ORDER, name)
         self.assertEqual(doc.amount, 10)
         self.assertEqual(sorted((row.item, row.qty) for row in doc.items), [("Bolt", 4), ("Nut", 1)])
+
+    def test_an_undo_puts_back_the_values_the_form_fills_in(self):
+        name = make_order("Linked rows", items=[("Bolt", 1), ("Nut", 2)], amount=1)
+        bolt, nut = frappe.get_all(ORDER_ITEM, {"parent": name}, pluck="name", order_by="idx")
+        frappe.db.set_value(ORDER_ITEM, bolt, {"ref_doctype": "User", "ref_name": CLERK})
+        frappe.db.set_value(ORDER, name, "computed", "before")
+        frappe.db.commit()  # nosemgrep
+        result = self.confirm(
+            "update_document",
+            doctype=ORDER,
+            name=name,
+            values={"computed": "after", "items": [{"name": nut, "ref_doctype": "User", "ref_name": CLERK}]},
+            remove_rows={"items": [bolt]},
+            set_form_filled=["computed", "ref_doctype"],
+        )
+        self.undo(result)
+        # The values the update set, and the row it removed, with the DocType its link names.
+        doc = frappe.get_doc(ORDER, name)
+        self.assertEqual(doc.computed, "before")
+        rows = sorted((row.item, row.ref_doctype, row.ref_name) for row in doc.items)
+        self.assertEqual(rows, [("Bolt", "User", CLERK), ("Nut", None, None)])
 
     def test_nothing_is_undone_once_the_record_has_changed(self):
         name = make_order("Edited")
@@ -808,6 +890,22 @@ def make_doctypes() -> None:
                 {"fieldname": "item", "label": "Item", "fieldtype": "Data", "reqd": 1, "in_list_view": 1},
                 {"fieldname": "qty", "label": "Qty", "fieldtype": "Int", "in_list_view": 1},
                 {"fieldname": "lock_code", "label": "Lock Code", "fieldtype": "Password"},
+                # A Dynamic Link whose DocType the form's script fills in, as Accounting Dimension's
+                # Dimension Defaults rows' is.
+                {
+                    "fieldname": "ref_doctype",
+                    "label": "Reference Type",
+                    "fieldtype": "Link",
+                    "options": "DocType",
+                    "hidden": 1,
+                    "read_only": 1,
+                },
+                {
+                    "fieldname": "ref_name",
+                    "label": "Reference Name",
+                    "fieldtype": "Dynamic Link",
+                    "options": "ref_doctype",
+                },
             ],
         }
     ).insert(ignore_permissions=True)

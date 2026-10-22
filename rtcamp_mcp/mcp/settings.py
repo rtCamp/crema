@@ -77,6 +77,17 @@ def planner_enabled() -> bool:
     return bool(cint(settings.get("enable_planner")))
 
 
+def form_filled_allowed() -> bool:
+    """Whether the AI may set a field the form fills in itself where it names it, as a change needs
+    (see changes.py): unless an admin keeps such fields from it in MCP Settings. Allowed until they do,
+    and on a site not yet migrated since the switch was added."""
+    try:
+        settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
+    except frappe.DoesNotExistError:
+        return True
+    return not cint(settings.get("keep_form_filled_fields"))
+
+
 def listed(fieldname: str) -> list:
     """The rows of the list `fieldname` in MCP Settings, or none if the DocType is not installed yet."""
     try:

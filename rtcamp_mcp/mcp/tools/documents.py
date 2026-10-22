@@ -34,6 +34,7 @@ from rtcamp_mcp.mcp.changes import (
     record_name,
     record_version,
     removed_note,
+    set_form_filled_note,
     update_undone,
     values_preview,
     writable_document,
@@ -279,7 +280,9 @@ class CreateDocument(MCPTool):
     name = "create_document"
     kind = "write"
 
-    def execute(self, doctype: str, values: dict, name: str | None = None) -> dict:
+    def execute(
+        self, doctype: str, values: dict, name: str | None = None, set_form_filled: list[str] | None = None
+    ) -> dict:
         """
         Args:
             doctype: The DocType, e.g. "Task".
@@ -287,26 +290,38 @@ class CreateDocument(MCPTool):
                 a table a list of rows.
             name: The new record's name, only for a DocType describe_doctype marks named_by_hand, such
                 as "Client Script": a short one that says what it is, e.g. "Sales Invoice - Require PO".
+            set_form_filled: Fields the form fills in itself (read-only, hidden or fetched), in the record
+                or its rows, whose values given are set rather than left out: only those the save needs,
+                as the form's script would set them, e.g. ["reference_document"].
         """
-        doc = new_document(doctype, values, name)
+        doc = new_document(doctype, values, name, set_form_filled)
         # A record named by hand gets the name new_document() checked; any other, the ERP's.
         doc.insert(set_name=doc.name if named_by_hand(doc.meta) else None)
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
-    def check_planned(self, doctype: str | None = None, values: dict | None = None, name: str | None = None) -> None:
+    def check_planned(
+        self,
+        doctype: str | None = None,
+        values: dict | None = None,
+        name: str | None = None,
+        set_form_filled: list[str] | None = None,
+    ) -> None:
         if doctype:
-            check_planned_values(doctype, values or {}, create=True)
+            check_planned_values(doctype, values or {}, create=True, set_form_filled=set_form_filled)
             # A name from an earlier step's result is given as None, and checked when the step runs.
             if name is not None:
                 new_name(get_meta_for_mcp(doctype), name)
 
-    def preview(self, doctype: str, values: dict, name: str | None = None) -> dict:
-        doc = new_document(doctype, values, name)
-        values, left_out = form_filled(doc.meta, checked_fieldname(doc.meta, values))
+    def preview(
+        self, doctype: str, values: dict, name: str | None = None, set_form_filled: list[str] | None = None
+    ) -> dict:
+        doc = new_document(doctype, values, name, set_form_filled)
+        values, left_out = form_filled(doc.meta, checked_fieldname(doc.meta, values), set_form_filled)
         details, tables = values_preview(doc.meta, values)
         draft = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
-        note = _notes(draft, created_note(doc), left_out_note(left_out))
+        named = set_form_filled_note(doc.meta, values, set_form_filled)
+        note = _notes(named, draft, created_note(doc), left_out_note(left_out))
         subject = doc.name if named_by_hand(doc.meta) else new_record_subject(doc.meta, values)
         return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables, subject)
 
@@ -335,7 +350,12 @@ class UpdateDocument(MCPTool):
     kind = "write"
 
     def execute(
-        self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
+        self,
+        doctype: str,
+        values: dict,
+        name: str | None = None,
+        remove_rows: dict[str, list[str]] | None = None,
+        set_form_filled: list[str] | None = None,
     ) -> dict:
         """
         Args:
@@ -344,25 +364,36 @@ class UpdateDocument(MCPTool):
                 name changes that row, and one without is added.
             name: The record's ID. Left out for a settings page.
             remove_rows: Rows to delete, by table fieldname, e.g. {"items": ["a1b2c3"]}.
+            set_form_filled: Fields the form fills in itself (read-only, hidden or fetched), in the record
+                or its rows, whose values given are set rather than left out: only those the save needs,
+                as the form's script would set them, e.g. ["reference_document"].
         """
         name = record_name(doctype, name)
         before = frappe.get_doc(doctype, name)
-        values = form_filled(before.meta, values)[0]
-        doc = changed_document(doctype, name, values, remove_rows)[0]
+        values = form_filled(before.meta, values, set_form_filled)[0]
+        doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
         remember_undo(
             doctype=doc.doctype,
             name=doc.name,
             modified=record_version(doc.doctype, doc.name),
-            **update_undone(before, doc, values, remove_rows),
+            **update_undone(before, doc, values, remove_rows, set_form_filled),
         )
         return _result(doc)
 
     def preview(
-        self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
+        self,
+        doctype: str,
+        values: dict,
+        name: str | None = None,
+        remove_rows: dict[str, list[str]] | None = None,
+        set_form_filled: list[str] | None = None,
     ) -> dict:
-        doc, details, tables = changed_document(doctype, record_name(doctype, name), values, remove_rows)
-        note = left_out_note(form_filled(doc.meta, values)[1])
+        doc, details, tables = changed_document(
+            doctype, record_name(doctype, name), values, remove_rows, set_form_filled
+        )
+        kept, left_out = form_filled(doc.meta, values, set_form_filled)
+        note = _notes(set_form_filled_note(doc.meta, kept, set_form_filled), left_out_note(left_out))
         return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, note, tables)
 
     def version(self, doctype: str, name: str | None = None, **arguments) -> str:
@@ -374,22 +405,41 @@ class UpdateDocument(MCPTool):
         values: dict | None = None,
         name: str | None = None,
         remove_rows: dict[str, list[str]] | None = None,
+        set_form_filled: list[str] | None = None,
     ) -> None:
         if not doctype:
             return
         # A settings page has no name; any other record's may be one an earlier step makes.
         single = get_meta_for_mcp(doctype).issingle
-        check_planned_values(doctype, values or {}, doctype if single else name, remove_rows)
+        check_planned_values(
+            doctype, values or {}, doctype if single else name, remove_rows, set_form_filled=set_form_filled
+        )
 
-    def undo_preview(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
+    def undo_preview(
+        self,
+        doctype: str,
+        name: str,
+        modified: str,
+        values: dict,
+        remove_rows: dict | None,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
         check_unchanged(doctype, name, modified)
-        doc, details, tables = changed_document(doctype, name, values, remove_rows)
+        doc, details, tables = changed_document(doctype, name, values, remove_rows, set_form_filled)
         note = _("This undoes the update: it puts back the values it had before.")
         return make_preview(_("Restore {0}").format(_(doctype)), record_of(doc), details, note, tables)
 
-    def undo(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
+    def undo(
+        self,
+        doctype: str,
+        name: str,
+        modified: str,
+        values: dict,
+        remove_rows: dict | None,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
         check_unchanged(doctype, name, modified)
-        doc = changed_document(doctype, name, values, remove_rows)[0]
+        doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
         return _result(doc)
 

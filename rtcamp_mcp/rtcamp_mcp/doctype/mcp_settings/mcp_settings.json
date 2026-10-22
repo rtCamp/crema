@@ -21,6 +21,7 @@
   "confirmation_seconds",
   "max_plan_steps",
   "plan_idle_minutes",
+  "keep_form_filled_fields",
   "read_only_doctypes",
   "planner_only_doctypes",
   "hidden_tab",
@@ -138,6 +139,13 @@
    "reqd": 1
   },
   {
+   "default": "0",
+   "description": "Normally the AI may set a field the form fills in itself (read-only, hidden or fetched) when a change needs it, as the form's script would: it names the field, and the preview shows the value apart for the user to approve. Tick to have such values always left out.",
+   "fieldname": "keep_form_filled_fields",
+   "fieldtype": "Check",
+   "label": "Keep Fields the Form Fills In from the AI"
+  },
+  {
    "description": "The AI may read these but never create, change, submit, cancel or delete their records. Settings pages (Single DocTypes) may be listed too, to keep the AI from changing them. MCP Settings itself is always read-only.",
    "fieldname": "read_only_doctypes",
    "fieldtype": "Table MultiSelect",
@@ -198,7 +206,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-21 12:00:00.000000",
+ "modified": "2026-10-22 10:13:58.044611",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Settings",

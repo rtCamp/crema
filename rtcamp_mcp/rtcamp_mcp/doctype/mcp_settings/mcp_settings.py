@@ -39,6 +39,7 @@ class MCPSettings(Document):
         enable_planner: DF.Check
         hidden_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
         hidden_fields: DF.Table[MCPSettingsField]
+        keep_form_filled_fields: DF.Check
         max_client_registrations_per_hour: DF.Int
         max_page_length: DF.Int
         max_plan_steps: DF.Int

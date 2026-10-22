@@ -197,9 +197,13 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
   DocTypes MCP Settings keeps read-only and off MCP Settings itself, off its Planner-only DocTypes
   (Client Script and Server Script, to start with) for users who may not use the planner, and off
-  fields the user couldn't fill in on the form. Settings pages (Singles) are updated like any
-  record, never created or deleted. Then they insert, save, submit, cancel and delete through
-  Frappe, as the user, so its permissions, validations and workflows apply. A tool whose preview
+  fields the user couldn't fill in on the form. A value for a field the form fills in itself is left
+  out, unless the AI names the field in `set_form_filled`, where a change needs what the form's
+  script would set (the tools don't run form scripts): its call, for each change, never a rule in
+  code. The preview shows those values apart, and an admin can keep them from the AI in MCP Settings.
+  Settings pages (Singles) are updated like any record, never created or deleted. Then they
+  insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
+  validations and workflows apply. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it.
 - **Every change a tool makes should be undoable.** In `execute()`, once the change is made, call

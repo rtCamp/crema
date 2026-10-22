@@ -21,6 +21,7 @@ from rtcamp_mcp.tests.test_document_tools import (
     CLERK_ROLE,
     NO_WRITE_ROLE,
     ORDER,
+    ORDER_ITEM,
     OUTSIDER,
     delete_test_records,
     make_doctypes,
@@ -216,6 +217,26 @@ class TestPlans(IntegrationTestCase):
             "in itself: Computed: x.",
         )
         self.assertNotIn("Computed", [detail["label"] for detail in second["details"]])
+
+    def test_a_step_sets_a_field_the_form_fills_in_where_it_names_it(self):
+        # Named in the step's arguments, as for create_document, where its link is to an earlier
+        # step's record.
+        child = create("Linked child", items=[{"item": "Bolt", "ref_doctype": ORDER, "ref_name": "{{step1.name}}"}])
+        child["arguments"]["set_form_filled"] = ["ref_doctype"]
+        steps = [create("Linked parent"), child]
+        second = self.ask("start_plan", steps=steps)["preview"]["steps"][1]
+        self.assertEqual(
+            second["note"],
+            f"Set, though the form fills them in itself: Items row 1: Reference Type: {ORDER}. Checked in full "
+            "when it runs, since it uses the result of step 1.",
+        )
+        self.assertNotIn("Set Form Filled", [detail["label"] for detail in second["details"]])
+        ran = self.run_plan(self.approve(steps))
+        self.assertEqual(ran["status"], "finished", ran.get("message"))
+        parent, made = (step["result"]["name"] for step in ran["steps"])
+        self.assertEqual(
+            frappe.db.get_value(ORDER_ITEM, {"parent": made}, ["ref_doctype", "ref_name"]), (ORDER, parent)
+        )
 
     def test_a_plan_removes_what_links_to_a_record_before_the_record(self):
         # Each step is checked before approval as it will be when it's reached: after the steps before it.
