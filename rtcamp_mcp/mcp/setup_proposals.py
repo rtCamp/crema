@@ -255,7 +255,7 @@ def check_proposal(proposal: Proposal) -> dict:
     ids = {row.requirement_id for row in proposal.plan.requirements}
     steps = {
         step.step_id: frappe._dict(
-            section=step.section, position=step.position, kind=step.kind, changes=len(step.changes)
+            section=step.section, position=step.position, kind=step.kind, status=step.status, changes=len(step.changes)
         )
         for step in proposal.steps
     }

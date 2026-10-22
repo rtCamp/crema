@@ -390,7 +390,13 @@ class TestSetupTools(IntegrationTestCase):
 
     def test_the_plan_view_shows_a_plan_in_full_before_it_is_saved(self):
         first = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup draft"))
-        manual = {"step_id": "S-02", "section": "Orders", "kind": "Manual", "summary": "By hand", "instructions": "Do."}
+        manual = {
+            "step_id": "S-02",
+            "section": "Follow-ups",
+            "kind": "Manual",
+            "summary": "By hand",
+            "instructions": "Do.",
+        }
         plan = {"title": f"{PLAN_TITLE} draft", "requirements": REQUIREMENTS, "sections": SECTIONS}
         frappe.set_user(PLANNER)
         result = call_tool("save_setup_plan", server=get_server(), **plan, steps=[first, manual])
@@ -399,8 +405,8 @@ class TestSetupTools(IntegrationTestCase):
         draft = result["structuredContent"]["view_only"]["draft"]
         self.assertEqual((draft["title"], draft["may_change"]), (plan["title"], True))
         self.assertNotIn("plan", draft)
-        [orders, *_rest] = draft["sections"]
-        saved_first, saved_manual = orders["steps"]
+        orders, _templates, follow_ups = draft["sections"]
+        [saved_first], [saved_manual] = orders["steps"], follow_ups["steps"]
         self.assertEqual(saved_first["changes"][0]["arguments"]["values"], {"customer_name": "Setup draft"})
         self.assertEqual((saved_first["changes"][0]["site_state"], saved_first["saved"]), ("New", False))
         self.assertEqual((saved_manual["kind"], saved_manual["instructions"]), ("Manual", "Do."))
@@ -411,10 +417,47 @@ class TestSetupTools(IntegrationTestCase):
         frappe.set_user(PLANNER)
         revised = call_tool("save_setup_plan", server=get_server(), plan=saved["plan"], drop_steps=["S-02"])
         draft = revised["structuredContent"]["view_only"]["draft"]
-        shown = {item["step_id"]: item for item in draft["sections"][0]["steps"]}
+        shown = {item["step_id"]: item for section in draft["sections"] for item in section["steps"]}
         self.assertEqual(draft["plan"], saved["plan"])
         self.assertEqual((shown["S-01"]["saved"], shown["S-01"].get("revised")), (True, None))
         self.assertEqual((shown["S-02"]["status"], shown["S-02"]["revised"]), ("Skipped", True))
+
+    def test_steps_by_hand_and_for_a_developer_go_last(self):
+        manual = {"kind": "Manual", "summary": "Naming", "instructions": "Set it."}
+        developer = {"kind": "Needs development", "summary": "Sync", "instructions": "Build it."}
+        steps = [
+            step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup by hand first")),
+            {**manual, "step_id": "S-02", "section": "Orders"},
+            {**developer, "step_id": "S-03", "section": "Templates"},
+            step("S-04", "Follow-ups", ORDER, create(ORDER, customer_name="Setup by hand later")),
+        ]
+        self.refused(
+            "save_setup_plan",
+            "Step S-02 is done by hand, so it goes after every step with changes: put it in a section at the end "
+            "of the plan, such as Manual setup.",
+            "Step S-03 is for a developer, so it goes after every step with changes: put it in a section at the "
+            "end of the plan, such as Development.",
+            title=f"{PLAN_TITLE} by hand",
+            requirements=REQUIREMENTS,
+            sections=SECTIONS,
+            steps=steps,
+        )
+        # At the end of the plan, after every section with changes, they are saved.
+        steps = [
+            step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup by hand first")),
+            step("S-02", "Templates", ORDER, create(ORDER, customer_name="Setup by hand later")),
+            {**manual, "step_id": "S-03", "section": "Follow-ups"},
+            {**developer, "step_id": "S-04", "section": "Follow-ups"},
+        ]
+        self.save(*steps)
+        # A step dropped from the plan doesn't count.
+        plan = self.save(
+            step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup kept first")),
+            step("S-02", "Follow-ups", ORDER, create(ORDER, customer_name="Setup dropped")),
+        )["plan"]
+        added = {**manual, "step_id": "S-03", "section": "Follow-ups"}
+        self.refused("save_setup_plan", "Step S-03 is done by hand", plan=plan, steps=[added])
+        self.confirm("save_setup_plan", plan=plan, steps=[added], drop_steps=["S-02"])
 
     def test_a_plan_is_revised_by_its_id_not_saved_again(self):
         saved = self.save(step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup once")))
@@ -452,7 +495,7 @@ class TestSetupTools(IntegrationTestCase):
                 # Uses the record of a change not made yet: checked as far as it can be.
                 create(TEMPLATE, "Setup tools new", subject="{{S-01.1.name}}"),
             ),
-            step("S-03", "Follow-ups", ORDER, update(ORDER, self.kept, amount=1), update(ORDER, self.kept, amount=2)),
+            step("S-03", "Templates", ORDER, update(ORDER, self.kept, amount=1), update(ORDER, self.kept, amount=2)),
             {
                 "step_id": "S-04",
                 "section": "Follow-ups",
@@ -667,7 +710,7 @@ class TestSetupTools(IntegrationTestCase):
             ),
             {
                 "step_id": "S-02",
-                "section": "Orders",
+                "section": "Follow-ups",
                 "kind": "Manual",
                 "target_doctype": ORDER,
                 "summary": "Naming",
@@ -681,9 +724,9 @@ class TestSetupTools(IntegrationTestCase):
             "Before any section is applied, the user needs:\nTo create Client Script, one of these roles:",
             shown["message"],
         )
-        [orders, templates, _follow_ups] = shown["sections"]
+        [orders, templates, follow_ups] = shown["sections"]
         self.assertEqual((orders["state"], orders["to_do"], templates["description"]), ("Ready", 1, "Mail"))
-        script_step, manual = orders["steps"]
+        [script_step], [manual] = orders["steps"], follow_ups["steps"]
         self.assertEqual(
             script_step["changes"],
             [{"change": "S-01", "tool": "create_document", "site_state": "Not checked", "status": "Proposed"}],

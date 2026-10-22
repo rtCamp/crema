@@ -6,9 +6,11 @@ A step of a setup plan (see mcp/setup_plans.py): changes to records of one DocTy
 the plan, or work the planner only describes, by hand (Manual) or by a developer (Needs development).
 
 What may be saved is checked here, whoever saves it, the planner's tools or someone in Desk: each
-change's arguments, the requirements it names, and the earlier steps whose records it uses. Whether a
-change can be made on the site is checked by its tool's preview, when the plan is saved and again
-when it runs. A change that is applied can't be edited or removed until it is reverted.
+change's arguments, the requirements it names, and the earlier steps whose records it uses; and when
+the planner saves a whole plan, that a step done by hand or by a developer comes after every step
+with changes, at the end of the plan, as the consultant does that work once the rest is applied.
+Whether a change can be made on the site is checked by its tool's preview, when the plan is saved and
+again when it runs. A change that is applied can't be edited or removed until it is reverted.
 """
 
 import json
@@ -21,6 +23,8 @@ from frappe.model.document import Document
 from rtcamp_mcp.mcp.setup_plans import (
     APPLIED,
     CHANGE,
+    MANUAL,
+    SKIPPED,
     STEP_ID,
     change_arguments,
     listed_ids,
@@ -86,7 +90,31 @@ class MCPSetupStep(Document):
         self.validate_changes(arguments)
         self.validate_requirements(requirement_ids)
         self.validate_references(arguments, sections, steps)
+        self.validate_place(sections, steps)
         return arguments
+
+    def validate_place(self, sections: list[str], steps: dict | None) -> None:
+        """Refuse a step done by hand or by a developer in a section with changes, or before one:
+        those steps go last. Steps dropped from the plan don't count."""
+        if not steps or self.kind == CHANGE or self.status == SKIPPED:
+            return
+        here = sections.index(self.section)
+        if any(
+            other.kind == CHANGE and other.status != SKIPPED and sections.index(other.section) >= here
+            for step_id, other in steps.items()
+            if step_id != self.step_id and other.section in sections
+        ):
+            if self.kind == MANUAL:
+                message = _(
+                    "Step {0} is done by hand, so it goes after every step with changes: put it in a section "
+                    "at the end of the plan, such as Manual setup."
+                )
+            else:
+                message = _(
+                    "Step {0} is for a developer, so it goes after every step with changes: put it in a "
+                    "section at the end of the plan, such as Development."
+                )
+            frappe.throw(message.format(self.step_id))
 
     def on_trash(self) -> None:
         if applied_steps([self.name]):

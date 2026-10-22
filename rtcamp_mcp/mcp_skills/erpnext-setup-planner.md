@@ -34,7 +34,8 @@ Every requirement ends up met by a step, or as a question to the user, a Manual 
 
 ## Sections
 
-- Order sections so each record is made before what uses it. One order that works: Settings, Masters, Custom Fields, Property Setters, Scripts, Workflows, Email Templates, Notifications, Print Formats, then Manual steps. A setting that links to a new master goes after that master, in Masters or later. Or group by area of the business (Selling, Buying, Stock), keeping that order within each and across them.
+- Order sections so each record is made before what uses it. One order that works: Settings, Masters, Custom Fields, Property Setters, Scripts, Workflows, Email Templates, Notifications, Print Formats. A setting that links to a new master goes after that master, in Masters or later. Or group by area of the business (Selling, Buying, Stock), keeping that order within each and across them.
+- Steps done by hand and for a developer always go last, after every section with changes: a Manual setup section, then a Development section. So too when the requirements come in phases or areas: name the last sections for them, such as "Phase I – Manual setup", but keep them at the end.
 - One step per DocType customised and per kind of change in a section, such as "Sales Invoice: 4 Custom Fields" and "Sales Order: 2 Custom Fields".
 
 ## Writing each change
