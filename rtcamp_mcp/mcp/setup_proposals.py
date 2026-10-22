@@ -9,11 +9,12 @@ order. A step's changes are matched by their place in it: one that is applied st
 the others may be changed, added or removed. A dropped step stays in the plan, its changes skipped.
 
 The plan is checked as a whole before any of it is saved: each step as its DocType checks it, in the
-plan as it will be (MCPSetupStep.check_in_plan), then, in the order they are applied, each change
-still to be applied as its tool checks it, on the site as it is now (site_states). Every problem is
-listed at once, by the change it is in, e.g. "S-07.2: ...". What each change would do there is kept
-on its row as its site_state: make a record (New), change one (Change), or nothing, as the record is
-there already with its values (Exists), which is then never applied. A change that uses a record an
+plan as it will be (MCPSetupStep.check_in_plan), and each step done by hand the call gives as a
+guide to follow (validate_guide), then, in the order they are applied, each change still to be
+applied as its tool checks it, on the site as it is now (site_states). Every problem is listed at
+once, by the change it is in, e.g. "S-07.2: ...". What each change would do there is kept on its row
+as its site_state: make a record (New), change one (Change), or nothing, as the record is there
+already with its values (Exists), which is then never applied. A change that uses a record an
 earlier change makes is checked as far as it can be before that record is made, as a step of a
 plans.py plan is. A change to a DocType the user may not change yet is left unchecked, its
 site_state empty: it is among the plan's prerequisites (setup_runs.plan_prerequisites), and is
@@ -263,6 +264,9 @@ def check_proposal(proposal: Proposal) -> dict:
     for step in proposal.steps:
         try:
             step.check_in_plan(sections, ids, steps)
+            # Only those the call gives: a step saved before is held to it once it is revised.
+            if step.step_id in proposal.touched:
+                step.validate_guide()
         except frappe.ValidationError as e:
             problems.append(str(with_message(e)))
     if problems:

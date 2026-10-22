@@ -47,6 +47,8 @@ USERS = (PLANNER, NEWCOMER)
 PLAN_TITLE = "rtcamp_mcp setup tools test"
 SECTIONS = [{"section": "Orders"}, {"section": "Templates", "description": "Mail"}, {"section": "Follow-ups"}]
 REQUIREMENTS = [{"requirement_id": "R-01", "requirement": "Orders and templates", "quote": "We need", "page": "2"}]
+# A step done by hand's instructions: a guide to follow.
+GUIDE = "Where: Document Naming Settings.\n1. In Select Transaction, choose Sales Invoice.\n2. Click Update."
 PLANNER_GUIDES = {"setup-plans", "erpnext-setup-planner"}
 PLANNER_GUIDE_PARTS = {
     "setup-plans-applying",
@@ -395,7 +397,7 @@ class TestSetupTools(IntegrationTestCase):
             "section": "Follow-ups",
             "kind": "Manual",
             "summary": "By hand",
-            "instructions": "Do.",
+            "instructions": GUIDE,
         }
         plan = {"title": f"{PLAN_TITLE} draft", "requirements": REQUIREMENTS, "sections": SECTIONS}
         frappe.set_user(PLANNER)
@@ -409,7 +411,7 @@ class TestSetupTools(IntegrationTestCase):
         [saved_first], [saved_manual] = orders["steps"], follow_ups["steps"]
         self.assertEqual(saved_first["changes"][0]["arguments"]["values"], {"customer_name": "Setup draft"})
         self.assertEqual((saved_first["changes"][0]["site_state"], saved_first["saved"]), ("New", False))
-        self.assertEqual((saved_manual["kind"], saved_manual["instructions"]), ("Manual", "Do."))
+        self.assertEqual((saved_manual["kind"], saved_manual["instructions"]), ("Manual", GUIDE))
         self.assertEqual([item["requirement_id"] for item in draft["requirements"]], ["R-01"])
 
         # A revision shows the whole plan, with the steps it gives or drops.
@@ -423,7 +425,7 @@ class TestSetupTools(IntegrationTestCase):
         self.assertEqual((shown["S-02"]["status"], shown["S-02"]["revised"]), ("Skipped", True))
 
     def test_steps_by_hand_and_for_a_developer_go_last(self):
-        manual = {"kind": "Manual", "summary": "Naming", "instructions": "Set it."}
+        manual = {"kind": "Manual", "summary": "Naming", "instructions": GUIDE}
         developer = {"kind": "Needs development", "summary": "Sync", "instructions": "Build it."}
         steps = [
             step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup by hand first")),
@@ -458,6 +460,38 @@ class TestSetupTools(IntegrationTestCase):
         added = {**manual, "step_id": "S-03", "section": "Follow-ups"}
         self.refused("save_setup_plan", "Step S-03 is done by hand", plan=plan, steps=[added])
         self.confirm("save_setup_plan", plan=plan, steps=[added], drop_steps=["S-02"])
+
+    def test_a_step_done_by_hand_is_a_guide_to_follow(self):
+        orders = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup guide"))
+        by_hand = {"step_id": "S-02", "section": "Follow-ups", "kind": "Manual", "summary": "Naming"}
+        developer = {"step_id": "S-03", "section": "Follow-ups", "kind": "Needs development", "summary": "Sync"}
+        developer["instructions"] = "Build a nightly sync of orders."
+        # A paragraph, or actions numbered on one line, is refused. A developer's spec isn't a guide.
+        for instructions in (
+            "In Document Naming Settings, choose Sales Invoice in Select Transaction, then click Update.",
+            "Where: Document Naming Settings.\n1. Choose Sales Invoice. 2. Click Update.",
+        ):
+            self.refused(
+                "save_setup_plan",
+                "Step S-02 is done by hand, so its instructions are a guide to follow: put each action on a "
+                'numbered line of its own, such as "1. In Select Transaction, choose Sales Invoice.", as the part '
+                "erpnext-setup-manual shows.",
+                title=f"{PLAN_TITLE} guide",
+                requirements=REQUIREMENTS,
+                sections=SECTIONS,
+                steps=[orders, {**by_hand, "instructions": instructions}, developer],
+            )
+        plan = self.save(orders, {**by_hand, "instructions": GUIDE}, developer)["plan"]
+
+        # One written in Desk isn't checked, nor held to it when the plan is revised, until it is given.
+        frappe.set_user("Administrator")
+        written = {"step_id": "S-04", "section": "Follow-ups", "kind": "Manual", "summary": "Desk", "position": 4}
+        written["instructions"] = "Set the naming series as the client asks."
+        frappe.get_doc({"doctype": SETUP_STEP_DOCTYPE, "plan": plan, **written}).insert()
+        self.confirm("save_setup_plan", plan=plan, steps=[{**developer, "instructions": "Build an hourly sync."}])
+        self.refused("save_setup_plan", "Step S-04 is done by hand", plan=plan, steps=[written])
+        # Nor when it is dropped.
+        self.confirm("save_setup_plan", plan=plan, drop_steps=["S-04"])
 
     def test_a_plan_is_revised_by_its_id_not_saved_again(self):
         saved = self.save(step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup once")))
@@ -501,7 +535,7 @@ class TestSetupTools(IntegrationTestCase):
                 "section": "Follow-ups",
                 "kind": "Manual",
                 "summary": "Naming",
-                "instructions": "Set it.",
+                "instructions": GUIDE,
             },
         ]
         preview = self.ask(
@@ -714,7 +748,7 @@ class TestSetupTools(IntegrationTestCase):
                 "kind": "Manual",
                 "target_doctype": ORDER,
                 "summary": "Naming",
-                "instructions": "Set it.",
+                "instructions": GUIDE,
             },
         )["plan"]
 
@@ -731,7 +765,7 @@ class TestSetupTools(IntegrationTestCase):
             script_step["changes"],
             [{"change": "S-01", "tool": "create_document", "site_state": "Not checked", "status": "Proposed"}],
         )
-        self.assertEqual((manual["kind"], manual["instructions"]), ("Manual", "Set it."))
+        self.assertEqual((manual["kind"], manual["instructions"]), ("Manual", GUIDE))
         # Done by hand where the plan view links to.
         self.assertEqual(manual["form_url"], get_url_to_list(ORDER))
         self.assertNotIn("requirements", shown)

@@ -8,12 +8,14 @@ the plan, or work the planner only describes, by hand (Manual) or by a developer
 What may be saved is checked here, whoever saves it, the planner's tools or someone in Desk: each
 change's arguments, the requirements it names, and the earlier steps whose records it uses; and when
 the planner saves a whole plan, that a step done by hand or by a developer comes after every step
-with changes, at the end of the plan, as the consultant does that work once the rest is applied.
+with changes, at the end of the plan, as the consultant does that work once the rest is applied, and
+that each step done by hand it gives is a guide to follow, its actions on numbered lines.
 Whether a change can be made on the site is checked by its tool's preview, when the plan is saved and
 again when it runs. A change that is applied can't be edited or removed until it is reverted.
 """
 
 import json
+import re
 from collections import Counter
 
 import frappe
@@ -37,6 +39,9 @@ from rtcamp_mcp.mcp.setup_plans import (
 )
 from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
 from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
+
+# A line of a guide that is one of its actions, e.g. "1. In Select Transaction, choose Sales Invoice."
+GUIDE_ACTION = re.compile(r"^\s*\d+[.)]\s+\S", re.MULTILINE)
 
 
 class MCPSetupStep(Document):
@@ -115,6 +120,20 @@ class MCPSetupStep(Document):
                     "section at the end of the plan, such as Development."
                 )
             frappe.throw(message.format(self.step_id))
+
+    def validate_guide(self) -> None:
+        """Refuse a step done by hand whose instructions aren't a guide to follow, each action on a
+        numbered line of its own, as the planner writes them. Those written in Desk aren't checked."""
+        if self.kind != MANUAL or self.status == SKIPPED:
+            return
+        if len(GUIDE_ACTION.findall(self.instructions or "")) < 2:
+            frappe.throw(
+                _(
+                    "Step {0} is done by hand, so its instructions are a guide to follow: put each action on a "
+                    'numbered line of its own, such as "1. In Select Transaction, choose Sales Invoice.", as the '
+                    "part erpnext-setup-manual shows."
+                ).format(self.step_id)
+            )
 
     def on_trash(self) -> None:
         if applied_steps([self.name]):

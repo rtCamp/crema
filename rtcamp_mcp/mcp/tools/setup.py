@@ -85,7 +85,10 @@ STEP_SCHEMA = {
         "requirement_ids": {"type": "array", "items": {"type": "string"}},
         "instructions": {
             "type": "string",
-            "description": "For a step that isn't a Change: what to do, step by step, or what to build.",
+            "description": "For a step that isn't a Change. Manual: a guide to follow in the ERP, in plain text, a line "
+            'each: "Before you start: …" when something is needed first, "Where: …", each action on a numbered line '
+            'of its own ("1. In Select Transaction, choose Sales Invoice."), fields and buttons by their labels and '
+            'the exact values, then "Done when: …". Needs development: what to build, ending "Works when: …".',
         },
     },
     "required": ["step_id", "section", "kind", "summary"],

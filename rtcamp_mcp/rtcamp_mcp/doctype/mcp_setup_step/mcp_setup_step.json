@@ -126,7 +126,7 @@
    "label": "Instructions"
   },
   {
-   "description": "For a Manual step, what to do by hand. For one that needs development, what to build.",
+   "description": "For a Manual step, a guide to what to do by hand, each action on a numbered line. For one that needs development, what to build.",
    "fieldname": "instructions",
    "fieldtype": "Markdown Editor",
    "label": "Instructions",
@@ -140,7 +140,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-21 20:00:00.000000",
+ "modified": "2026-10-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Setup Step",

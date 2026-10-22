@@ -107,7 +107,13 @@
   .composer { display: flex; flex-direction: column; gap: 8px; }
   .composer textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); font: inherit; font-size: 13px; resize: vertical; }
   .composer textarea:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
-  .instructions { margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* A step's instructions, as the guide they are written as. */
+  .instructions { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .instructions p, .instructions ol, .instructions ul { margin: 0; }
+  .instructions ol, .instructions ul { padding-left: 22px; }
+  .instructions li + li { margin-top: 4px; }
+  .instructions li::marker { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+  .instructions strong { font-weight: var(--font-weight-semibold); }
   .change { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--color-border-primary); }
   .change:first-child { padding-top: 0; border-top: 0; }
   .change-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
@@ -1173,7 +1179,7 @@
       const text = format(L.open_record, step.target_doctype, L.site);
       body.append(formLink(text, step.form_url, text));
     }
-    if (step.instructions) body.append(element("p", "instructions", step.instructions));
+    if (step.instructions) body.append(guide(step.instructions));
     if (step.error) body.append(element("p", "error", step.error));
     body.append(...(step.changes || []).map((change) => changeView(change, step, requirements)));
     if (view.sent === "step:" + step.step_id) body.append(element("p", "note done", L.sent));
@@ -1182,6 +1188,35 @@
     fold.append(body);
     item.append(fold);
     return item;
+  }
+
+  // Instructions laid out as the guide they are written as: numbered lines as a numbered list, lines
+  // starting "- " as a list, and a line starting with a label, such as "Where:" or "Done when:", with
+  // the label in bold. Instructions written otherwise show as they are.
+  function guide(text) {
+    const box = element("div", "instructions");
+    let list = null;
+    for (const line of String(text).split("\n")) {
+      const numbered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
+      const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+      if (numbered || bullet) {
+        const tag = numbered ? "ol" : "ul";
+        if (!list || list.localName !== tag) {
+          list = box.appendChild(element(tag));
+          // Numbered on from where it left off, after a line between.
+          if (numbered) list.start = Number(numbered[1]);
+        }
+        list.append(element("li", "", numbered ? numbered[2] : bullet[1]));
+        continue;
+      }
+      if (!line.trim()) continue;
+      list = null;
+      const labelled = /^\s*([A-Z][\w'’]*(?: [\w'’]+){0,2}):(?:\s+(.*))?$/.exec(line);
+      const paragraph = element("p", "", labelled ? undefined : line.trim());
+      if (labelled) paragraph.append(element("strong", "", labelled[1] + ":"), labelled[2] ? " " + labelled[2] : "");
+      box.append(paragraph);
+    }
+    return box;
   }
 
   function renderRequirements(plan, index) {

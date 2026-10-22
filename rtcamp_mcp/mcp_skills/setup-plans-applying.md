@@ -12,7 +12,7 @@ part_of: setup-plans
 - A change that makes a Custom Field returns its fieldname, read back from the field. If it was made under another fieldname than the plan expected, the result says so, and the plan's later changes that used the expected one now use it: tell the user, and use it from then on.
 - If a change fails, the section stops there, and the changes made before it stay. Say which change failed and why. Fix it by calling save_setup_plan with the plan's ID and only that step, whole, then apply the section again for the rest, or revert the section's applied steps: the part erpnext-setup-rollback says what reverting leaves.
 - skip_setup_section skips a section the user doesn't want now. undo_change with its change_id puts it back, until a later section has changes applied.
-- Once every section is applied or skipped, list the Manual and Needs development steps left, with their instructions.
+- Once every section is applied or skipped, list the Manual and Needs development steps left, each with its instructions in full, keeping their numbered lines.
 
 ## Reverting
 
