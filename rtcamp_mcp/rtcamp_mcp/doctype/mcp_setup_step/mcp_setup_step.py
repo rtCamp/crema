@@ -131,7 +131,7 @@ class MCPSetupStep(Document):
                 _(
                     "Step {0} is done by hand, so its instructions are a guide to follow: put each action on a "
                     'numbered line of its own, such as "1. In Select Transaction, choose Sales Invoice.", as the '
-                    "part erpnext-setup-manual shows."
+                    "part frappe-setup-manual shows."
                 ).format(self.step_id)
             )
 

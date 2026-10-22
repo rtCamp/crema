@@ -3,15 +3,15 @@ title: Steps done by hand or by a developer in a setup plan
 type: resource
 description: Use when a setup plan has Manual or Needs development steps, for what makes a step Manual, and how to write its instructions as a step-by-step guide the consultant can follow without working anything out.
 roles: [MCP Planner]
-part_of: erpnext-setup-planner
+part_of: frappe-setup-planner
 ---
-A Manual step is work the consultant does in the ERP by following its instructions alone: a step-by-step guide. Write it so they don't have to work anything out or ask.
+A Manual step is work the consultant does on the site by following its instructions alone: a step-by-step guide. Write it so they don't have to work anything out or ask.
 
 ## What is Manual
 
-- Only what the tools can't do: role permissions (Role Permissions Manager), naming series (Document Naming Settings), uploading files such as a letter head's logo, opening balances, data imports, and installing apps. A record create_document or update_document can make is a Change step, also in accounting and HR, such as a Fiscal Year, Mode of Payment, Shift Type or Sales Taxes and Charges Template.
+- Only what the tools can't do: role permissions (Role Permissions Manager), naming series (Document Naming Settings), uploading files such as a letter head's logo, data imports, installing apps, and what an app does in tools of its own, such as ERPNext's opening balances. A record create_document or update_document can make is a Change step, whichever app it is in.
 - When a change's values are the client's to give, such as a tax rate or a store's hours, ask the user for them. Only if they want to go on without them, make it a Manual step that says what to get from the client.
-- A requirement ERPNext meets as it is, with nothing to set up, is a Manual step that says where the feature is and how to try it.
+- A requirement the site's apps meet as they are, with nothing to set up, is a Manual step that says where the feature is and how to try it.
 
 ## One task a step
 
@@ -20,14 +20,14 @@ A Manual step is work the consultant does in the ERP by following its instructio
 
 ## Its instructions
 
-A guide someone who has never done the task can follow in the ERP, one action at a time. Plain text, without Markdown, a line each, in this order:
+A guide someone who has never done the task can follow on the site, one action at a time. Plain text, without Markdown, a line each, in this order:
 
 - Before you start: what to get from the client, and which steps must be applied first. Left out when there's nothing.
 - Where: the page to open, by the name the search bar finds it under, and the record on it to open, if any.
 - 1., 2., 3.: each action on a numbered line of its own, in the order it is done: choose, type, tick, add a table row, click a button. Each field and button by its label on the form (describe_doctype gives the fields'), with the exact value to enter or choose, and a table row with each of its values. Name records by the names the plan gives them, such as the companies', never "your company". End with what saves the work, such as Save or Submit. save_setup_plan refuses a Manual step without numbered lines.
 - Done when: what to look at to see that it worked.
 
-Write only what to do: not why the tools can't do it, nor fieldnames or anything else of how the ERP works inside. Don't write links: the plan view links to the target_doctype.
+Write only what to do: not why the tools can't do it, nor fieldnames or other internals. Don't write links: the plan view links to the target_doctype.
 
 Example: {"step_id": "S-24", "section": "Manual setup", "kind": "Manual", "target_doctype": "Document Naming Settings", "summary": "Sales Invoice naming series LF-", "requirement_ids": ["R-12"], "instructions": "Before you start: ask the client for their invoice number format, such as LF-2026-00001, and the last number they used.\nWhere: Document Naming Settings.\n1. In Select Transaction, choose Sales Invoice.\n2. In Series List for this Transaction, add LF-.YYYY.-.##### as the first line, so it is the default.\n3. Click Update.\n4. To go on from the client's last number: in Update Series Counter, set Prefix to LF-2026- and Current Value to that number, then click Update Series Number.\nDone when: a new Sales Invoice shows LF-2026- in its Series."}
 

@@ -336,12 +336,13 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   registration (`oauth.register_client`) is open because clients register before anyone signs in;
   it is rate-limited. Any other open endpoint must be added to
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
-- **The planner's ERPNext guide** (`mcp_skills/erpnext-setup-planner.md`, and its parts
-  `erpnext-setup-*.md`) names ERPNext DocTypes, fields and business processes, though standard
-  skills stay generic. Mapping a client's requirements to ERPNext's settings, masters and
-  customisations is what the planner is for, and it is the planner's own guide, only for MCP
-  Planner where the planner is on. Keep its examples ones `save_setup_plan` accepts on a site with
-  ERPNext, and have a consultant review changes.
+- **The planner's part on ERPNext** (`mcp_skills/frappe-setup-erpnext.md`) names ERPNext's
+  settings pages, masters, trees and business processes, though standard skills stay generic. The
+  planner is for any Frappe site, whichever apps it runs, so its guide (`frappe-setup-planner.md`)
+  and other parts (`frappe-setup-*.md`) say how to map requirements on any of them, and the AI
+  reads this part only on a site that runs ERPNext. Their examples use ERPNext's DocTypes: keep
+  them ones `save_setup_plan` accepts on a site with ERPNext, and have a consultant review changes.
+  Parts for other apps are added in Desk, or shipped by the app they are for.
 - **The planner names roles.** Refusals elsewhere say only "not allowed", but a setup plan's
   prerequisites (`setup_runs.plan_prerequisites`) list the roles that would let the user make each
   change, from the DocType's permissions. Only planner users see them, consultants who set the site

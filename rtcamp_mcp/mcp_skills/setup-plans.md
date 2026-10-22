@@ -1,14 +1,14 @@
 ---
 title: Setup plans
 type: resource
-description: Use when the user asks to plan a site's setup from requirements, or to save, show, apply, skip or revert a setup plan (save_setup_plan, show_setup_plan, apply_setup_section, skip_setup_section, revert_setup_step).
+description: Use when the user asks to plan the setup or implementation of a Frappe site, such as ERPNext, Frappe HR or CRM, from a client's requirements, or to save, show, apply, skip or revert a setup plan (save_setup_plan, show_setup_plan, apply_setup_section, skip_setup_section, revert_setup_step).
 roles: [MCP Planner]
 ---
-A setup plan turns a client's requirements into the changes a consultant would make in the ERP's UI, applied one section at a time, in order. You read the requirements and propose the changes; the tools check them, save the plan and apply it.
+A setup plan turns a client's requirements into the changes a consultant would make in a Frappe site's UI, whichever apps it runs, applied one section at a time, in order. You read the requirements and propose the changes; the tools check them, save the plan and apply it.
 
 ## Making a plan
 
-- First read the guide erpnext-setup-planner: how to read the requirements and map each to a change.
+- First read the guide frappe-setup-planner: how to read the requirements, find what the site has, and map each to a change.
 - A plan has:
   - requirements, each {"requirement_id": "R-12", "requirement": "in plain words", "quote": "the client's exact words", "page": "4"};
   - sections, in the order they are applied, each {"section": "Masters", "description": "..."}. A record's section comes before the sections of what uses it;

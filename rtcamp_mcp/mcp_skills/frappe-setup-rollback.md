@@ -3,7 +3,7 @@ title: Rolling back a setup plan
 type: resource
 description: Use when a section of a setup plan stops part-way, or before reverting a step, for what reverting each kind of change leaves on the site, and the ways on.
 roles: [MCP Planner]
-part_of: erpnext-setup-planner
+part_of: frappe-setup-planner
 ---
 - Reverting a step undoes each of its changes: a record it made is deleted, and one it changed gets its old values back, so a deleted Property Setter puts back the standard property.
 - A Custom Field's column, and any data in it, stays in the table when the field is deleted, until an admin runs `bench --site <site> trim-tables`. Say so before reverting one.

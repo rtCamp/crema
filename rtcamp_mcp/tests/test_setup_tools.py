@@ -49,15 +49,16 @@ SECTIONS = [{"section": "Orders"}, {"section": "Templates", "description": "Mail
 REQUIREMENTS = [{"requirement_id": "R-01", "requirement": "Orders and templates", "quote": "We need", "page": "2"}]
 # A step done by hand's instructions: a guide to follow.
 GUIDE = "Where: Document Naming Settings.\n1. In Select Transaction, choose Sales Invoice.\n2. Click Update."
-PLANNER_GUIDES = {"setup-plans", "erpnext-setup-planner"}
+PLANNER_GUIDES = {"setup-plans", "frappe-setup-planner"}
 PLANNER_GUIDE_PARTS = {
     "setup-plans-applying",
-    "erpnext-setup-fields",
-    "erpnext-setup-scripts",
-    "erpnext-setup-workflows",
-    "erpnext-setup-messages",
-    "erpnext-setup-rollback",
-    "erpnext-setup-manual",
+    "frappe-setup-fields",
+    "frappe-setup-scripts",
+    "frappe-setup-workflows",
+    "frappe-setup-messages",
+    "frappe-setup-rollback",
+    "frappe-setup-manual",
+    "frappe-setup-erpnext",
 }
 PLANNER_TOOLS = {"save_setup_plan", "show_setup_plan", "apply_setup_section", "skip_setup_section", "revert_setup_step"}
 
@@ -217,9 +218,9 @@ class TestSetupTools(IntegrationTestCase):
         self.assertLessEqual(PLANNER_GUIDES | PLANNER_GUIDE_PARTS, guides())
         # Only the guides are listed; get_skill offers their parts.
         instructions = rpc(get_server(), "initialize")["result"]["instructions"]
-        self.assertIn("- erpnext-setup-planner: Use before save_setup_plan", instructions)
+        self.assertIn("- frappe-setup-planner: Use before save_setup_plan", instructions)
         self.assertFalse([part for part in PLANNER_GUIDE_PARTS if part in instructions])
-        parts = self.ask("get_skill", slug="erpnext-setup-planner")["parts"]
+        parts = self.ask("get_skill", slug="frappe-setup-planner")["parts"]
         self.assertEqual({part["slug"] for part in parts}, PLANNER_GUIDE_PARTS - {"setup-plans-applying"})
         with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
             self.assertFalse((PLANNER_GUIDES | PLANNER_GUIDE_PARTS) & guides())
@@ -475,7 +476,7 @@ class TestSetupTools(IntegrationTestCase):
                 "save_setup_plan",
                 "Step S-02 is done by hand, so its instructions are a guide to follow: put each action on a "
                 'numbered line of its own, such as "1. In Select Transaction, choose Sales Invoice.", as the part '
-                "erpnext-setup-manual shows.",
+                "frappe-setup-manual shows.",
                 title=f"{PLAN_TITLE} guide",
                 requirements=REQUIREMENTS,
                 sections=SECTIONS,
