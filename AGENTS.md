@@ -213,7 +213,10 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   result; `undo_change` (`mcp/tools/undo.py`) finds the change and hands over to the tool.
   `undo_preview()` refuses, saying why, when what the change touched has changed since, and the
   undo goes through Frappe as the user, so it needs the permissions the reverse action needs.
-- **A request with two or more changes runs as a plan** (`mcp/plans.py`, `mcp/tools/plans.py`).
+- **A request with two or more changes runs as a plan** (`mcp/plans.py`, `mcp/tools/plans.py`),
+  unless it sets a site up from a client's requirements, which is a setup plan: planners have both,
+  so the server instructions (`SETUP_PLAN_TEXT`), both tools' descriptions and their guides say
+  which a request takes. Keep them saying the same when you change one.
   `start_plan` previews every step with its tool's own `preview()` and, once confirmed, keeps the
   plan in Redis; `run_plan` then runs the steps in order, in one call, each as a call of its own
   within it (`access.call_within`). A call runs without a `confirmation_token` when the tool's
@@ -294,8 +297,9 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   adds and the field a Property Setter is for; and `setup_plans.CREATE_DEFAULTS` creates a plan's
   Client Scripts enabled, as Frappe's default is off.
 - **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
-  of tools that change data is written in `mcp/instructions.py`. Tests assert their key phrases, so
-  update the tests when you change the wording.
+  of tools that change data, and what plans and setup plans are for, are written in
+  `mcp/instructions.py`. Tests assert their key phrases, so update the tests when you change the
+  wording.
 - **The action log names the record a call was about** from its arguments: `doctype` and `name`,
   or `report`. Use those argument names for the record a tool works on.
 - When you add or remove a tool, update the tool table in the README.

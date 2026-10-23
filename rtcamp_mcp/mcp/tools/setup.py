@@ -116,7 +116,8 @@ SECTION_SCHEMA = {
 @register
 class SaveSetupPlan(MCPTool):
     """Save a new setup plan made from a client's requirements, or revise one: give its plan and only
-    what changes. Its sections are applied later, one at a time."""
+    what changes. Its sections are applied later, one at a time. Not for changes the user asks for
+    now: those take their own tools, or start_plan."""
 
     name = "save_setup_plan"
     meta: ClassVar[dict] = VIEW_META

@@ -6,6 +6,8 @@ roles: [MCP Planner]
 ---
 A setup plan turns a client's requirements into the changes a consultant would make in a Frappe site's UI, whichever apps it runs, applied one section at a time, in order. You read the requirements and propose the changes; the tools check them, save the plan and apply it.
 
+A setup plan isn't for changes the user asks for now, such as making or closing records: those take their own tools, or start_plan for several at once (the guide multi-step-changes). A client's requirements, a requirement document, an implementation, or a setup plan the user asks for always take a setup plan. When it isn't clear which the user wants, ask them.
+
 ## Making a plan
 
 - First read the guide frappe-setup-planner: how to read the requirements, find what the site has, and map each to a change.

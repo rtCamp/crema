@@ -206,6 +206,14 @@ class TestSkill(UnitTestCase):
         self.assertEqual(instructions_for(["Only."], []), "Only.\n")
         self.assertIsNone(instructions_for([], []))
 
+    def test_planners_are_told_which_kind_of_plan_a_request_takes(self):
+        text = instructions_for([], ["start_plan", "save_setup_plan"])
+        told = text.index("There are two kinds of plan. A setup plan (save_setup_plan) sets up or customises the site")
+        # After what they are told of start_plan, which it narrows.
+        self.assertLess(text.index("propose them all as one plan with start_plan"), told)
+        self.assertIn("always take a setup plan, never start_plan. When it isn't clear which", text)
+        self.assertNotIn("two kinds of plan", instructions_for([], ["start_plan"]))
+
 
 class SkillTestCase(IntegrationTestCase):
     @classmethod

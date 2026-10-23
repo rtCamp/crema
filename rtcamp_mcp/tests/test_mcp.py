@@ -636,6 +636,8 @@ class TestMCP(IntegrationTestCase):
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
+        # Only planners have two kinds of plan to tell apart.
+        self.assertNotIn("two kinds of plan", instructions(server))
 
         # A call that succeeds is committed...
         added = confirmed_call("add_todo", server=server, description=f"{TODO_PREFIX} written")

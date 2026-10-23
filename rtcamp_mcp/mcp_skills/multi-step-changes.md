@@ -1,7 +1,7 @@
 ---
 title: Changes in several steps
 type: resource
-description: Use when a request takes two or more changes (start_plan, run_plan).
+description: Use when a request takes two or more changes the user asks for now (start_plan, run_plan), but not to set a site up from a client's requirements, which is a setup plan.
 roles: [MCP Write User]
 ---
 - First find what every step needs (describe_doctype, search_documents, the user's defaults) and ask the user, in one message, for the values only they can give. Then call start_plan once with all the steps, in the order they must run: each record before the records that link to it.
@@ -12,3 +12,4 @@ roles: [MCP Write User]
 - A step that fails or is refused stops the plan, and the steps done stay done. Tell the user which steps are done and which aren't, and if they still want the rest, propose them as a new plan, with the done steps' results in place of their references. A plan left unused for a while expires the same way.
 - Every done step has its own change_id for undo_change, in its result. To undo the whole plan, propose a new plan of undo_change steps, last step first.
 - A single change isn't a plan: call its tool directly.
+- Setting a site up or customising it from a client's requirements, a requirement document or an implementation isn't this kind of plan either: where the planner is on, it is a setup plan (the guide setup-plans), saved and applied a section at a time.

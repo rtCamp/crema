@@ -219,11 +219,13 @@ class TestSetupTools(IntegrationTestCase):
         # Only the guides are listed; get_skill offers their parts.
         instructions = rpc(get_server(), "initialize")["result"]["instructions"]
         self.assertIn("- frappe-setup-planner: Use before save_setup_plan", instructions)
+        self.assertIn("There are two kinds of plan. A setup plan (save_setup_plan)", instructions)
         self.assertFalse([part for part in PLANNER_GUIDE_PARTS if part in instructions])
         parts = self.ask("get_skill", slug="frappe-setup-planner")["parts"]
         self.assertEqual({part["slug"] for part in parts}, PLANNER_GUIDE_PARTS - {"setup-plans-applying"})
         with patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=False):
             self.assertFalse((PLANNER_GUIDES | PLANNER_GUIDE_PARTS) & guides())
+            self.assertNotIn("two kinds of plan", rpc(get_server(), "initialize")["result"]["instructions"])
             # Nor are they read by name.
             self.refused("get_skill", "There is no guide named setup-plans", slug="setup-plans")
 

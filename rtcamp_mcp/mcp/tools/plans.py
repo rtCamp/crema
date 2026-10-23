@@ -52,7 +52,8 @@ STEP_SCHEMA = {
 
 @register
 class StartPlan(MCPTool):
-    """Plan two or more changes for the user to approve at once, then run them with run_plan."""
+    """Plan two or more changes the user asks for now, for them to approve at once, then run them with
+    run_plan. Not for setting a site up from a client's requirements, which is a setup plan."""
 
     name = "start_plan"
     kind = "write"
