@@ -6,8 +6,9 @@ the planner get them (MCPTool.planner).
 save_setup_plan saves a plan, or revises one, once it is checked as a whole against the site (see
 setup_proposals.py), and show_setup_plan shows where it stands. apply_setup_section makes the
 changes of the plan's next section once the user approves them, as far as one call goes: called
-again, it carries on, on the same approval (see setup_runs.py). skip_setup_section skips a section,
-and revert_setup_step undoes the changes a step applied, last first, each as undo_change would.
+again, it carries on, on the same approval (see setup_runs.py), while the plan view follows each
+change with get_section_progress. skip_setup_section skips a section, and revert_setup_step undoes
+the changes a step applied, last first, each as undo_change would.
 """
 
 from typing import ClassVar
@@ -51,6 +52,7 @@ from rtcamp_mcp.mcp.setup_runs import (
     saved_version,
     section_changes,
     section_plan,
+    section_progress,
     section_run,
     section_states,
     section_version,
@@ -301,6 +303,31 @@ class ApplySetupSection(MCPTool):
     def approval(self, plan: str, section: str) -> str | None:
         """A run of the section the user approved carries on without asking them again."""
         return running_approval(plan, section)
+
+
+@register
+class GetSectionProgress(MCPTool):
+    """Where the user's run of a setup plan's section stands, change by change. Only the plan view
+    calls this."""
+
+    name = "get_section_progress"
+    title = "Get section progress"
+    meta: ClassVar[dict] = {"ui": {"visibility": ["app"]}}
+    planner = True
+    # The plan view asks every second or so while a section is applied, to show each change as it
+    # is made: reads that say nothing of what the AI did, so they aren't logged.
+    log_success = False
+
+    def execute(self, plan: str, section: str) -> dict:
+        """
+        Args:
+            plan: The plan's ID.
+            section: The section, as the plan names it.
+        """
+        found = section_run(plan, section) if frappe.has_permission(SETUP_PLAN_DOCTYPE, "read", plan) else None
+        if not found or found[0].user != frappe.session.user:
+            frappe.throw(_("Section {0} has no run of yours.").format(section), frappe.DoesNotExistError)
+        return section_progress(*found)
 
 
 @register

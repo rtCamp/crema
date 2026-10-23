@@ -649,11 +649,29 @@ class TestSetupTools(IntegrationTestCase):
             progress = self.confirm("apply_setup_section", plan=plan, section="Orders")
             self.assertEqual((progress["status"], progress["done"], progress["of"]), ("running", 1, 3))
             self.assertIn("Call apply_setup_section again to carry on", progress["message"])
+            # The plan view follows the run, change by change; only the user who runs it may.
+            watched = self.ask("get_section_progress", plan=plan, section="Orders")
+            self.assertEqual(
+                (watched["status"], [(item["change"], item["status"]) for item in watched["changes"]]),
+                ("running", [("S-01.1", "done"), ("S-01.2", "pending"), ("S-01.3", "pending")]),
+            )
+            self.refused(
+                "get_section_progress",
+                "Section Orders has no run of yours.",
+                as_user=NEWCOMER,
+                plan=plan,
+                section="Orders",
+            )
             # Without a token: it carries on, on the approval.
             self.assertEqual(self.ask("apply_setup_section", plan=plan, section="Orders")["done"], 2)
             progress = self.ask("apply_setup_section", plan=plan, section="Orders")
         self.assertEqual(progress["status"], "finished")
         self.assertTrue(progress["message"].startswith("Section Orders is applied. Next is section Templates"))
+        self.assertEqual(self.ask("get_section_progress", plan=plan, section="Orders")["status"], "finished")
+        # Asked over and over, it isn't logged.
+        self.assertFalse(
+            frappe.db.exists(ACTION_LOG_DOCTYPE, {"user": PLANNER, "tool": "get_section_progress", "result": "Success"})
+        )
         # The planner reverts its changes a step at a time.
         self.assertNotIn("change_id", progress["changes"][0]["result"])
         self.assertEqual({row.status for row in self.changes(plan, "S-01")}, {"Applied"})

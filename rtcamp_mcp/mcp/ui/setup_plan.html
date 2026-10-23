@@ -62,6 +62,8 @@
   .failed { background: var(--color-background-danger); color: var(--color-text-danger); }
   /* A beating dot while something runs. */
   .badge.working::before { content: ""; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; animation: beat 1.2s ease-in-out infinite; }
+  /* A ring that turns in the tag of the step or change being made. */
+  .tag.turning::before { content: ""; width: 7px; height: 7px; margin-right: 5px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
   h2 { margin: 0; font-size: 13px; font-weight: var(--font-weight-semibold); }
   h3 { margin: 0 0 6px; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--color-text-secondary); }
   .note { margin: 0; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -195,6 +197,7 @@
   .flash { animation: flash 1.8s ease-out; }
   @keyframes flash { from { background: var(--color-background-info); } to { background: transparent; } }
   @keyframes beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -268,6 +271,9 @@
   const SKIP_TOOL = "skip_setup_section";
   const REVERT_TOOL = "revert_setup_step";
   const DISCARD_TOOL = "discard_confirmation";
+  const PROGRESS_TOOL = "get_section_progress";
+  // How often the view asks where a section's run stands while it is applied.
+  const WATCH_MS = 1500;
   // How a value of the plan, such as a step's status, is coloured.
   const TONES = {
     Applied: "done",
@@ -299,6 +305,7 @@
     ask: null, // a preview to approve: { tool, args, preview, token, deadline }
     busy: "", // what a call on its way does
     progress: null, // a section's run as it goes: { done, of }
+    work: null, // a section applied or a step reverted, as it goes: { tool, plan, section, step, changes, over }
     loading: false,
     notice: null, // [text, tone]: what came of the last call
     composing: null, // what the user is writing to the AI: { step or requirement, kind, text, error }
@@ -414,16 +421,20 @@
   async function act(tool, args, action) {
     if (!canAct()) return;
     Object.assign(view, { busy: L.preparing, notice: null });
+    // A run of the section going on carries on, on its approval, rather than asking.
+    if (tool === APPLY_TOOL && sectionOf(args.section).running) startWork(tool, args);
     render();
     const result = await callTool(tool, args);
     view.busy = "";
     const data = resultData(result);
     if (result.isError) {
+      stopWork();
       view.notice = [errorText(result), "failed"];
       render();
       return tellModel(format(L.told_refused, action, errorText(result)));
     }
     if (isConfirmation(data)) {
+      stopWork();
       askFor(tool, args, data);
       return render();
     }
@@ -465,9 +476,11 @@
     if (!ask || view.busy || !host.serverTools) return;
     stopTimer();
     Object.assign(view, { ask: null, busy: (ask.preview.action || "") + "…", notice: null });
+    startWork(ask.tool, ask.args);
     render();
     const result = await callTool(ask.tool, { ...ask.args, confirmation_token: ask.token });
     if (result.isError) {
+      stopWork();
       Object.assign(view, { busy: "", notice: [errorText(result), "failed"] });
       render();
       tellModel(format(L.told_failed, ask.preview.action, errorText(result)));
@@ -498,11 +511,13 @@
     while (tool === APPLY_TOOL && data.status === "running") {
       view.progress = { done: data.done || 0, of: data.of || 0 };
       view.busy = format(L.applying, args.section, data.done, data.of);
+      if (view.work) track(view.work, data.changes);
       render();
       const result = await callTool(tool, args);
       const next = resultData(result) || {};
       if (result.isError || isConfirmation(next)) {
         // Refused, or the approval is over: a preview to approve again.
+        stopWork();
         Object.assign(view, { busy: "", progress: null });
         if (isConfirmation(next)) askFor(tool, args, next);
         else view.notice = [errorText(result), "failed"];
@@ -513,10 +528,110 @@
       data = next;
     }
     view.planId = data.plan || view.planId;
+    // What came of each change shows until the plan is loaded again.
+    if (view.work) {
+      view.work.over = true;
+      track(view.work, data.changes);
+    }
     Object.assign(view, { busy: "", progress: null, notice: outcome(data) });
     render();
     tellModel(format(L.told_done, action, JSON.stringify(told(data))));
-    return loadPlan();
+    await loadPlan();
+    stopWork();
+    render();
+  }
+
+  // The work a call does that the plan shows as it goes: a section applied, each of its changes as
+  // the run makes it, from what each call of the run returns and, while one is on its way,
+  // get_section_progress; or a step reverted, as one call.
+  function startWork(tool, args) {
+    stopWork();
+    if (tool !== APPLY_TOOL && tool !== REVERT_TOOL) return;
+    view.work = { tool, plan: args.plan, section: args.section, step: args.step, changes: {}, over: false };
+    if (tool === APPLY_TOOL) watchWork(view.work);
+  }
+
+  function stopWork() {
+    if (view.work) clearTimeout(view.work.timer);
+    view.work = null;
+  }
+
+  function watchWork(work) {
+    work.timer = setTimeout(async () => {
+      let result = null;
+      try {
+        result = await request("tools/call", { name: PROGRESS_TOOL, arguments: { plan: work.plan, section: work.section } });
+      } catch (error) {
+        // Asked again next time.
+      }
+      if (view.work !== work || work.over) return;
+      const data = result && !result.isError ? resultData(result) : null;
+      // Until this run starts, the section's run is an earlier one, which has stopped or finished.
+      if (data && data.status === "running" && track(work, data.changes)) render();
+      watchWork(work);
+    }, WATCH_MS);
+  }
+
+  // Keep where each change of the run stands, by its label, and say whether any of that changed.
+  function track(work, changes) {
+    let changed = false;
+    for (const change of changes || []) {
+      changed = changed || work.changes[change.change] !== change.status;
+      work.changes[change.change] = change.status;
+    }
+    return changed;
+  }
+
+  // Where each change of the section being applied stands: as the run says, or, until it says,
+  // waiting its turn, the first of them being made while the run goes on.
+  function sectionWork(section) {
+    const work = view.work;
+    const states = {};
+    for (const step of section.steps || []) {
+      for (const change of step.changes || []) {
+        const toDo = ["Proposed", "Failed", "Reverted"].includes(change.status) && change.site_state !== "Exists";
+        const known = work.changes[change.change];
+        if (known || toDo) states[change.change] = known || "pending";
+      }
+    }
+    const going = !work.over && !Object.values(states).some((state) => state === "running" || state === "failed");
+    const next = going && Object.keys(states).find((key) => states[key] === "pending");
+    if (next) states[next] = "running";
+    return states;
+  }
+
+  // Where a step stands in the work going on, and each of its changes: "running" (being made, or
+  // reverted), "pending" (waiting its turn), "done" or "failed"; null when the work isn't about it.
+  function stepWork(step, section) {
+    const work = view.work;
+    if (!work) return null;
+    if (work.tool === REVERT_TOOL) return work.step === step.step_id ? { state: "running", changes: {} } : null;
+    if (work.section !== section.section) return null;
+    const all = sectionWork(section);
+    const changes = Object.fromEntries((step.changes || []).filter((change) => all[change.change]).map((change) => [change.change, all[change.change]]));
+    const states = Object.values(changes);
+    if (!states.length) return null;
+    const state = ["running", "failed", "pending"].find((value) => states.includes(value)) || "done";
+    return { state, changes };
+  }
+
+  // A tag for where a step or change stands in the work going on: Applying… or Reverting…, with a
+  // turning ring, Waiting, Applied or Failed.
+  function workTag(state) {
+    if (state === "running") {
+      return element("span", "tag working turning", view.work.tool === REVERT_TOOL ? L.reverting : L.applying_change);
+    }
+    return tag({ pending: "Waiting", done: "Applied", failed: "Failed" }[state]);
+  }
+
+  // Whether the view is applying the section now.
+  function applying(section) {
+    const work = view.work;
+    return Boolean(work && work.tool === APPLY_TOOL && work.section === section.section && !work.over);
+  }
+
+  function sectionOf(name) {
+    return ((view.plan && view.plan.sections) || []).find((section) => section.section === name) || {};
   }
 
   async function loadPlan() {
@@ -1111,7 +1226,7 @@
   // apply in it, but steps by hand or by a developer may be left, which the view can't tell are
   // done: such a section is Applied when it had changes, or else Manual or Needs development.
   function sectionState(section) {
-    if (section.running) return "Running";
+    if (section.running || applying(section)) return "Running";
     if (section.state !== "Done") return section.state;
     const live = (section.steps || []).filter((step) => step.status !== "Skipped");
     const left = live.filter((step) => step.kind !== "Change");
@@ -1134,14 +1249,23 @@
     if (state) summary.append(tag(state));
     const counts = changeCounts(section.steps || []);
     if (!plan.draft && counts.total) summary.append(meter(counts, "section-meter"));
-    if (section.to_do) summary.append(element("span", "count", format(L.to_apply, section.to_do)));
+    const going = applying(section);
+    if (going) {
+      const states = Object.values(sectionWork(section));
+      const done = states.filter((state) => state === "done").length;
+      summary.append(element("span", "count", format(L.changes_applied, done, states.length)));
+    } else if (section.to_do) {
+      summary.append(element("span", "count", format(L.to_apply, section.to_do)));
+    }
     // Done, as far as the planner goes, with steps still left to people.
     const left = (section.steps || []).filter((step) => step.kind !== "Change" && step.status !== "Skipped");
     const byHand = left.filter((step) => step.kind === "Manual").length;
     if (byHand) summary.append(element("span", "count", format(L.by_hand, byHand)));
     if (left.length > byHand) summary.append(element("span", "count", format(L.by_developer, left.length - byHand)));
     const args = { plan: plan.plan, section: section.section };
-    if (section.running && plan.may_change) {
+    if (going) {
+      // Its changes show as they are made.
+    } else if (section.running && plan.may_change) {
       summary.append(button(L.carry_on, "small primary", () => act(APPLY_TOOL, args, format(L.apply_section, section.section))));
     } else if (section.state === "Ready" && plan.may_change) {
       const ready = !plan.prerequisites || plan.prerequisites.met;
@@ -1170,10 +1294,12 @@
     summary.append(element("span", "id", step.step_id), element("span", "step-title", step.summary));
     if (named) summary.append(element("span", "in-section", format(L.in_section, section.section)));
     if (step.kind && step.kind !== "Change") summary.append(tag(step.kind));
-    if (step.status && step.status !== "Proposed") summary.append(tag(step.status));
+    const working = stepWork(step, section);
+    if (working) summary.append(workTag(working.state));
+    else if (step.status && step.status !== "Proposed") summary.append(tag(step.status));
     if (step.revised) summary.append(element("span", "tag info", L.revised));
     const applied = (step.changes || []).some((change) => change.status === "Applied");
-    if (applied && plan.may_change && !section.running) {
+    if (applied && plan.may_change && !section.running && !working) {
       const action = format(L.revert_step, step.step_id);
       summary.append(button(L.revert, "small", () => act(REVERT_TOOL, { plan: plan.plan, step: step.step_id }, action)));
     }
@@ -1186,7 +1312,7 @@
     }
     if (step.instructions) body.append(guide(step.instructions));
     if (step.error) body.append(element("p", "error", step.error));
-    body.append(...(step.changes || []).map((change) => changeView(change, step, requirements)));
+    body.append(...(step.changes || []).map((change) => changeView(change, step, requirements, working && working.changes[change.change])));
     if (view.sent === "step:" + step.step_id) body.append(element("p", "note done", L.sent));
     if (view.composing && view.composing.step === step.step_id) body.append(stepComposer(step, plan));
     else if (plan.may_change) body.append(stepActions(step, section, plan));
@@ -1311,7 +1437,7 @@
     const row = element("div", "buttons");
     const free = Boolean(host.serverTools && !view.busy);
     const applied = (step.changes || []).some((change) => change.status === "Applied");
-    if (step.status !== "Skipped" && !applied && !section.running) {
+    if (step.status !== "Skipped" && !applied && !section.running && !stepWork(step, section)) {
       // A draft's while its preview waits; a saved plan's when nothing else waits.
       const enabled = plan.draft ? free && Boolean(view.ask) : canAct();
       row.append(button(L.drop, "small", () => dropStep(step, plan), enabled));
@@ -1367,17 +1493,17 @@
 
   // A change: what it does, to which record, what it would do on the site and where it stands, the
   // requirement it meets, and its values, code in full.
-  function changeView(change, step, requirements) {
+  function changeView(change, step, requirements, working) {
     const box = element("div", "change");
     const args = change.arguments || {};
-    const doctype = args.doctype || step.target_doctype || "";
     const head = element("div", "change-head");
     const action = change.action || change.tool || "";
     const name = typeof args.name === "string" ? args.name.replace(REFERENCE, (match, step, number) => format(L.record_of, number ? step + "." + number : step)) : args.name;
     head.append(element("span", "id", change.change), element("span", "change-title", name ? action + " · " + name : action));
     if (change.tool_kind) head.append(kindTag(change.tool_kind));
     if (change.site_state) head.append(tag(change.site_state));
-    if (change.status && change.status !== "Proposed") head.append(tag(change.status));
+    if (working) head.append(workTag(working));
+    else if (change.status && change.status !== "Proposed") head.append(tag(change.status));
     if (change.edited) head.append(element("span", "tag", L.edited));
     if (isWebUrl(change.form_url) && change.record) {
       head.append(formLink(change.record, change.form_url, format(L.open_record, change.record, L.site)));

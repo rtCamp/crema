@@ -179,8 +179,9 @@ wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access o
 validates the arguments against the schema, runs the call in a read-only or a write transaction
 with the statement time limit, converts the result to plain JSON, and logs the call in the MCP
 Action Log (`mcp/log.py`). The only calls left out of the log are the successful ones of a tool
-with `log_success = False`, which is for a tool the approval card calls over and over to refresh
-what it shows (`get_plan_progress`); never set it on a tool the AI calls.
+with `log_success = False`, which is for a tool the approval card or the plan view calls over and
+over to refresh what it shows (`get_plan_progress`, `get_section_progress`); never set it on a tool
+the AI calls.
 
 - **`kind` decides how a tool runs.** A `read` tool runs in a read-only transaction, where any
   write fails. Every other kind (`write`, `irreversible`, `destructive`) is offered only to users

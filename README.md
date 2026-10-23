@@ -126,7 +126,7 @@ For consultants setting up a Frappe site, whichever apps it runs, such as ERPNex
 1. **Share the requirements** in the chat and ask for a setup plan. The document stays in the chat: the ERP never receives it. If it isn't clear whether you want a setup plan or a quick change, the assistant asks.
 2. **Review the draft.** The plan view in Claude shows each requirement in the client's words, the sections in the order they will be applied, and every change with what it would do on this site: make something new, change something, or nothing because it's there already. Problems are listed before anything is saved. On each step, **Drop** leaves it out, and **Change…** and **Ask…** send your note about it to the assistant. A requirement that no step covers has **Ask to cover…**.
 3. **Save the plan.** It then lists what you need before applying it, such as roles for some changes, or Server Scripts enabled on the site.
-4. **Apply it one section at a time**, with **Apply** or **Skip**, each on your approval. One approval covers every change in the section, including any that submit, cancel, delete or remove something: the preview marks those, so check them before you approve. If a change fails, the section stops there: ask the assistant to fix that step, then apply the section again.
+4. **Apply it one section at a time**, with **Apply** or **Skip**, each on your approval. One approval covers every change in the section, including any that submit, cancel, delete or remove something: the preview marks those, so check them before you approve. While it runs, each step shows Applying… as it's made and Waiting until its turn. If a change fails, the section stops there: ask the assistant to fix that step, then apply the section again.
 5. **Do the steps left by hand.** Steps the assistant can't do, such as role permissions, naming series or data imports, come last, each as a numbered step-by-step guide, with a link to the page where it's done. Work that needs a developer comes last too, as a short spec.
 6. **Revert a step** with **Revert** if you need to, later steps before earlier ones. A custom field's column and its data stay in the database until an admin runs `bench trim-tables`. Reverting a submit cancels the record, which then stays, as Cancelled.
 
@@ -149,7 +149,7 @@ The plan view's overview shows how many requirements are covered and changes app
 | Changing data (MCP Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
 | Plans (MCP Write User) | `start_plan`, `run_plan` |
 | The planner (MCP Planner) | `show_setup_plan`, and with MCP Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
-| The approval card only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run) |
+| The approval card and plan view only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run), `get_section_progress` (a setup plan section's changes as they're made) |
 
 ## What the assistant can and can't change
 

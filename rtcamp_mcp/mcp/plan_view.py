@@ -131,6 +131,8 @@ def view_labels() -> dict:
         "skip_section": _("Skip {0}"),
         "revert_step": _("Revert {0}"),
         "applying": _("Applying {0}: {1} of {2} changes made…"),
+        "applying_change": _("Applying…"),
+        "reverting": _("Reverting…"),
         "expires_in": _("Approval expires in {0} · single use"),
         "confirm_in_chat": _("Reply in the chat to approve or decline."),
         "declined": _("Declined. Nothing changed."),
