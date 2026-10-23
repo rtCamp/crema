@@ -1,0 +1,202 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-10-14 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "slug",
+  "column_break_type",
+  "skill_type",
+  "enabled",
+  "description",
+  "part_of",
+  "content_section",
+  "content",
+  "arguments",
+  "audience_section",
+  "roles",
+  "standard_section",
+  "is_standard",
+  "app",
+  "customised",
+  "column_break_version",
+  "version"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "reqd": 1
+  },
+  {
+   "description": "Lowercase letters, digits and hyphens. A resource is served at erp://crema/skills/&lt;slug&gt;, and a prompt is named after it.",
+   "fieldname": "slug",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Slug",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "column_break_type",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Server Instructions go to every client when it connects. A Resource is read by the AI when it needs it. A Prompt is a template the user picks in their client.",
+   "fieldname": "skill_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Type",
+   "options": "Server Instructions\nResource\nPrompt",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Enabled"
+  },
+  {
+   "depends_on": "eval:doc.skill_type !== 'Server Instructions'",
+   "description": "When to use it, starting with \"Use when\" for a guide, e.g. Use when the user asks how to log time. Up to 300 characters. The server instructions list every guide's description.",
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description",
+   "mandatory_depends_on": "eval:doc.skill_type !== 'Server Instructions'"
+  },
+  {
+   "depends_on": "eval:doc.skill_type === 'Resource'",
+   "description": "For a guide split into parts, so the AI reads only what a request needs: the guide this is a part of. The server instructions list only the guide; reading it lists its parts, by their descriptions.",
+   "fieldname": "part_of",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Part of",
+   "link_filters": "[[\"Crema Skill\",\"skill_type\",\"=\",\"Resource\"],[\"Crema Skill\",\"part_of\",\"is\",\"not set\"]]",
+   "options": "Crema Skill"
+  },
+  {
+   "fieldname": "content_section",
+   "fieldtype": "Section Break",
+   "label": "Content"
+  },
+  {
+   "description": "Markdown, up to 32 KB. In a prompt, write each argument as {{name}}.",
+   "fieldname": "content",
+   "fieldtype": "Markdown Editor",
+   "label": "Content",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.skill_type === 'Prompt'",
+   "fieldname": "arguments",
+   "fieldtype": "Table",
+   "label": "Arguments",
+   "options": "Crema Skill Argument"
+  },
+  {
+   "fieldname": "audience_section",
+   "fieldtype": "Section Break",
+   "label": "Audience"
+  },
+  {
+   "description": "Only users with one of these roles get this skill. Leave empty for everyone who may use the MCP server.",
+   "fieldname": "roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles",
+   "options": "Has Role"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "standard_section",
+   "fieldtype": "Section Break",
+   "label": "Standard Skill"
+  },
+  {
+   "default": "0",
+   "description": "Shipped by an app, as a file. Migrate keeps it up to date until it is customised.",
+   "fieldname": "is_standard",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Standard",
+   "read_only": 1
+  },
+  {
+   "depends_on": "is_standard",
+   "fieldname": "app",
+   "fieldtype": "Data",
+   "label": "App",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "depends_on": "is_standard",
+   "description": "Edited in Desk, so migrate no longer updates it. Reset to Standard brings back the app's text.",
+   "fieldname": "customised",
+   "fieldtype": "Check",
+   "label": "Customised",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_version",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "Goes up each time the title, type, description, content or arguments change.",
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-10-21 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Crema",
+ "name": "Crema Skill",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Crema Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "slug,skill_type",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 1
+}

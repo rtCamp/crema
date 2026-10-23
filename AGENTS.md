@@ -1,4 +1,4 @@
-Development guidelines for rtcamp_mcp, for people and for coding agents (Claude Code, Codex,
+Development guidelines for Crema, for people and for coding agents (Claude Code, Codex,
 Cursor). The first part is rtCamp's Core Development Standards; the second covers what is specific
 to this app. [README.md](README.md) covers what the app does and how to set it up.
 
@@ -128,18 +128,18 @@ to this app. [README.md](README.md) covers what the app does and how to set it u
   2. **Unauthenticated user:** Verify that unauthenticated users cannot access or modify protected data.
   3. **User permissions:** Verify that when user-level permissions are configured, the user cannot access data beyond the scope defined by those permissions.
 
-# rtCamp MCP
+# Crema
 
-rtcamp_mcp exposes the rtCamp ERP to AI clients over MCP, as the signed-in user, with that user's
-permissions. It implements the MCP server itself (`rtcamp_mcp/mcp/server.py`); it does not use
+Crema exposes the ERP to AI clients over MCP, as the signed-in user, with that user's
+permissions. It implements the MCP server itself (`crema/mcp/server.py`); it does not use
 frappe-mcp or any MCP SDK, and must not start to.
 
 ## Testing
 
 ```bash
-bench --site <site> run-tests --app rtcamp_mcp
-bench --site <site> run-tests --module rtcamp_mcp.tests.test_mcp
-bench --site <site> run-tests --module rtcamp_mcp.tests.test_mcp --test test_tool_calls_are_logged
+bench --site <site> run-tests --app crema
+bench --site <site> run-tests --module crema.tests.test_mcp
+bench --site <site> run-tests --module crema.tests.test_mcp --test test_tool_calls_are_logged
 ```
 
 Plain `pytest` does not work: the tests need a Frappe site.
@@ -154,17 +154,17 @@ Plain `pytest` does not work: the tests need a Frappe site.
   in `tests/test_mcp.py` (`confirmed_call` for a tool that changes data: the preview, then the call
   with its token), not by calling the Python function. Calling it directly skips the access
   checks, argument validation, transaction and action log row you are meant to be testing.
-- **Tool calls write MCP Action Log rows**, which later calls commit. A class that calls tools
+- **Tool calls write Crema Action Log rows**, which later calls commit. A class that calls tools
   deletes its users' rows in a class cleanup, with `delete_call_logs` from `tests/test_mcp.py`.
 - The protocol layer (JSON-RPC, versions, error codes, schemas) is tested in `tests/test_server.py`
   on a server of its own. Other apps' tools are simulated by `tests/sample_app_tools.py`.
 - **Keep the `test_<doctype>.py` files in DocType folders**, even when they are empty stubs.
-- **Don't write tests for patches** (`rtcamp_mcp/patches/`).
+- **Don't write tests for patches** (`crema/patches/`).
 
 ## Linting and pull requests
 
 - Ruff targets Python 3.13 although the app runs on 3.14 (see the comment in `pyproject.toml`).
-  `rtcamp_mcp/public/client/` is the launcher that runs on users' machines and must stay
+  `crema/public/client/` is the launcher that runs on users' machines and must stay
   Python 3.9 compatible.
 - Commit subjects are capitalised and imperative, e.g. `feat: Add tools for comments, assignments, tags and notifications`.
   PR titles are checked the same way by CI.
@@ -177,7 +177,7 @@ Plain `pytest` does not work: the tests need a Frappe site.
 with the others on its topic whatever its kind, and add a module only for a new topic. Never add a tool to a server any other way: the registry
 wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access on every call,
 validates the arguments against the schema, runs the call in a read-only or a write transaction
-with the statement time limit, converts the result to plain JSON, and logs the call in the MCP
+with the statement time limit, converts the result to plain JSON, and logs the call in the Crema
 Action Log (`mcp/log.py`). The only calls left out of the log are the successful ones of a tool
 with `log_success = False`, which is for a tool the approval card or the plan view calls over and
 over to refresh what it shows (`get_plan_progress`, `get_section_progress`); never set it on a tool
@@ -196,12 +196,12 @@ the AI calls.
   Its result includes the ERP link to what changed, as `form_url` for a record.
 - **The record tools** (`create_document`, `update_document`, `submit_document`,
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
-  DocTypes MCP Settings keeps read-only and off MCP Settings itself, off its Planner-only DocTypes
+  DocTypes Crema Settings keeps read-only and off Crema Settings itself, off its Planner-only DocTypes
   (Client Script and Server Script, to start with) for users who may not use the planner, and off
   fields the user couldn't fill in on the form. A value for a field the form fills in itself is left
   out, unless the AI names the field in `set_form_filled`, where a change needs what the form's
   script would set (the tools don't run form scripts): its call, for each change, never a rule in
-  code. The preview shows those values apart, and an admin can keep them from the AI in MCP Settings.
+  code. The preview shows those values apart, and an admin can keep them from the AI in Crema Settings.
   Settings pages (Singles) are updated like any record, never created or deleted. Then they
   insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
   validations and workflows apply. A tool whose preview
@@ -266,23 +266,23 @@ the AI calls.
 - **Keep descriptions short.** Clients put every tool's description and arguments in the AI's
   context in every conversation, while a guide is read only when a request needs it. Say what the
   tool does and what each argument takes, in a line or two; put how and when to use it in the
-  guide for its topic (`rtcamp_mcp/mcp_skills/`). Leave out what the server checks and explains
+  guide for its topic (`crema/mcp_skills/`). Leave out what the server checks and explains
   when it refuses a call, such as permissions, limits and caps.
-- **Other apps' tools** come from their `rtcamp_mcp_tools` and `rtcamp_mcp_write_tools` hooks:
+- **Other apps' tools** come from their `crema_tools` and `crema_write_tools` hooks:
   modules, single classes, or plain functions (which apps such as next_pms use, so they need not
   import this app). Keep all three working. This app's own tools load first, so no app can replace
   one.
 - **Redis keys that hold state, not cache, must survive `bench clear-cache`.** `frappe.clear_cache()`
   deletes every key of the site except those matching `persistent_cache_keys` in `hooks.py`. Keep
-  such keys under a prefix listed there, as pending confirmations (`rtcamp_mcp:confirmation:`) and
-  plans (`rtcamp_mcp:plan:`) are. Leave real caches out, such as `rtcamp_mcp:registry_version`,
+  such keys under a prefix listed there, as pending confirmations (`crema:confirmation:`) and
+  plans (`crema:plan:`) are. Leave real caches out, such as `crema:registry_version`,
   whose clearing makes every worker load the tools again.
 - **The registry is cached per site in each worker**, and reloaded when the site's hooks change or
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.
-- **Roles:** `MCP User` to connect at all, plus `MCP Write User` for the tools that change
-  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. `MCP Planner` is
-  for the planner's tools (`MCPTool.planner`), served only where **Enable Planner** is on in MCP
+- **Roles:** `Crema User` to connect at all, plus `Crema Write User` for the tools that change
+  data. Administrator needs neither. `Crema Manager` (a Desk role) edits skills. `Crema Planner` is
+  for the planner's tools (`MCPTool.planner`), served only where **Enable Planner** is on in Crema
   Settings (`access.may_use_planner`), even to Administrator. Anything that runs another tool's
   calls for the user, as plan steps and undo do, must not reach the planner's tools without that
   check: only a run of a setup plan's section (`plans.Plan.planner`), which a planner's tool
@@ -304,7 +304,7 @@ the AI calls.
   does (`custom_fieldname`); `mcp/field_references.py` knows the fields a Custom Field or Workflow
   adds and the field a Property Setter is for; and `setup_plans.CREATE_DEFAULTS` creates a plan's
   Client Scripts enabled, as Frappe's default is off.
-- **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
+- **Server instructions** are the standard skill `crema/mcp_skills/erp-tools.md`; only the list
   of tools that change data, and what plans and setup plans are for, are written in
   `mcp/instructions.py`. Tests assert their key phrases, so update the tests when you change the
   wording.
@@ -314,12 +314,12 @@ the AI calls.
 
 ## Rules for skills
 
-- **Skills are data, edited in Desk** (`MCP Skill`, `mcp/skills.py`). Standard ones are `.md` files
-  in the folders apps list in `rtcamp_mcp_skills`; the sync never overwrites a customised skill,
+- **Skills are data, edited in Desk** (`Crema Skill`, `mcp/skills.py`). Standard ones are `.md` files
+  in the folders apps list in `crema_skills`; the sync never overwrites a customised skill,
   and never changes whether an existing one is enabled or who gets it.
 - **Standard skills stay generic:** how to use the tools, for any DocType, short, and adding what
   the tool descriptions don't already say. Rules for particular DocTypes or business processes
-  belong in Desk, or in the app that owns them (through its own `rtcamp_mcp_skills` folder).
+  belong in Desk, or in the app that owns them (through its own `crema_skills` folder).
   A guide's description says when to use it ("Use when..."): it is all the AI sees until it calls
   `get_skill`.
 - **Split a long guide into parts rather than growing it.** A part is a Resource skill whose
@@ -330,10 +330,10 @@ the AI calls.
   part is served only with its guide, and has its own size limit.
 - **Never run skill content.** Admins write it and it reaches every user's AI: prompts fill in
   their arguments by plain text replacement, never as a template.
-- **Serving a skill never writes to it:** no use counts or last-used dates on `MCP Skill`. A write
+- **Serving a skill never writes to it:** no use counts or last-used dates on `Crema Skill`. A write
   would fail in a read tool's read-only transaction, change `modified` under an admin editing the
-  form, and (through `on_update`) reload every worker on every read. Count usage from the MCP Action Log.
-- **Saving a skill bumps the registry version after the commit** (`MCP Skill.on_update`). Bumping
+  form, and (through `on_update`) reload every worker on every read. Count usage from the Crema Action Log.
+- **Saving a skill bumps the registry version after the commit** (`Crema Skill.on_update`). Bumping
   before it would let another worker load the old skills under the new version.
 
 ## Deliberate exceptions to the standards
@@ -341,10 +341,10 @@ the AI calls.
 Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 
 - **`handle_mcp`** breaks the verb-prefix naming rule. It is the MCP endpoint
-  (`/api/method/rtcamp_mcp.mcp.handle_mcp`, behind `/mcp`) that clients are configured with, so
+  (`/api/method/crema.mcp.handle_mcp`, behind `/mcp`) that clients are configured with, so
   renaming it would break them.
 - **Guest access:** `handle_mcp` lets guests through only to answer HTTP 401, which is what starts
-  OAuth sign-in in MCP clients; `check_mcp_access` then requires the MCP User role. OAuth client
+  OAuth sign-in in MCP clients; `check_mcp_access` then requires the Crema User role. OAuth client
   registration (`oauth.register_client`) is open because clients register before anyone signs in;
   it is rate-limited. Any other open endpoint must be added to
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
@@ -367,8 +367,8 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 
 ## Settings and switches
 
-- Limits live in the **MCP Settings** Single DocType and are read with `get_setting()`
-  (`mcp/settings.py`), with defaults in `rtcamp_mcp/utils/contants.py`. The module name is
+- Limits live in the **Crema Settings** Single DocType and are read with `get_setting()`
+  (`mcp/settings.py`), with defaults in `crema/utils/contants.py`. The module name is
   misspelled; don't rename it as a side change.
 - A new setting needs the field and a default: in `SETTINGS_DEFAULTS`, which `get_setting()` falls
   back to and install and every migrate store where there's no value (`create_mcp_settings`), or for
@@ -377,49 +377,49 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   that already have the app, and an empty list there may leave something open to the AI. The patch
   calls `create_mcp_settings()` and then `set_settings_lists_default("<fieldname>")`, as
   `patches/v1_0/set_planner_only_doctypes_default.py` does. `create_mcp_settings()` comes first
-  because patches run before `after_migrate`, and MCP Settings can't be saved until new settings
+  because patches run before `after_migrate`, and Crema Settings can't be saved until new settings
   have their defaults. Never have migrate add a list's rows instead: an admin may clear a list, and
   it must stay that way. Other settings and new DocTypes need no patch, since every migrate fills
   in the settings' defaults.
-- **Which DocTypes and fields are kept from the AI is the admin's call, in MCP Settings, never a
+- **Which DocTypes and fields are kept from the AI is the admin's call, in Crema Settings, never a
   list in code.** Read them with `read_only_doctypes()`, `planner_only_doctypes()`,
   `hidden_doctypes()` and `hidden_fields()`
   (`mcp/settings.py`); a new tool that reads or writes records goes through `get_meta_for_mcp()`,
   `get_readable_fieldnames()` or `mcp/changes.py`, which apply them. Rules that follow from what a
-  DocType or field is, such as MCP Settings never being written by the AI, child tables being read
+  DocType or field is, such as Crema Settings never being written by the AI, child tables being read
   through their parent, or Password fields never being set, stay in code. Don't start a list with
   more than a few DocTypes: the user's own permissions decide the rest.
 - **Never switch behaviour on `developer_mode`.** Staging and production don't run in it. When
   something must be switchable per site, add a named site config key (read with
-  `frappe.conf.get(...)`), or a field in MCP Settings, and document it.
+  `frappe.conf.get(...)`), or a field in Crema Settings, and document it.
 
 ## Where things live
 
 | Path | What |
 | --- | --- |
-| `rtcamp_mcp/mcp/server.py` | The MCP protocol: JSON-RPC over HTTP POST, tools, prompts, resources |
-| `rtcamp_mcp/mcp/schema.py` | Tool descriptions and input schemas from docstrings and type hints |
-| `rtcamp_mcp/mcp/__init__.py` | The MCP endpoint |
-| `rtcamp_mcp/mcp/tool.py` | The `MCPTool` base class, `@register`, kinds and their annotations |
-| `rtcamp_mcp/mcp/registry.py` | Which tools and skills a site serves and to whom, the per-site cache |
-| `rtcamp_mcp/mcp/skills.py` | Skills: standard skill files, their sync to MCP Skill, loading them |
-| `rtcamp_mcp/mcp/instructions.py` | The server instructions, from the skills |
-| `rtcamp_mcp/mcp/access.py` | Roles, `as_server_tool`, transactions |
-| `rtcamp_mcp/mcp/log.py` | The MCP Action Log: one row per tool call |
-| `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
-| `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
-| `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
-| `rtcamp_mcp/mcp/imports.py` | Importing many records of one DocType at once (`import_documents`, a planner's tool): matching rows to records, checking every row, saving them together, and undoing it |
-| `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
-| `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
-| `rtcamp_mcp/mcp/plan_view.py`, `ui/setup_plan.html` | The plan view, in which a consultant reviews a setup plan and applies, skips and reverts it |
-| `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
-| `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
-| `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
-| `rtcamp_mcp/mcp_skills/` | This app's standard skills |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill, MCP Action Log, MCP Setup Plan and MCP Setup Step DocTypes, and their child tables |
-| `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
-| `rtcamp_mcp/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
-| `rtcamp_mcp/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |
-| `rtcamp_mcp/tests/` | Tests |
+| `crema/mcp/server.py` | The MCP protocol: JSON-RPC over HTTP POST, tools, prompts, resources |
+| `crema/mcp/schema.py` | Tool descriptions and input schemas from docstrings and type hints |
+| `crema/mcp/__init__.py` | The MCP endpoint |
+| `crema/mcp/tool.py` | The `MCPTool` base class, `@register`, kinds and their annotations |
+| `crema/mcp/registry.py` | Which tools and skills a site serves and to whom, the per-site cache |
+| `crema/mcp/skills.py` | Skills: standard skill files, their sync to Crema Skill, loading them |
+| `crema/mcp/instructions.py` | The server instructions, from the skills |
+| `crema/mcp/access.py` | Roles, `as_server_tool`, transactions |
+| `crema/mcp/log.py` | The Crema Action Log: one row per tool call |
+| `crema/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
+| `crema/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
+| `crema/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
+| `crema/mcp/imports.py` | Importing many records of one DocType at once (`import_documents`, a planner's tool): matching rows to records, checking every row, saving them together, and undoing it |
+| `crema/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
+| `crema/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
+| `crema/mcp/plan_view.py`, `ui/setup_plan.html` | The plan view, in which a consultant reviews a setup plan and applies, skips and reverts it |
+| `crema/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
+| `crema/mcp/query.py` | Validation of untrusted fields, filters and ordering |
+| `crema/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
+| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
+| `crema/mcp_skills/` | This app's standard skills |
+| `crema/crema/` | The Crema Settings, Crema Skill, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
+| `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
+| `crema/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
+| `crema/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |
+| `crema/tests/` | Tests |
