@@ -174,7 +174,7 @@ def user_activity(users: list[str]) -> dict[str, dict] | None:
     return dict(activity)
 
 
-@whitelist_for_permission(*PERMISSIONS["access"], *PERMISSIONS["tools"], methods=["GET"])
+@whitelist_for_permission(*PERMISSIONS["access"], methods=["GET"])
 @frappe.read_only()
 def check_user_access(user: str, tool: str, doctype: str | None = None) -> dict:
     """Whether a user may call a tool through the AI, on a DocType if one is given, gate by gate, as

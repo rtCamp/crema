@@ -22,8 +22,10 @@ from crema.utils.contants import (
 PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "overview": ((ACTION_LOG_DOCTYPE, "read"),),
     "activity": ((ACTION_LOG_DOCTYPE, "read"),),
-    "access": (("User", "read"),),
-    "access_write": (("User", "write"),),
+    # Users, and Crema Settings, which decide what they may do: Frappe gives every desk user read on
+    # User (through the Desk User role), so User alone would open the screen to all of them.
+    "access": (("User", "read"), (SETTINGS_DOCTYPE, "read")),
+    "access_write": (("User", "write"), (SETTINGS_DOCTYPE, "read")),
     "revoke": ((TOKEN_DOCTYPE, "read"), (TOKEN_DOCTYPE, "delete")),
     "tools": ((SETTINGS_DOCTYPE, "read"),),
     "tools_write": ((SETTINGS_DOCTYPE, "write"),),

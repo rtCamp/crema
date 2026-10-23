@@ -192,7 +192,10 @@ class TestConsole(IntegrationTestCase):
             self.assertTrue(endpoint.required_permissions, endpoint.__name__)
         self.assertEqual(get_tools.required_permissions, PERMISSIONS["tools"])
         self.assertEqual(update_tool_status.required_permissions, PERMISSIONS["tools_write"])
-        self.assertEqual(check_user_access.required_permissions, (*PERMISSIONS["access"], *PERMISSIONS["tools"]))
+        # Every desk user may read User, so the Access screen also needs Crema Settings read.
+        self.assertEqual(check_user_access.required_permissions, PERMISSIONS["access"])
+        self.assertIn((SETTINGS_DOCTYPE, "read"), PERMISSIONS["access"])
+        self.assertIn((SETTINGS_DOCTYPE, "read"), PERMISSIONS["access_write"])
 
     def test_the_console_opens_for_users_who_may_see_a_screen(self):
         frappe.set_user("Guest")
