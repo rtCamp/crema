@@ -14,6 +14,7 @@ import json
 import frappe
 from frappe.permissions import get_doctype_roles
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, now_datetime
 
 from rtcamp_mcp.mcp.setup_plans import APPLIED, MANUAL, NEEDS_DEVELOPMENT, plan_sections
 from rtcamp_mcp.utils.contants import MCP_PLANNER_ROLE, SETUP_CHANGE_DOCTYPE, SETUP_PLAN_DOCTYPE, SETUP_STEP_DOCTYPE
@@ -168,6 +169,27 @@ class TestMCPSetupStep(IntegrationTestCase):
         step(self.plan, "S-06", kind=MANUAL, changes=[], target_doctype=None, instructions="By hand.").insert()
         self.assertRefused(using("{{S-06.name}}"), "S-06 makes no changes.")
 
+    def test_a_step_another_uses_stays_before_it(self):
+        used = step(self.plan, "S-01", position=1).insert()
+        step(self.plan, "S-02", "Custom Fields", position=1, changes=[change(description="{{S-01.name}}")]).insert()
+
+        used.section = "Scripts"
+        self.assertRefused(used, "Step S-02 uses records it can't: S-01 is applied after S-02.")
+        used.reload()
+        used.step_id = "S-09"
+        self.assertRefused(used, "S-01 isn't an earlier step of the plan.")
+        used.reload()
+        used.append("changes", change())
+        self.assertRefused(used, "S-01 makes 2 records: say which")
+        with self.assertRaises(frappe.ValidationError) as refused:
+            frappe.delete_doc(SETUP_STEP_DOCTYPE, used.name)
+        self.assertIn("Steps S-02 use the records of step S-01: change them first.", str(refused.exception))
+
+        # Still applied before the step that uses it.
+        used.reload()
+        used.section, used.position = "Settings", 5
+        used.save()
+
     def test_edits_to_what_the_ai_proposed_are_tracked(self):
         saved = step(self.plan).insert()
         row = saved.changes[0]
@@ -269,6 +291,11 @@ class TestMCPSetupPlan(IntegrationTestCase):
 
     def test_deleting_a_plan_deletes_its_steps(self):
         plan = make_plan()
-        name = step(plan).insert().name
+        used = step(plan).insert()
+        name = used.name
+        step(plan, "S-02", "Custom Fields", changes=[change(description="{{S-01.name}}")]).insert()
+        # Whichever goes first, the step another uses or the one that uses it.
+        frappe.db.set_value(SETUP_STEP_DOCTYPE, name, "creation", add_days(now_datetime(), 1), update_modified=False)
         frappe.delete_doc(SETUP_PLAN_DOCTYPE, plan)
+        self.assertFalse(frappe.db.exists(SETUP_STEP_DOCTYPE, {"plan": plan}))
         self.assertFalse(frappe.db.exists(SETUP_STEP_DOCTYPE, name))

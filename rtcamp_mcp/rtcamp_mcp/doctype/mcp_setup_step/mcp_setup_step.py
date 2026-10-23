@@ -17,7 +17,7 @@ again when it runs. A change that is applied can't be edited or removed until it
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 import frappe
 from frappe import _
@@ -74,11 +74,13 @@ class MCPSetupStep(Document):
     def validate(self) -> None:
         self.keep_applied_changes()
         self.wait_for_running_section()
-        arguments = self.check_in_plan(plan_sections(self.plan), plan_requirement_ids(self.plan))
+        sections = plan_sections(self.plan)
+        arguments = self.check_in_plan(sections, plan_requirement_ids(self.plan))
         if frappe.db.exists(
             SETUP_STEP_DOCTYPE, {"plan": self.plan, "step_id": self.step_id, "name": ("!=", self.name)}
         ):
             frappe.throw(_("The plan has a step {0} already.").format(self.step_id))
+        self.check_dependents(sections)
         self.track_edits(arguments)
 
     def check_in_plan(self, sections: list[str], requirement_ids: set[str], steps: dict | None = None) -> list[dict]:
@@ -140,6 +142,68 @@ class MCPSetupStep(Document):
     def on_trash(self) -> None:
         if applied_steps([self.name]):
             frappe.throw(_("Step {0} has changes that are applied: revert them first.").format(self.step_id))
+        # Deleted with its plan, whose steps all go.
+        if self.flags.with_plan:
+            return
+        if dependents := self.dependents(self.step_id):
+            frappe.throw(
+                _("Steps {0} use the records of step {1}: change them first.").format(
+                    ", ".join(sorted(step.step_id for step, _arguments in dependents)), self.step_id
+                )
+            )
+
+    def check_dependents(self, sections: list[str]) -> None:
+        """Refuse to rename or move a step, or to change its kind or how many changes it makes, when
+        a saved step that uses the records of its changes would no longer find them before it. The
+        planner checks the whole plan as it will be before it saves its steps one by one
+        (flags.checked_in_plan, see mcp/setup_proposals.py)."""
+        if self.is_new() or self.flags.checked_in_plan:
+            return
+        before = self.get_doc_before_save()
+        if not before or self.place(before) == self.place(self):
+            return
+        dependents = self.dependents(before.step_id)
+        if not dependents:
+            return
+        used = {
+            step_id for _step, arguments in dependents for values in arguments for step_id, _n in references(values)
+        }
+        steps = self.saved_steps(used - {before.step_id})
+        steps[self.step_id] = frappe._dict(
+            section=self.section, position=self.position, kind=self.kind, changes=len(self.changes)
+        )
+        for step, arguments in dependents:
+            step.validate_references(arguments, sections, steps)
+
+    @staticmethod
+    def place(step: Document) -> tuple:
+        """What the steps that use a step's records rely on: its ID, where it is applied, its kind
+        and how many changes it makes."""
+        return step.step_id, step.section, step.position, step.kind, len(step.changes)
+
+    def dependents(self, step_id: str) -> list[tuple[Document, list[dict]]]:
+        """The plan's other saved steps whose changes use the records of step `step_id`'s, each with
+        its changes' arguments."""
+        steps = frappe.get_all(
+            SETUP_STEP_DOCTYPE,
+            {"plan": self.plan, "name": ("!=", self.name)},
+            ["name", "step_id", "section", "position"],
+        )
+        rows = frappe.get_all(
+            SETUP_CHANGE_DOCTYPE,
+            {"parenttype": SETUP_STEP_DOCTYPE, "parent": ("in", [step.name for step in steps] or [""])},
+            ["parent", "arguments"],
+            order_by="idx asc",
+        )
+        by_step = defaultdict(list)
+        for row in rows:
+            by_step[row.parent].append(row)
+        found = []
+        for step in steps:
+            arguments = [change_arguments(row, step.step_id) for row in by_step[step.name]]
+            if any(used == step_id for values in arguments for used, _number in references(values)):
+                found.append((frappe.get_doc({"doctype": SETUP_STEP_DOCTYPE, "plan": self.plan, **step}), arguments))
+        return found
 
     def keep_applied_changes(self) -> None:
         """Refuse to edit or remove a change that is applied, or to move it to another section or

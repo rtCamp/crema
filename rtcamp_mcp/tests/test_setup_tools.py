@@ -644,6 +644,20 @@ class TestSetupTools(IntegrationTestCase):
         [row] = self.changes(plan, "S-02")
         self.assertEqual((row.status, row.site_state, row.result_name), ("Proposed", "Exists", "Setup tools revised"))
 
+    def test_steps_that_use_each_others_records_are_moved_together(self):
+        first = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup moved"))
+        using = step(
+            "S-02", "Templates", ORDER, create(ORDER, customer_name="Setup after", previous_order="{{S-01.name}}")
+        )
+        plan = self.save(first, using)["plan"]
+        # Saved one by one, S-01 is applied after S-02 for a moment: the plan is checked as a whole.
+        moved = [{**first, "section": "Follow-ups", "position": 1}, {**using, "section": "Follow-ups", "position": 2}]
+        self.confirm("save_setup_plan", plan=plan, steps=moved)
+        saved = frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": plan}, ["step_id", "section"], order_by="step_id")
+        self.assertEqual(
+            [(row.step_id, row.section) for row in saved], [("S-01", "Follow-ups"), ("S-02", "Follow-ups")]
+        )
+
     def test_a_section_is_applied_on_its_approval_as_far_as_each_call_goes(self):
         names = ("Setup one", "Setup two", "Setup three")
         orders = step("S-01", "Orders", ORDER, *(create(ORDER, customer_name=name) for name in names))

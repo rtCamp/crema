@@ -93,7 +93,9 @@ class MCPSetupPlan(Document):
             frappe.throw(_("Steps {0} are applied: revert them before deleting the plan.").format(", ".join(step_ids)))
         for step in steps:
             # Part of deleting the plan, which the user may.
-            frappe.delete_doc(SETUP_STEP_DOCTYPE, step.name, ignore_permissions=True)
+            frappe.delete_doc(
+                SETUP_STEP_DOCTYPE, step.name, ignore_permissions=True, flags=frappe._dict(with_plan=True)
+            )
 
     def requirements_of_steps(self) -> set[str]:
         """The IDs of the requirements the plan's steps say they meet."""

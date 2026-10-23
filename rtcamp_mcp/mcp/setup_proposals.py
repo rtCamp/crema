@@ -473,6 +473,8 @@ def save_proposal(proposal: Proposal, states: dict) -> Document:
     for step in proposal.steps:
         if step.is_new() or step.step_id in changed:
             step.plan = plan.name
+            # Checked with the whole plan as it will be (check_proposal), not as saved so far.
+            step.flags.checked_in_plan = True
             step.save()
     return plan
 
