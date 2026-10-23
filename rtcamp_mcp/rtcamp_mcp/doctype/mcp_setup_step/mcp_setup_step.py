@@ -5,11 +5,12 @@
 A step of a setup plan (see mcp/setup_plans.py): changes to records of one DocType in one section of
 the plan, or work the planner only describes, by hand (Manual) or by a developer (Needs development).
 
-What may be saved is checked here, whoever saves it, the planner's tools or someone in Desk: each
-change's arguments, the requirements it names, and the earlier steps whose records it uses; and when
-the planner saves a whole plan, that a step done by hand or by a developer comes after every step
-with changes, at the end of the plan, as the consultant does that work once the rest is applied, and
-that each step done by hand it gives is a guide to follow, its actions on numbered lines.
+What may be saved is checked here, whoever saves it, the planner's tools or someone in Desk: the tool
+each change calls and its arguments, the requirements it names, and the earlier steps whose records
+it uses; and when the planner saves a whole plan, that a step done by hand or by a developer comes
+after every step with changes, at the end of the plan, as the consultant does that work once the
+rest is applied, and that each step done by hand it gives is a guide to follow, its actions on
+numbered lines.
 Whether a change can be made on the site is checked by its tool's preview, when the plan is saved and
 again when it runs. A change that is applied can't be edited or removed until it is reverted.
 """
@@ -29,6 +30,7 @@ from rtcamp_mcp.mcp.setup_plans import (
     SKIPPED,
     STEP_ID,
     change_arguments,
+    change_tools,
     listed_ids,
     plan_requirement_ids,
     plan_sections,
@@ -186,14 +188,22 @@ class MCPSetupStep(Document):
             frappe.throw(_("Step {0} is {1}, so it needs instructions.").format(self.step_id, _(self.kind)))
 
     def validate_changes(self, arguments: list[dict]) -> None:
-        """Every change is to a record of the step's DocType, and a settings page's are updates."""
+        """Every change calls a tool that changes data, those that name a DocType the step's, and a
+        settings page's are updates."""
         if self.kind != CHANGE:
             return
-        if not self.target_doctype:
+        if not self.target_doctype and any("doctype" in values for values in arguments):
             frappe.throw(_("Step {0} makes changes, so it needs the DocType they are to.").format(self.step_id))
-        settings = frappe.get_meta(self.target_doctype).issingle
+        settings = bool(self.target_doctype) and frappe.get_meta(self.target_doctype).issingle
+        tools = change_tools()
         for row, values in zip(self.changes, arguments, strict=True):
-            if values.get("doctype") != self.target_doctype:
+            if row.tool not in tools:
+                frappe.throw(
+                    _("Change {0} of step {1}: {2} isn't a tool that changes data, as each change calls.").format(
+                        row.idx, self.step_id, row.tool
+                    )
+                )
+            if "doctype" in values and values["doctype"] != self.target_doctype:
                 frappe.throw(
                     _("Change {0} of step {1} is to {2}: every change of the step is to {3}.").format(
                         row.idx, self.step_id, values.get("doctype"), self.target_doctype

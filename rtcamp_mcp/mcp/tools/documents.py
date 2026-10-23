@@ -291,6 +291,7 @@ class CreateDocument(MCPTool):
 
     name = "create_document"
     kind = "write"
+    permission_type = "create"
 
     def execute(
         self, doctype: str, values: dict, name: str | None = None, set_form_filled: list[str] | None = None
@@ -465,6 +466,7 @@ class SubmitDocument(MCPTool):
 
     name = "submit_document"
     kind = "irreversible"
+    permission_type = "submit"
 
     def execute(self, doctype: str, name: str) -> dict:
         """
@@ -508,6 +510,7 @@ class CancelDocument(MCPTool):
 
     name = "cancel_document"
     kind = "destructive"
+    permission_type = "cancel"
 
     def execute(self, doctype: str, name: str) -> dict:
         """
@@ -555,6 +558,7 @@ class DeleteDocument(MCPTool):
 
     name = "delete_document"
     kind = "destructive"
+    permission_type = "delete"
 
     def execute(self, doctype: str, name: str) -> dict:
         """
@@ -615,6 +619,7 @@ class ImportDocuments(MCPTool):
     name = "import_documents"
     kind = "write"
     planner = True
+    permission_type = "create"
 
     def execute(
         self,
@@ -660,6 +665,11 @@ class ImportDocuments(MCPTool):
         """The versions of the records the rows update: a confirmation is refused once one has changed."""
         rows = import_rows(doctype, rows, match_on, first_row)
         return records_version(doctype, [row.name for row in rows if row.updates])
+
+    def permissions_needed(self, **arguments) -> list[tuple[str, str]]:
+        """Create, and write too when rows may update records (match_on)."""
+        needed = super().permissions_needed(**arguments)
+        return needed + [(doctype, "write") for doctype, _ptype in needed if arguments.get("match_on")]
 
     def undo_preview(self, doctype: str, created: list[dict], updated: list[dict]) -> dict:
         return undo_preview(doctype, created, updated)

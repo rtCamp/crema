@@ -121,14 +121,14 @@ If a step fails, the plan stops there: the steps already done stay done, and the
 
 ### Setup plans (the planner)
 
-For consultants setting up a Frappe site, whichever apps it runs, such as ERPNext, Frappe HR, CRM or the client's own. The planner turns a client's requirements into the settings, masters, custom fields, property setters, scripts, workflows, notifications and print formats a consultant would set up in the ERP. Admins turn it on with **Enable Planner** in MCP Settings, on demo and staging sites only, and give consultants the MCP Planner role.
+For consultants setting up a Frappe site, whichever apps it runs, such as ERPNext, Frappe HR, CRM or the client's own. The planner turns a client's requirements into the settings, masters, custom fields, property setters, scripts, workflows, notifications and print formats a consultant would set up in the ERP. A change in a plan can use any tool that changes data, so a plan can also import the client's records from a file you share, submit records such as opening entries, or delete and tag records. Admins turn it on with **Enable Planner** in MCP Settings, on demo and staging sites only, and give consultants the MCP Planner role.
 
 1. **Share the requirements** in the chat and ask for a setup plan. The document stays in the chat: the ERP never receives it. If it isn't clear whether you want a setup plan or a quick change, the assistant asks.
 2. **Review the draft.** The plan view in Claude shows each requirement in the client's words, the sections in the order they will be applied, and every change with what it would do on this site: make something new, change something, or nothing because it's there already. Problems are listed before anything is saved. On each step, **Drop** leaves it out, and **Change…** and **Ask…** send your note about it to the assistant. A requirement that no step covers has **Ask to cover…**.
 3. **Save the plan.** It then lists what you need before applying it, such as roles for some changes, or Server Scripts enabled on the site.
-4. **Apply it one section at a time**, with **Apply** or **Skip**, each on your approval. If a change fails, the section stops there: ask the assistant to fix that step, then apply the section again.
+4. **Apply it one section at a time**, with **Apply** or **Skip**, each on your approval. One approval covers every change in the section, including any that submit, cancel, delete or remove something: the preview marks those, so check them before you approve. If a change fails, the section stops there: ask the assistant to fix that step, then apply the section again.
 5. **Do the steps left by hand.** Steps the assistant can't do, such as role permissions, naming series or data imports, come last, each as a numbered step-by-step guide, with a link to the page where it's done. Work that needs a developer comes last too, as a short spec.
-6. **Revert a step** with **Revert** if you need to, later steps before earlier ones. A custom field's column and its data stay in the database until an admin runs `bench trim-tables`.
+6. **Revert a step** with **Revert** if you need to, later steps before earlier ones. A custom field's column and its data stay in the database until an admin runs `bench trim-tables`. Reverting a submit cancels the record, which then stays, as Cancelled.
 
 ### Importing records from a file (the planner)
 
@@ -137,6 +137,7 @@ Share a spreadsheet or CSV in the chat, such as the client's customers or items,
 - Rows that match an existing record, by a field such as an email or item code, update that record; the others create new ones.
 - The rows are saved together: if one fails, none is. A long file is imported in parts of up to 500 rows, each confirmed on its own.
 - Undo deletes the records the import created and puts back the values of those it updated.
+- In a setup plan, an import is a change of the plan, applied with its section and reverted with its step.
 
 The plan view's overview shows how many requirements are covered and changes applied, the steps left by hand, and anything that needs attention. Its tabs show the plan by section, by requirement or by the steps left by hand, with search and filters. Clients without the plan view get the same as text.
 

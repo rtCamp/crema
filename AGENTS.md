@@ -225,17 +225,21 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   `approval()` says the user already approved it: `run_plan`, for steps whose tool's
   `asks_again_in_plan()` is false (kind `write`, by default), and `apply_setup_section`, for a
   section run the user approved, which a later call carries on. `run_plan` stops before any other
-  step, which it previews to confirm like any change. The step is logged as a call of its own tool
-  (`Call.run_as`), so its row, `change_id` and undo are the same as for the tool on its own. When
-  the user approves the plan in the approval card, the card calls `run_plan` itself and shows each
-  step as it runs. A new tool that changes data needs nothing more to be a step; override
+  step, which it previews to confirm like any change; a section's approval covers every change in
+  it, and its preview marks those whose tool's kind isn't `write`. The step is logged as a call of
+  its own tool (`Call.run_as`), so its row, `change_id` and undo are the same as for the tool on its
+  own. When the user approves the plan in the approval card, the card calls `run_plan` itself and
+  shows each step as it runs. A new tool that changes data needs nothing more to be a step; override
   `asks_again_in_plan()` only when its kind alone doesn't say whether the user should confirm it
   again, as `undo_change` does, and implement `check_planned()` to check, before approval, what it
-  can of a step whose arguments use an earlier step's result, as the record tools do. A tool that
-  deletes or cancels a record says so in `planned_removal()` (or `undo_removal()` for its undo), so
-  the steps after it are checked before approval as they will be once it is done; a check of links
-  that stop a delete or cancel must count those (`plans.removed_before`), as `_check_not_linked`
-  in `tools/documents.py` does.
+  can of a step whose arguments use an earlier step's result, as the record tools do. A setup
+  plan's change may call it too (`setup_plans.change_tools`), and so may the planner's own tools,
+  such as `import_documents`, but not `undo_change`: set `permission_type`, or override
+  `permissions_needed()`, so the plan's prerequisites list the roles that let the user make it. A
+  tool that deletes or cancels a record says so in `planned_removal()` (or `undo_removal()` for its
+  undo), so the steps after it are checked before approval as they will be once it is done; a check
+  of links that stop a delete or cancel must count those (`plans.removed_before`), as
+  `_check_not_linked` in `tools/documents.py` does.
 - **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
   `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
   Confirm it calls the tool again with the token; on Decline, `discard_confirmation`. Put any text it
@@ -280,7 +284,8 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   for the planner's tools (`MCPTool.planner`), served only where **Enable Planner** is on in MCP
   Settings (`access.may_use_planner`), even to Administrator. Anything that runs another tool's
   calls for the user, as plan steps and undo do, must not reach the planner's tools without that
-  check. Whitelisted endpoints are gated with `whitelist_for_roles`;
+  check: only a run of a setup plan's section (`plans.Plan.planner`), which a planner's tool
+  starts, calls them. Whitelisted endpoints are gated with `whitelist_for_roles`;
   `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
@@ -413,7 +418,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
 | `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill, MCP Action Log, MCP Setup Plan and MCP Setup Step DocTypes, and their child tables |
-| `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, and the earlier records a step uses |
+| `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
 | `rtcamp_mcp/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
 | `rtcamp_mcp/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |
 | `rtcamp_mcp/tests/` | Tests |

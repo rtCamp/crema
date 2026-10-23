@@ -13,3 +13,4 @@ roles: [MCP Planner]
 - The preview lists every problem, by the file's rows. Fix your mapping, or ask the user about those rows, then preview again. Never leave a row out without saying so.
 - Show the user the preview: how many records it creates and updates, and those left as they are. The rows are saved together: if one fails, none is, and the error names the row.
 - Once done, say how many were created and updated, with the list's link. undo_change with the import's change_id deletes the records it created and puts back the values of those it updated.
+- In a setup plan, the rows are a change of the plan that calls import_documents, made when its section is applied, so they may link to records the plan makes in an earlier section ("{{S-04.name}}"). revert_setup_step undoes it.

@@ -23,7 +23,16 @@ from rtcamp_mcp.mcp.log import current_call
 from rtcamp_mcp.mcp.plan_view import VIEW_META
 from rtcamp_mcp.mcp.plans import FAILED, STOPPED
 from rtcamp_mcp.mcp.preview import make_preview, make_table, record_of
-from rtcamp_mcp.mcp.setup_plans import CHANGE, CHANGE_TOOLS, MANUAL, NEEDS_DEVELOPMENT, SKIPPED, listed_ids
+from rtcamp_mcp.mcp.setup_plans import (
+    APPLIED,
+    CHANGE,
+    MANUAL,
+    NEEDS_DEVELOPMENT,
+    SKIPPED,
+    change_action,
+    change_tools,
+    listed_ids,
+)
 from rtcamp_mcp.mcp.setup_proposals import check_proposal, proposal_preview, propose, save_proposal, state_label
 from rtcamp_mcp.mcp.setup_runs import (
     READY,
@@ -58,7 +67,11 @@ from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, VIEW_ONLY
 CHANGE_SCHEMA = {
     "type": "object",
     "properties": {
-        "tool": {"enum": list(CHANGE_TOOLS)},
+        "tool": {
+            "type": "string",
+            "description": "A tool that changes data, e.g. create_document, update_document, submit_document or "
+            "import_documents.",
+        },
         "arguments": {
             "type": "object",
             "description": 'The tool\'s arguments. "{{S-07.name}}" stands for the record step S-07 makes.',
@@ -268,12 +281,19 @@ class ApplySetupSection(MCPTool):
     def preview(self, plan: str, section: str) -> dict:
         check_section_ready(plan, section)
         planned, _changes, labels = section_plan(plan, section)
+        kinds = {name: tool.kind for name, tool in change_tools().items()}
         note = _(
             "Its changes are made as soon as the user approves them, in this order. If one fails, the section "
             "stops there, and the changes made before it stay."
         )
+        if marked := [
+            change for (step, _p), change in zip(planned, labels, strict=True) if kinds.get(step.tool) != "write"
+        ]:
+            note += " " + _(
+                "These can't be taken back, or delete or remove something, and are made on this approval too: {0}."
+            ).format(", ".join(marked))
         title = frappe.db.get_value(SETUP_PLAN_DOCTYPE, plan, "title")
-        return run_preview(_("Apply {0}").format(section), f"{title}: {section}", planned, labels, note)
+        return run_preview(_("Apply {0}").format(section), f"{title}: {section}", planned, labels, note, kinds)
 
     def version(self, plan: str, section: str) -> str:
         return section_version(plan, section)
@@ -387,9 +407,12 @@ def _plan_to_delete(name: str, version: str):
     return doc
 
 
-def run_preview(action: str, title: str, planned: list, labels: list[str], note: str) -> dict:
+def run_preview(
+    action: str, title: str, planned: list, labels: list[str], note: str, kinds: dict[str, str] | None = None
+) -> dict:
     """What the user approves to make a plan's changes at once: a plans.py plan's preview, each of
-    whose steps is a change, named by its label."""
+    whose steps is a change, named by its label, none of which asks again. With the `kinds` of the
+    tools they call, those that aren't creates and updates (kind write) say theirs."""
     steps = [
         {
             **preview,
@@ -397,10 +420,17 @@ def run_preview(action: str, title: str, planned: list, labels: list[str], note:
             "number": step.number,
             "asks_again": False,
             "uses": step.uses,
+            **marked_kind((kinds or {}).get(step.tool)),
         }
         for (step, preview), change in zip(planned, labels, strict=True)
     ]
     return {**make_preview(action, note=note), "title": title, "steps": steps}
+
+
+def marked_kind(kind: str | None) -> dict:
+    """The kind of the tool a change calls, for the plan view to mark it, unless it creates or
+    updates records (write)."""
+    return {"tool_kind": kind} if kind and kind != "write" else {}
 
 
 def draft_shown(proposal, prerequisites: dict) -> dict:
@@ -471,16 +501,22 @@ def step_shown(step, detail: bool) -> dict:
 def change_shown(step, row, detail: bool) -> dict:
     """A change as show_setup_plan shows it: with `detail`, its arguments, and which of the values
     it sets are code (scripts, templates), by the DocType's fields."""
+    tool = change_tools().get(row.tool)
     shown = {
         "change": label(step, row),
         "tool": row.tool,
+        "action": change_action(row.tool, step.target_doctype),
+        **marked_kind(tool.kind if tool else None),
         "requirement_id": row.requirement_id,
         "site_state": state_label(row.site_state),
         "status": row.status,
         "record": row.result_name,
         "error": row.error,
     }
-    if row.result_name:
+    # A record the change deleted has no form to open. Applied, its arguments are ones its tool took.
+    applied = tool and row.status == APPLIED
+    deleted = applied and (tool.planned_removal(**frappe.parse_json(row.arguments)) or ())[2:] == ("Delete",)
+    if row.result_name and step.target_doctype and not deleted:
         shown["form_url"] = get_url_to_form(step.target_doctype, row.result_name)
     if detail:
         arguments = frappe.parse_json(row.arguments)
@@ -500,6 +536,8 @@ def code_fields(doctype: str, arguments: dict) -> dict[str, str]:
     """The values a change sets that are code, by fieldname, with their language, e.g.
     {"script": "JS"}, from the DocType's Code fields."""
     values = arguments.get("values") if isinstance(arguments.get("values"), dict) else {}
+    if not values or not doctype:
+        return {}
     meta = frappe.get_meta(doctype)
     return {
         fieldname: meta.get_field(fieldname).options or "Code"
@@ -511,6 +549,8 @@ def code_fields(doctype: str, arguments: dict) -> dict[str, str]:
 def field_labels(doctype: str, arguments: dict) -> dict[str, str]:
     """The labels of the fields a change sets, by fieldname, as the form shows them."""
     values = arguments.get("values") if isinstance(arguments.get("values"), dict) else {}
+    if not values or not doctype:
+        return {}
     meta = frappe.get_meta(doctype)
     fields = {fieldname: meta.get_field(fieldname) for fieldname in values if isinstance(fieldname, str)}
     return {fieldname: _(df.label) for fieldname, df in fields.items() if df and df.label}

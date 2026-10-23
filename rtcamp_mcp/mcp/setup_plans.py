@@ -5,9 +5,11 @@ site one section at a time (see the MCP Setup Plan and MCP Setup Step DocTypes).
 A plan lists the client's requirements, each with the quote and page it comes from, its sections,
 and the steps that meet the requirements. The AI chooses the sections, by type of change or by area
 of the business, and their order. A step makes changes to records of one DocType in one section,
-such as four Custom Fields of Sales Invoice, each change a create_document or update_document call.
-A step may also be one the consultant does by hand (Manual) or a developer builds (Needs
-development), which the planner shows but never runs.
+such as four Custom Fields of Sales Invoice, each change a call of a tool that changes data
+(change_tools): create_document and update_document mostly, but also submit_document for opening
+entries, import_documents for records from a file the user shares, and so on. A step may also be
+one the consultant does by hand (Manual) or a developer builds (Needs development), which the
+planner shows but never runs.
 
 Sections are applied in the plan's order, the steps of a section by position, and a step's changes
 in order, so each change finds what the ones before it made. A change may use what an earlier step
@@ -19,17 +21,20 @@ may use too.
 import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import frappe
 from frappe import _
 
 from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, SETUP_REQUIREMENT_DOCTYPE, SETUP_SECTION_DOCTYPE
 
+if TYPE_CHECKING:
+    from rtcamp_mcp.mcp.tool import MCPTool
+
 # What a step is: changes the planner makes, or work it only describes.
 CHANGE, MANUAL, NEEDS_DEVELOPMENT = "Change", "Manual", "Needs development"
-# The tools a change calls.
-CHANGE_TOOLS = ("create_document", "update_document")
+# The tool that undoes one change, which no change calls: a plan's are undone by revert_setup_step.
+UNDO_TOOL = "undo_change"
 # Where a step or a change stands. A step whose changes are only partly applied is Partly applied.
 PROPOSED, APPLIED, PARTLY_APPLIED, FAILED, REVERTED, SKIPPED = (
     "Proposed",
@@ -72,6 +77,26 @@ def map_strings(value: Any, fn: Callable[[str], Any]) -> Any:
     if isinstance(value, list):
         return [map_strings(item, fn) for item in value]
     return value
+
+
+def change_tools() -> dict[str, "MCPTool"]:
+    """The tools a change may call, by name: those that change data, as a step of a plans.py plan
+    may call, and the planner's own, such as import_documents."""
+    # Imported here: plans.py needs the whole MCP server, which saving a step in Desk doesn't.
+    from rtcamp_mcp.mcp.plans import step_tools
+
+    return {name: tool for name, tool in step_tools(planner=True).items() if name != UNDO_TOOL}
+
+
+def change_action(tool: str, doctype: str | None) -> str:
+    """What a change does, as the user reads it, e.g. "Create Custom Field", or by its tool's title,
+    e.g. "Submit Document · Stock Entry"."""
+    if tool in ("create_document", "update_document"):
+        action = _("Create {0}") if tool == "create_document" else _("Update {0}")
+        return action.format(_(doctype))
+    found = change_tools().get(tool)
+    title = _(found.title or frappe.unscrub(tool)) if found else tool
+    return f"{title} · {_(doctype)}" if doctype else title
 
 
 def with_create_defaults(tool: str, doctype: str | None, arguments: dict) -> dict:

@@ -33,7 +33,6 @@ from frappe.model import no_value_fields, table_fields
 from frappe.model.document import Document
 from frappe.model.meta import Meta
 
-from rtcamp_mcp.mcp import plans
 from rtcamp_mcp.mcp.access import arguments_schema, check_arguments, with_message
 from rtcamp_mcp.mcp.changes import (
     CUSTOM_FIELD,
@@ -58,6 +57,7 @@ from rtcamp_mcp.mcp.setup_plans import (
     SITE_EXISTS,
     SITE_NEW,
     SKIPPED,
+    change_tools,
     map_strings,
     references,
     same_arguments,
@@ -279,7 +279,7 @@ def site_states(steps: list) -> dict[tuple[str, int], tuple[str, str | None]]:
     they are applied, as {(step ID, change number): (site_state, the record there already, for
     Exists)}. One to a DocType the user may not change yet is left unchecked (""). Raises, naming
     each change that can't be made, e.g. "S-07.2: ...", with every problem at once."""
-    tools = plans.step_tools()
+    tools = change_tools()
     by_id = {step.step_id: step for step in steps}
     # The records changes make that are there, applied or there already, which later ones may use.
     there: dict[tuple[str, int], str] = {}
@@ -296,11 +296,11 @@ def site_states(steps: list) -> dict[tuple[str, int], tuple[str, str | None]]:
             there[key] = row.result_name
         else:
             states[key] = ("", None)
-            ptype = "create" if row.tool == "create_document" else "write"
+            tool = tools[row.tool]
             try:
                 # One the user may not make yet is left unchecked; its fields are checked all the same.
-                if frappe.has_permission(step.target_doctype, ptype):
-                    states[key] = change_state(tools[row.tool], step, row, by_id, there, named)
+                if may_make(tool, arguments):
+                    states[key] = change_state(tool, step, row, by_id, there, named)
             # A name already taken is a NameError, which isn't a ValidationError.
             except (frappe.ValidationError, frappe.PermissionError, frappe.NameError) as e:
                 denied = denied or isinstance(e, frappe.PermissionError)
@@ -315,6 +315,11 @@ def site_states(steps: list) -> dict[tuple[str, int], tuple[str, str | None]]:
         problems = list(dict.fromkeys(problems))
         frappe.throw("\n".join(problems), frappe.PermissionError if denied else frappe.ValidationError)
     return states
+
+
+def may_make(tool: MCPTool, arguments: dict) -> bool:
+    """Whether the user has the permissions the change needs (MCPTool.permissions_needed)."""
+    return all(frappe.has_permission(doctype, ptype) for doctype, ptype in tool.permissions_needed(**arguments))
 
 
 def change_state(tool: MCPTool, step, row, by_id: dict, there: dict, named: dict) -> tuple[str, str | None]:
@@ -356,7 +361,9 @@ def known_value(match: re.Match, by_id: dict, there: dict) -> str | None:
     if (step_id, row.idx) in there:
         return there[(step_id, row.idx)]
     arguments = frappe.parse_json(row.arguments)
-    name = arguments.get("name") if row.tool == "update_document" else None
+    # A record a create makes may get a name other than the one given; any other change names the
+    # record it changes.
+    name = arguments.get("name") if row.tool != "create_document" else None
     return name if isinstance(name, str) and name and not references(name) else None
 
 

@@ -735,6 +735,88 @@ class TestSetupTools(IntegrationTestCase):
             [("Orders", "Ready"), ("Templates", "Done"), ("Follow-ups", "Waiting")],
         )
 
+    def test_a_change_may_call_any_tool_that_changes_data_on_its_sections_approval(self):
+        frappe.set_user("Administrator")
+        doomed = frappe.get_doc({"doctype": ORDER, "customer_name": "Setup doomed"}).insert().name
+        frappe.db.commit()  # nosemgrep
+        made = step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup submitted"))
+        submitted = step(
+            "S-02",
+            "Orders",
+            ORDER,
+            {"tool": "submit_document", "arguments": {"doctype": ORDER, "name": "{{S-01.name}}"}},
+        )
+        rows = [{"customer_name": "Setup imported one"}, {"customer_name": "Setup imported two"}]
+        imported = step(
+            "S-03", "Orders", ORDER, {"tool": "import_documents", "arguments": {"doctype": ORDER, "rows": rows}}
+        )
+        deleted = step(
+            "S-04", "Orders", ORDER, {"tool": "delete_document", "arguments": {"doctype": ORDER, "name": doomed}}
+        )
+
+        # Not undo_change, which undoes one change: revert_setup_step undoes the plan's. Nor the plan tools.
+        for tool in ("undo_change", "start_plan", "apply_setup_section", "no_such_tool"):
+            self.refused(
+                "save_setup_plan",
+                f"Change 1 of step S-01: {tool} isn't a tool that changes data",
+                title=f"{PLAN_TITLE} refused",
+                sections=SECTIONS,
+                steps=[step("S-01", "Orders", ORDER, {"tool": tool, "arguments": {"doctype": ORDER, "name": doomed}})],
+            )
+        plan = self.save(made, submitted, imported, deleted)["plan"]
+
+        # The permissions each change needs, by its tool.
+        self.refused(
+            "apply_setup_section",
+            f"To submit {ORDER}, one of these roles: {CLERK_ROLE}, System Manager.",
+            f"To delete {ORDER}, one of these roles: {CLERK_ROLE}, System Manager.",
+            as_user=NEWCOMER,
+            plan=plan,
+            section="Orders",
+        )
+
+        # What can't be taken back, or deletes, is marked, and made on the section's approval too.
+        preview = self.ask("apply_setup_section", plan=plan, section="Orders")["preview"]
+        self.assertEqual(
+            [(item["action"], item.get("tool_kind")) for item in preview["steps"]],
+            [
+                (f"S-01: Create {ORDER}", None),
+                # By what it does, as it uses the record S-01 makes.
+                (f"S-02: Submit Document · {ORDER}", "irreversible"),
+                (f"S-03: Import {ORDER}", None),
+                (f"S-04: Delete {ORDER}", "destructive"),
+            ],
+        )
+        self.assertFalse(any(item["asks_again"] for item in preview["steps"]))
+        self.assertIn("and are made on this approval too: S-02, S-04.", preview["note"])
+        progress = self.confirm("apply_setup_section", plan=plan, section="Orders")
+        self.assertEqual((progress["status"], progress["done"], progress["of"]), ("finished", 4, 4))
+
+        order = self.changes(plan, "S-01")[0].result_name
+        self.assertEqual(frappe.db.get_value(ORDER, order, "docstatus"), 1)
+        self.assertEqual(frappe.db.count(ORDER, {"customer_name": ["like", "Setup imported %"]}), 2)
+        self.assertFalse(frappe.db.exists(ORDER, doomed))
+        logged = frappe.get_all(
+            ACTION_LOG_DOCTYPE,
+            {"user": PLANNER, "result": "Success", "tool": ("in", ["submit_document", "import_documents"])},
+            ["tool", "plan"],
+        )
+        self.assertEqual({row.tool for row in logged if row.plan}, {"submit_document", "import_documents"})
+
+        [submit] = self.ask("show_setup_plan", plan=plan, detail=True)["sections"][0]["steps"][1]["changes"]
+        self.assertEqual((submit["action"], submit["tool_kind"]), (f"Submit Document · {ORDER}", "irreversible"))
+
+        # Each is reverted as undo_change undoes it: a deleted record is restored, an import's are
+        # deleted, and a submitted one cancelled.
+        self.assertEqual(self.confirm("revert_setup_step", plan=plan, step="S-04")["reverted"], ["S-04"])
+        self.assertTrue(frappe.db.exists(ORDER, doomed))
+        self.assertEqual(self.confirm("revert_setup_step", plan=plan, step="S-03")["reverted"], ["S-03"])
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["like", "Setup imported %"]}))
+        self.assertEqual(self.confirm("revert_setup_step", plan=plan, step="S-02")["reverted"], ["S-02"])
+        self.assertEqual(frappe.db.get_value(ORDER, order, "docstatus"), 2)
+        # The record has changed since it was made, so it stays, cancelled.
+        self.refused("revert_setup_step", f"S-01: {ORDER} {order} has changed since", plan=plan, step="S-01")
+
     def test_a_plan_shows_what_the_user_needs_first_and_where_each_step_stands(self):
         script = {"dt": ORDER, "script": "frappe.ui.form.on('MCP Test Order', {});"}
         plan = self.save(
@@ -766,7 +848,15 @@ class TestSetupTools(IntegrationTestCase):
         [script_step], [manual] = orders["steps"], follow_ups["steps"]
         self.assertEqual(
             script_step["changes"],
-            [{"change": "S-01", "tool": "create_document", "site_state": "Not checked", "status": "Proposed"}],
+            [
+                {
+                    "change": "S-01",
+                    "tool": "create_document",
+                    "action": "Create Client Script",
+                    "site_state": "Not checked",
+                    "status": "Proposed",
+                }
+            ],
         )
         self.assertEqual((manual["kind"], manual["instructions"]), ("Manual", GUIDE))
         # Done by hand where the plan view links to.

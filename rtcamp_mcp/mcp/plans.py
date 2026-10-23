@@ -62,8 +62,10 @@ CLAIM_SECONDS = 10 * 60
 PLAN_ID_LENGTH = 16
 # "{{step1.name}}" in a step's arguments: the value of `name` in step 1's result.
 REFERENCE = re.compile(r"\{\{\s*step(\d+)\.(\w+)\s*\}\}")
-# The tools that run plans, which can't be steps of one.
-PLAN_TOOLS = frozenset({"start_plan", "run_plan"})
+# The tools that make and run plans and setup plans, which can't be steps of one.
+PLAN_TOOLS = frozenset(
+    {"start_plan", "run_plan", "save_setup_plan", "apply_setup_section", "skip_setup_section", "revert_setup_step"}
+)
 # In frappe.flags while a plan's steps are checked before approval: the records the steps checked so
 # far delete or cancel, as {(doctype, name): "Delete" or "Cancel"} (see removed_before()).
 PLANNED_REMOVALS = "mcp_planned_removals"
@@ -108,6 +110,8 @@ class Plan:
     status: str = RUNNING
     # When it was approved, or a step of it last ran (Unix time).
     last_run: float = field(default_factory=time.time)
+    # Whether its steps may call the planner's tools: a run of a setup plan's section (setup_runs.py).
+    planner: bool = False
 
     @property
     def next_step(self) -> Step | None:
@@ -120,16 +124,17 @@ class Plan:
 # Proposing a plan
 
 
-def plan_steps(steps: list[dict], limit: int | None = None) -> list[tuple[Step, dict]]:
+def plan_steps(steps: list[dict], limit: int | None = None, planner: bool = False) -> list[tuple[Step, dict]]:
     """The steps the AI proposes, each checked, with its preview. Raises, listing what is wrong with
     every step at once, so the AI can fix them all before the user is asked. At most `limit` steps,
-    or the max_plan_steps setting: the planner runs longer ones (see setup_plans.py)."""
+    or the max_plan_steps setting: the planner runs longer ones (see setup_plans.py), whose steps
+    may call its tools too (`planner`)."""
     limit = limit or get_setting("max_plan_steps")
     if len(steps) > limit:
         frappe.throw(
             _("A plan takes at most {0} steps. Plan the first {0}, and the rest once they are done.").format(limit)
         )
-    tools = step_tools()
+    tools = step_tools(planner)
     planned, problems, denied = [], [], False
     removals = frappe.flags[PLANNED_REMOVALS] = {}
     try:
@@ -173,9 +178,9 @@ def plan_preview(title: str | None, planned: list[tuple[Step, dict]]) -> dict:
     return {**make_preview(_("Approve the plan"), note=note), "title": plan_title(title, planned), "steps": steps}
 
 
-def plan_version(steps: list[dict]) -> str:
+def plan_version(steps: list[dict], planner: bool = False) -> str:
     """The version of what the plan's preview showed: each step's (see MCPTool.version)."""
-    tools = step_tools()
+    tools = step_tools(planner)
     versions = []
     for proposed in steps:
         tool, arguments = tools.get(proposed.get("tool")), proposed.get("arguments") or {}
@@ -187,15 +192,16 @@ def plan_title(title: str | None, planned: list) -> str:
     return title or _("{0} changes").format(len(planned))
 
 
-def step_tools() -> dict[str, MCPTool]:
-    """The tools a step may call: those that change data, but for the plan tools themselves and the
-    planner's, which run their own steps and are only for some users (MCPTool.planner)."""
+def step_tools(planner: bool = False) -> dict[str, MCPTool]:
+    """The tools a step may call: those that change data, but for the plan tools themselves, and
+    the planner's, which are only for some users (MCPTool.planner), unless the plan is a run of a
+    setup plan's section (`planner`), which only they apply."""
     from rtcamp_mcp.mcp.registry import get_registry
 
     return {
         tool.name: tool
         for tool in get_registry().tools
-        if tool.writes and tool.name not in PLAN_TOOLS and not tool.planner
+        if tool.writes and tool.name not in PLAN_TOOLS and (planner or not tool.planner)
     }
 
 
@@ -296,9 +302,10 @@ def start(plan: Plan) -> None:
     frappe.cache.set_value(active, plan.plan_id, expires_in_sec=KEEP_SECONDS)
 
 
-def new_plan(title: str | None, planned: list[tuple[Step, dict]]) -> Plan:
+def new_plan(title: str | None, planned: list[tuple[Step, dict]], planner: bool = False) -> Plan:
     steps = [step for step, _preview in planned]
-    return Plan(frappe.generate_hash(length=PLAN_ID_LENGTH), frappe.session.user, plan_title(title, planned), steps)
+    plan_id = frappe.generate_hash(length=PLAN_ID_LENGTH)
+    return Plan(plan_id, frappe.session.user, plan_title(title, planned), steps, planner=planner)
 
 
 def get_plan(plan_id: str) -> Plan:
@@ -384,7 +391,7 @@ def step_call(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
 
 def step_arguments(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
     """The tool the step calls, and its arguments, with the earlier results they use filled in."""
-    tool = step_tools().get(step.tool)
+    tool = step_tools(plan.planner).get(step.tool)
     if tool is None:
         frappe.throw(_("{0} is no longer a tool the AI may use.").format(step.tool))
     arguments = resolved(step.arguments, plan)

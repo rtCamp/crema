@@ -32,7 +32,7 @@ Use the first of these that meets the requirement:
 7. Manual, only for what the tools can't do, such as role permissions, naming series, uploads, and data imports the user hasn't shared in the chat: one task a step, with instructions that are a step-by-step guide to it. Read the part frappe-setup-manual before writing them.
 8. Needs development, for what takes app code: new DocTypes with logic, integrations, reports Report Builder can't make, each with a spec in its instructions (the part frappe-setup-manual says what goes in it).
 
-Records the user shares in a file, such as their customers or items, are imported with import_documents once the plan's masters are applied (the guide import-records).
+Records the user shares in a file, such as their customers or items, are a change that calls import_documents, in a section after the masters they link to: the guide import-records says how to map them. A file longer than one import takes is several changes.
 
 Every requirement ends up met by a step, or as a question to the user, a Manual step or a Needs development step. Before saving, tell the user any requirement with no step, and why.
 

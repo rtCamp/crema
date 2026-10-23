@@ -11,7 +11,10 @@ the site already (Exists).
 The consultant approves a section's changes at once. Each is checked as its tool checks it, with the
 records earlier steps made filled in (section_plan), and kept as approved, as a plan of plans.py
 (start_section_run), which run_section runs as run_plan runs a plan: each change in a call of its
-own, logged as its tool's call, with its own change_id, so undo_change reverts it. The step's row
+own, logged as its tool's call, with its own change_id, so undo_change reverts it. The approval
+covers every change of the section, those that can't be taken back or that delete or remove
+something too, such as submitting opening entries, which a plan of start_plan would ask about again:
+its preview marks them. The step's row
 records what came of each change in the change's own transaction, so it never says Applied for a
 change that was rolled back, nor misses one that was made.
 
@@ -51,6 +54,8 @@ from rtcamp_mcp.mcp.setup_plans import (
     REVERTED,
     SITE_EXISTS,
     SKIPPED,
+    change_action,
+    change_tools,
     map_strings,
     plan_sections,
 )
@@ -94,16 +99,15 @@ def plan_prerequisites(plan: str, steps: list | None = None) -> dict:
     each change still to be applied needs, by its DocType's permissions, and the site settings it
     needs. `met` once there is nothing left to set up. `steps` are the plan's, if already loaded,
     or as they are about to be saved."""
-    needed, server_scripts = {}, False
+    tools, needed, server_scripts = change_tools(), {}, False
     for step in plan_steps(plan) if steps is None else steps:
         for row in step.changes:
-            if not runnable(step, row):
+            if not runnable(step, row) or row.tool not in tools:
                 continue
-            ptype = "create" if row.tool == "create_document" else "write"
             server_scripts = server_scripts or step.target_doctype == "Server Script"
-            key = (step.target_doctype, ptype)
-            if key not in needed and not frappe.has_permission(step.target_doctype, ptype):
-                needed[key] = roles_for(step.target_doctype, ptype)
+            for key in tools[row.tool].permissions_needed(**frappe.parse_json(row.arguments)):
+                if key not in needed and not frappe.has_permission(*key):
+                    needed[key] = roles_for(*key)
     roles = [{"doctype": doctype, "permission": ptype, "roles": roles} for (doctype, ptype), roles in needed.items()]
     site_settings = []
     if server_scripts and not is_safe_exec_enabled():
@@ -189,7 +193,7 @@ def section_plan(plan: str, section: str) -> tuple[list[tuple[plans.Step, dict]]
     labels. Raises, naming each change that can't be made, e.g. "S-07.2: ...".
     """
     proposed, changes, labels = section_proposed(plan, section)
-    return checked(proposed, labels), changes, labels
+    return checked(proposed, labels, planner=True), changes, labels
 
 
 def section_proposed(plan: str, section: str) -> tuple[list[dict], list[list[str]], list[str]]:
@@ -210,18 +214,20 @@ def section_proposed(plan: str, section: str) -> tuple[list[dict], list[list[str
         {
             "tool": row.tool,
             "arguments": resolve(frappe.parse_json(row.arguments), records, in_run),
-            "summary": label(step, row),
+            # What it does, which its preview says by this when it uses an earlier change's record.
+            "summary": change_action(row.tool, step.target_doctype),
         }
         for step, row in changes
     ]
     return proposed, [[step.name, row.name] for step, row in changes], labels
 
 
-def checked(proposed: list[dict], labels: list[str]) -> list[tuple[plans.Step, dict]]:
+def checked(proposed: list[dict], labels: list[str], planner: bool = False) -> list[tuple[plans.Step, dict]]:
     """The changes, each checked as its tool checks it, with its preview, as plans.plan_steps
-    returns them; or raise, naming each change that can't be made by its label."""
+    returns them; or raise, naming each change that can't be made by its label. A section's changes
+    may call the planner's tools (`planner`)."""
     try:
-        return plans.plan_steps(proposed, limit=max(len(proposed), 1))
+        return plans.plan_steps(proposed, limit=max(len(proposed), 1), planner=planner)
     except (frappe.ValidationError, frappe.PermissionError) as e:
         raise type(e)(relabelled(str(e), labels)) from e
 
@@ -230,7 +236,7 @@ def section_version(plan: str, section: str) -> str:
     """The version of what applying the section previews: its steps as saved, and the records its
     changes update, as they are (see MCPTool.version)."""
     proposed = section_proposed(plan, section)[0]
-    return version_of(steps_version(plan_steps(plan, section)), plans.plan_version(proposed))
+    return version_of(steps_version(plan_steps(plan, section)), plans.plan_version(proposed, planner=True))
 
 
 def resolve(value, records: dict, in_run: dict):
@@ -298,7 +304,10 @@ def start_section_run(plan: str, section: str, planned: list, changes: list, lab
     """Keep the section's changes as the user approved them, as a run that run_section runs. It
     replaces the section's earlier run, and leaves the user's plans made with start_plan alone."""
     title = frappe.db.get_value(SETUP_PLAN_DOCTYPE, plan, "title")
-    run = plans.new_plan(_("{0}: {1}").format(title, section), planned)
+    # The section's approval covers every change, none of which asks the user again.
+    for step, _preview in planned:
+        step.asks_again = False
+    run = plans.new_plan(_("{0}: {1}").format(title, section), planned, planner=True)
     plans.save_plan(run)
     info = {"run": run.plan_id, "changes": changes, "labels": labels}
     frappe.cache.set_value(run_key(plan, section), info, expires_in_sec=plans.KEEP_SECONDS)

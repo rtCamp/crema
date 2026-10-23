@@ -280,6 +280,10 @@
     Change: "pending",
   };
   // How far a step or a requirement has come, for the overview and the filters, with its tone.
+  // "{{S-07.name}}" or "{{S-07.2.name}}" in a change's arguments: the record an earlier change makes.
+  const REFERENCE = /\{\{\s*(S-\d+)(?:\.(\d+))?\.name\s*\}\}/g;
+  // A change's arguments its line and values show already.
+  const SHOWN_ARGUMENTS = new Set(["doctype", "name", "values", "remove_rows", "set_form_filled"]);
   const STATE_TONES = { applied: "done", attention: "failed", to_apply: "", by_hand: "", developer: "", skipped: "" };
   const TABS = ["sections", "requirements", "by_hand"];
 
@@ -777,6 +781,7 @@
   function previewStep(step) {
     const item = element("li");
     const title = step.subject ? step.action + " · " + step.subject : step.action;
+    const marked = step.tool_kind ? [kindTag(step.tool_kind)] : [];
     const body = element("div", "step-body");
     if ((step.details || []).length) {
       const details = element("dl");
@@ -786,12 +791,12 @@
     body.append(...(step.tables || []).map(tableSection));
     if (step.note) body.append(element("p", "step-note", step.note));
     if (!body.childElementCount) {
-      item.append(element("span", "step-title", title));
+      item.append(element("span", "step-title", title), ...marked);
       return item;
     }
     const fold = element("details");
     const summary = element("summary");
-    summary.append(element("span", "chevron"), element("span", "step-title", title));
+    summary.append(element("span", "chevron"), element("span", "step-title", title), ...marked);
     fold.append(summary, body);
     item.append(fold);
     return item;
@@ -815,7 +820,7 @@
     if ($("prerequisites").hidden) return;
     $("prerequisites-title").textContent = L.prerequisites || "";
     const items = (needs.roles || []).map((need) => {
-      const permission = need.permission === "create" ? L.create_permission : L.write_permission;
+      const permission = L[need.permission + "_permission"] || need.permission;
       return element("li", "", format(L.role_needed, permission, need.doctype, (need.roles || []).join(", ")));
     });
     for (const setting of needs.site_settings || []) {
@@ -1367,8 +1372,10 @@
     const args = change.arguments || {};
     const doctype = args.doctype || step.target_doctype || "";
     const head = element("div", "change-head");
-    const action = format(change.tool === "update_document" ? L.update : L.create, doctype);
-    head.append(element("span", "id", change.change), element("span", "change-title", args.name ? action + " · " + args.name : action));
+    const action = change.action || change.tool || "";
+    const name = typeof args.name === "string" ? args.name.replace(REFERENCE, (match, step, number) => format(L.record_of, number ? step + "." + number : step)) : args.name;
+    head.append(element("span", "id", change.change), element("span", "change-title", name ? action + " · " + name : action));
+    if (change.tool_kind) head.append(kindTag(change.tool_kind));
     if (change.site_state) head.append(tag(change.site_state));
     if (change.status && change.status !== "Proposed") head.append(tag(change.status));
     if (change.edited) head.append(element("span", "tag", L.edited));
@@ -1413,6 +1420,12 @@
       else rows.push({ label, value: value === null ? "" : String(value) });
     }
     if (args.remove_rows) blocks.push(codeBlock(L.rows_removed, JSON.stringify(args.remove_rows, null, 1)));
+    // What a change of another tool takes, such as an import's rows, by its name.
+    for (const [key, value] of Object.entries(args)) {
+      if (SHOWN_ARGUMENTS.has(key) || value === null || value === undefined) continue;
+      if (typeof value === "object") blocks.push(codeBlock(key, JSON.stringify(value, null, 1)));
+      else rows.push({ label: key, value: String(value) });
+    }
     const shown = [];
     if (rows.length) {
       const list = element("dl");
@@ -1471,6 +1484,12 @@
 
   function tag(value) {
     return element("span", "tag " + (TONES[value] || ""), VALUES[value] || value);
+  }
+
+  // A change that can't be taken back, or deletes or removes something: the section's approval
+  // covers it too.
+  function kindTag(kind) {
+    return element("span", "tag pending", L["tool_kind_" + kind] || kind);
   }
 
   function detailRow(detail) {
