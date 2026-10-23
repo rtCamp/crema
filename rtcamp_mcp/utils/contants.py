@@ -24,6 +24,9 @@ MCP_USER_ROLE = "MCP User"
 MCP_WRITE_ROLE = "MCP Write User"
 # Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
 MCP_MANAGER_ROLE = "MCP Manager"
+# And this one, with MCP User, for the planner's tools, which plan and apply a site's setup. They
+# are served only on sites where an admin has turned the planner on in MCP Settings.
+MCP_PLANNER_ROLE = "MCP Planner"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.
@@ -58,10 +61,25 @@ MAX_INSTRUCTIONS_BYTES = 8 * 1024
 ACTION_LOG_DOCTYPE = "MCP Action Log"
 ACTION_LOG_RETENTION_DAYS = 90
 
+# The planner's setup plans (rtcamp_mcp/mcp/setup_plans.py): a plan, with its sections and
+# requirements, and its steps, each with its changes.
+SETUP_PLAN_DOCTYPE = "MCP Setup Plan"
+SETUP_STEP_DOCTYPE = "MCP Setup Step"
+SETUP_CHANGE_DOCTYPE = "MCP Setup Change"
+SETUP_REQUIREMENT_DOCTYPE = "MCP Setup Requirement"
+SETUP_SECTION_DOCTYPE = "MCP Setup Section"
+
 # The approval card: the MCP Apps view in which the user confirms a change in the chat, which the
 # tools that change data name (see rtcamp_mcp/mcp/card.py).
 APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
+# The plan view: the MCP Apps view in which a consultant reviews and applies a setup plan, which the
+# planner's tools name (see rtcamp_mcp/mcp/plan_view.py).
+SETUP_PLAN_VIEW_URI = "ui://rtcamp/setup-plan"
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+# The key of what a tool returns only for its view: it goes in the result's structured content,
+# which MCP Apps clients give the view but not the model, and is left out of the text the model reads
+# (see rtcamp_mcp/mcp/server.py).
+VIEW_ONLY = "view_only"
 
 # The key, in a change's result, of the ID it is undone by: the Confirmation ID it was made with
 # (see rtcamp_mcp/mcp/undo.py).
@@ -92,6 +110,10 @@ CONFIRMATION_SECONDS = 300
 # once no step has run (see rtcamp_mcp/mcp/plans.py).
 MAX_PLAN_STEPS = 20
 PLAN_IDLE_MINUTES = 30
+# The planner: most changes one section of a setup plan may apply on one approval, and most rows
+# one import may create or update (see rtcamp_mcp/mcp/imports.py).
+MAX_SECTION_CHANGES = 200
+MAX_IMPORT_ROWS = 500
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -101,17 +123,32 @@ SETTINGS_DEFAULTS = {
     "confirmation_seconds": CONFIRMATION_SECONDS,
     "max_plan_steps": MAX_PLAN_STEPS,
     "plan_idle_minutes": PLAN_IDLE_MINUTES,
+    "max_section_changes": MAX_SECTION_CHANGES,
+    "max_import_rows": MAX_IMPORT_ROWS,
 }
 
+# How long one call applying a section of a setup plan runs before it stops, to be called again
+# (see settings.plan_run_seconds): RUN_TIME_SHARE of the web server's request timeout, http_timeout
+# in the site config (DEFAULT_HTTP_TIMEOUT, bench's default, when it isn't set), or of the AI
+# client's cut-off for a tool call (Claude's), whichever is less. The rest is left for the change
+# running when it stops.
+DEFAULT_HTTP_TIMEOUT = 120
+CLIENT_CALL_SECONDS = 240
+RUN_TIME_SHARE = 0.75
+
 # The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
-# adds those the site has, once, and admins change the lists there (see rtcamp_mcp/install.py).
+# adds those the site has, once, as does a patch on sites that had the app before a list was added,
+# and admins change the lists there (see rtcamp_mcp/install.py).
 # - Read-only DocTypes: the AI never creates, changes, submits, cancels or deletes their records.
 #   The action layer's launch list.
+# - Planner-only DocTypes: read-only too, but for users who may use the planner. Their records hold
+#   code that runs in users' browsers or on the server.
 # - Hidden DocTypes and fields: no tool returns them, even to users who can read them. These hold
 #   live credentials in plain (non-Password) fields, and the MCP endpoint itself authenticates with
 #   OAuth bearer tokens.
 SETTINGS_LIST_DEFAULTS = {
     "read_only_doctypes": [{"document_type": doctype} for doctype in ("Salary Slip", "Payroll Entry", "Journal Entry")],
+    "planner_only_doctypes": [{"document_type": doctype} for doctype in ("Client Script", "Server Script")],
     "hidden_doctypes": [
         {"document_type": doctype} for doctype in ("OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client")
     ],

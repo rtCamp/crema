@@ -146,3 +146,24 @@ class NotRegistered(MCPTool):
 
     def execute(self) -> dict:
         return {}
+
+
+# The planner's tools, served only to users who may use the planner. Unmarked, so listing this
+# module doesn't serve them: a test lists their own paths.
+
+
+class PlannedTodos(MCPTool):
+    """ToDos the user may see, as one of the planner's tools."""
+
+    name = "planned_todos"
+    planner = True
+
+    def execute(self) -> dict:
+        return {"todos": frappe.get_list("ToDo", pluck="name", limit=5)}
+
+
+class PlanTodo(AddTodo):
+    """Add a ToDo, as one of the planner's tools."""
+
+    name = "plan_todo"
+    planner = True

@@ -6,6 +6,7 @@ runs inside `read_only_transaction`, so the database rejects any write the tool 
 of any other kind, which only users who may write get (see `can_write`), runs in a transaction of
 its own, rolled back if the tool fails, and only once the user has confirmed its preview (see
 confirm.py). Both stop any single query that runs longer than the max_statement_seconds setting.
+The planner's tools are served only to users who may use the planner (see `may_use_planner`).
 Each call, whatever came of it, is logged in the MCP Action Log (see log.py).
 """
 
@@ -28,11 +29,11 @@ from rtcamp_mcp.mcp.confirm import (
     request_confirmation,
     token_schema,
 )
-from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, SUCCESS, WRITE_ACCESS, Call, log_call
+from rtcamp_mcp.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, PLANNER, SUCCESS, WRITE_ACCESS, Call, log_call
 from rtcamp_mcp.mcp.server import Tool
-from rtcamp_mcp.mcp.settings import get_setting
+from rtcamp_mcp.mcp.settings import get_setting, planner_enabled
 from rtcamp_mcp.mcp.tool import MCPTool
-from rtcamp_mcp.utils.contants import CHANGE_ID, MCP_USER_ROLE, MCP_WRITE_ROLE
+from rtcamp_mcp.utils.contants import CHANGE_ID, MCP_PLANNER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
 
 
 def check_mcp_access(user: str | None = None) -> None:
@@ -84,6 +85,20 @@ def can_write(user: str | None = None) -> bool:
 def not_allowed_to_write() -> str:
     """What users who may not write through the AI are told: only that they are not allowed."""
     return _("You are not allowed to create or change records through the AI assistant.")
+
+
+def may_use_planner(user: str | None = None) -> bool:
+    """Whether `user` may use the planner's tools (MCPTool.planner), which plan and apply a site's
+    setup: only on a site where an admin has turned the planner on in MCP Settings, and only with
+    the MCP User and MCP Planner roles. Administrator needs neither role, but the switch still
+    applies. The planner's tools that change data also need what `can_write` does.
+    """
+    return planner_enabled() and has_roles(MCP_USER_ROLE, MCP_PLANNER_ROLE, user=user)
+
+
+def not_allowed_to_plan() -> str:
+    """What users who may not use the planner are told: only that they are not allowed."""
+    return _("You are not allowed to use the planner through the AI assistant.")
 
 
 def whitelist_for_roles(*roles: str, methods: list[str] | None = None) -> Callable:
@@ -180,7 +195,8 @@ def statement_time_limit() -> Iterator[None]:
 def as_server_tool(tool: MCPTool) -> Tool:
     """`tool` as the server offers it, with every call guarded.
 
-    Each call is re-authorised (for a tool that changes data, `can_write` as well), validated
+    Each call is re-authorised (for a tool that changes data, `can_write` as well, and for one of
+    the planner's, `may_use_planner`), validated
     against the input schema, which allows no other arguments, and logged in the MCP Action Log,
     with the gate that refused it if one did (but for the successful calls of a tool that turns
     off MCPTool.log_success). A read tool runs inside `read_only_transaction`, on
@@ -211,6 +227,10 @@ def as_server_tool(tool: MCPTool) -> Tool:
                 call.gate = WRITE_ACCESS
                 if not can_write():
                     frappe.throw(not_allowed_to_write(), frappe.PermissionError)
+            if tool.planner:
+                call.gate = PLANNER
+                if not may_use_planner():
+                    frappe.throw(not_allowed_to_plan(), frappe.PermissionError)
             call.gate = None
             check_arguments(input_schema, arguments)
 

@@ -11,6 +11,7 @@ import frappe
 from rtcamp_mcp.mcp.skills import sync_standard_skills
 from rtcamp_mcp.utils.contants import (
     MCP_MANAGER_ROLE,
+    MCP_PLANNER_ROLE,
     MCP_USER_ROLE,
     MCP_WRITE_ROLE,
     SETTINGS_DEFAULTS,
@@ -19,7 +20,7 @@ from rtcamp_mcp.utils.contants import (
 )
 
 # Each role, and whether it gives Desk access: MCP Manager edits skills in Desk.
-MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1}
+MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANNER_ROLE: 0}
 
 
 def after_install():
@@ -31,10 +32,10 @@ def after_install():
 
 def create_mcp_roles():
     """Create the roles that grant access to the MCP server, to creating or changing data
-    through it, and to editing its skills, if they do not exist yet.
+    through it, to editing its skills, and to its planner, if they do not exist yet.
 
-    The first two don't grant desk access, so assigning them never turns a website user into a
-    system user.
+    All but MCP Manager don't grant desk access, so assigning them never turns a website user into
+    a system user.
     """
     for role, desk_access in MCP_ROLES.items():
         if not frappe.db.exists("Role", role):
@@ -47,9 +48,9 @@ def create_mcp_settings():
     """Save MCP Settings with its defaults, filling in any field that has no value yet.
 
     Frappe shows a Single DocType's defaults only until it is first saved, so they are stored.
-    Values already set are kept. Runs on install, and on existing sites through the patches in
-    patches.txt, one for the original settings and one for each setting added since (Frappe marks
-    every patch as done when an app is installed).
+    Values already set are kept. Runs on install, and on every migrate, so a setting added since a
+    site installed the app gets its default there too, without a patch of its own. (The patches in
+    patches.txt did this for the settings added before.)
     """
     stored = frappe.db.get_singles_dict(SETTINGS_DOCTYPE)
     missing = {name: default for name, default in SETTINGS_DEFAULTS.items() if not stored.get(name)}
@@ -61,15 +62,17 @@ def create_mcp_settings():
     settings.save(ignore_permissions=True)
 
 
-def set_settings_lists_default():
-    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has.
+def set_settings_lists_default(*fieldnames: str):
+    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has: to
+    the lists named, or to all of them.
 
-    Runs once, on install: an admin may change or clear these lists, and they must stay that way.
+    Runs once, on install, and for a list added since, once in a patch on sites that had the app
+    already: an admin may change or clear these lists, and they must stay that way.
     """
     settings = frappe.get_single(SETTINGS_DOCTYPE)
     added = False
-    for fieldname, rows in SETTINGS_LIST_DEFAULTS.items():
-        for row in rows:
+    for fieldname in fieldnames or SETTINGS_LIST_DEFAULTS:
+        for row in SETTINGS_LIST_DEFAULTS[fieldname]:
             listed = any(
                 all(entry.get(key) == value for key, value in row.items()) for entry in settings.get(fieldname)
             )
@@ -77,7 +80,7 @@ def set_settings_lists_default():
                 settings.append(fieldname, row)
                 added = True
     if added:
-        # Install sets the app up, for no user in particular.
+        # Install, or a patch, sets the app up, for no user in particular.
         settings.save(ignore_permissions=True)
 
 

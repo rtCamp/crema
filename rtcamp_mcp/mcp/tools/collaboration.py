@@ -46,6 +46,7 @@ class AddComment(MCPTool):
 
     name = "add_comment"
     kind = "write"
+    permission_type = "read"
 
     def execute(self, doctype: str, name: str, comment: str) -> dict:
         """
@@ -83,6 +84,7 @@ class AssignTo(MCPTool):
 
     name = "assign_to"
     kind = "write"
+    permission_type = "read"
 
     def execute(
         self,
@@ -180,6 +182,7 @@ class RemoveAssignment(MCPTool):
 
     name = "remove_assignment"
     kind = "destructive"
+    permission_type = "read"
 
     def execute(self, doctype: str, name: str, user: str) -> dict:
         """
@@ -218,6 +221,7 @@ class CompleteAssignment(MCPTool):
 
     name = "complete_assignment"
     kind = "write"
+    permission_type = "read"
 
     def execute(self, doctype: str, name: str) -> dict:
         """

@@ -11,8 +11,12 @@ from rtcamp_mcp.mcp.settings import (
     get_setting,
     hidden_doctypes,
     hidden_fields,
+    plan_run_seconds,
+    planner_enabled,
+    planner_only_doctypes,
     read_only_doctypes,
 )
+from rtcamp_mcp.migrate import after_migrate
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 
@@ -51,6 +55,7 @@ class TestSettings(UnitTestCase):
                 "doctype": SETTINGS_DOCTYPE,
                 **DEFAULTS,
                 "read_only_doctypes": [{"document_type": "Note"}],
+                "planner_only_doctypes": [{"document_type": "Client Script"}],
                 "hidden_doctypes": [{"document_type": "OAuth Client"}],
                 "hidden_fields": [
                     {"document_type": "User", "fieldname": "bio"},
@@ -60,6 +65,7 @@ class TestSettings(UnitTestCase):
         )
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings):
             self.assertEqual(read_only_doctypes(), {"Note"})
+            self.assertEqual(planner_only_doctypes(), {"Client Script"})
             self.assertEqual(hidden_doctypes(), {"OAuth Client"})
             self.assertEqual(hidden_fields("User"), {"bio"})
             self.assertEqual(hidden_fields("Note"), set())
@@ -68,6 +74,20 @@ class TestSettings(UnitTestCase):
         with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
             self.assertEqual(hidden_doctypes(), set())
             self.assertEqual(hidden_fields("User"), set())
+
+    def test_the_planner_is_off_until_an_admin_turns_it_on(self):
+        self.assertEqual(frappe.get_meta(SETTINGS_DOCTYPE).get_field("enable_planner").default, "0")
+        for value, enabled in ((None, False), (0, False), (1, True)):
+            settings = frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "enable_planner": value})
+            with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", return_value=settings):
+                self.assertEqual(planner_enabled(), enabled, value)
+        with patch("rtcamp_mcp.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
+            self.assertFalse(planner_enabled())
+
+    def test_a_section_runs_for_most_of_the_request_timeout_and_the_clients_cut_off(self):
+        for http_timeout, seconds in ((None, 90), (60, 45), (600, 180)):
+            with patch.dict(frappe.conf, {"http_timeout": http_timeout}):
+                self.assertEqual(plan_run_seconds(), seconds, http_timeout)
 
 
 class TestCreateMCPSettings(IntegrationTestCase):
@@ -85,12 +105,29 @@ class TestCreateMCPSettings(IntegrationTestCase):
         create_mcp_settings()
         self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_page_length"), 30)
 
+    def test_migrate_gives_settings_added_since_install_their_defaults(self):
+        frappe.db.delete("Singles", {"doctype": SETTINGS_DOCTYPE, "field": "max_section_changes"})
+        frappe.db.set_single_value(SETTINGS_DOCTYPE, "max_report_rows", 30)
+        after_migrate()
+        self.assertEqual(
+            frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_section_changes"), DEFAULTS["max_section_changes"]
+        )
+        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "max_report_rows"), 30)
+
     def test_lists_start_with_their_defaults_and_keep_the_admins_rows(self):
         settings = frappe.get_single(SETTINGS_DOCTYPE)
-        for fieldname in ("hidden_doctypes", "hidden_fields"):
+        for fieldname in ("planner_only_doctypes", "hidden_doctypes", "hidden_fields"):
             settings.set(fieldname, [])
         settings.set("read_only_doctypes", [{"document_type": "Note"}])
         settings.save(ignore_permissions=True)
+
+        # A list added since install gets its defaults on its own, as its patch adds them.
+        set_settings_lists_default("planner_only_doctypes")
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        self.assertEqual(
+            [row.document_type for row in settings.planner_only_doctypes], ["Client Script", "Server Script"]
+        )
+        self.assertEqual((settings.hidden_doctypes, len(settings.read_only_doctypes)), ([], 1))
 
         set_settings_lists_default()
         set_settings_lists_default()  # adds nothing twice

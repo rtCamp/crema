@@ -96,7 +96,7 @@
    "fieldname": "gate",
    "fieldtype": "Select",
    "label": "Gate",
-   "options": "\nMCP access\nWrite access\nConfirmation\nFrappe permission",
+   "options": "\nMCP access\nWrite access\nPlanner\nConfirmation\nFrappe permission",
    "read_only": 1
   },
   {
@@ -203,7 +203,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-19 12:00:00.000000",
+ "modified": "2026-10-20 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rtCamp MCP",
  "name": "MCP Action Log",

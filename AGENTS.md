@@ -179,8 +179,9 @@ wraps each one with `as_server_tool` (`mcp/access.py`), which re-checks access o
 validates the arguments against the schema, runs the call in a read-only or a write transaction
 with the statement time limit, converts the result to plain JSON, and logs the call in the MCP
 Action Log (`mcp/log.py`). The only calls left out of the log are the successful ones of a tool
-with `log_success = False`, which is for a tool the approval card calls over and over to refresh
-what it shows (`get_plan_progress`); never set it on a tool the AI calls.
+with `log_success = False`, which is for a tool the approval card or the plan view calls over and
+over to refresh what it shows (`get_plan_progress`, `get_section_progress`); never set it on a tool
+the AI calls.
 
 - **`kind` decides how a tool runs.** A `read` tool runs in a read-only transaction, where any
   write fails. Every other kind (`write`, `irreversible`, `destructive`) is offered only to users
@@ -195,12 +196,19 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   Its result includes the ERP link to what changed, as `form_url` for a record.
 - **The record tools** (`create_document`, `update_document`, `submit_document`,
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
-  DocTypes MCP Settings keeps read-only and off MCP Settings itself, and off fields the user
-  couldn't fill in on the form. Settings pages (Singles) are updated like any record, never created
-  or deleted. Then they insert, save, submit, cancel and delete through
-  Frappe, as the user, so its permissions, validations and workflows apply. A tool whose preview
+  DocTypes MCP Settings keeps read-only and off MCP Settings itself, off its Planner-only DocTypes
+  (Client Script and Server Script, to start with) for users who may not use the planner, and off
+  fields the user couldn't fill in on the form. A value for a field the form fills in itself is left
+  out, unless the AI names the field in `set_form_filled`, where a change needs what the form's
+  script would set (the tools don't run form scripts): its call, for each change, never a rule in
+  code. The preview shows those values apart, and an admin can keep them from the AI in MCP Settings.
+  Settings pages (Singles) are updated like any record, never created or deleted. Then they
+  insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
+  validations and workflows apply. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
-  someone else has changed it.
+  someone else has changed it. `import_documents` (`mcp/imports.py`) does the same for many records
+  of one DocType at once, each row through these same functions, all rows in the call's one
+  transaction; keep it so when you change how one record is checked or saved.
 - **Every change a tool makes should be undoable.** In `execute()`, once the change is made, call
   `remember_undo(...)` (`mcp/undo.py`) with what reverting it needs, such as the record's
   `modified` and its old values, and implement `undo_preview()` and `undo()`, which take those
@@ -208,25 +216,49 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   result; `undo_change` (`mcp/tools/undo.py`) finds the change and hands over to the tool.
   `undo_preview()` refuses, saying why, when what the change touched has changed since, and the
   undo goes through Frappe as the user, so it needs the permissions the reverse action needs.
-- **A request with two or more changes runs as a plan** (`mcp/plans.py`, `mcp/tools/plans.py`).
+- **A request with two or more changes runs as a plan** (`mcp/plans.py`, `mcp/tools/plans.py`),
+  unless it sets a site up from a client's requirements, which is a setup plan: planners have both,
+  so the server instructions (`SETUP_PLAN_TEXT`), both tools' descriptions and their guides say
+  which a request takes. Keep them saying the same when you change one.
   `start_plan` previews every step with its tool's own `preview()` and, once confirmed, keeps the
   plan in Redis; `run_plan` then runs the steps in order, in one call, each as a call of its own
   within it (`access.call_within`). A call runs without a `confirmation_token` when the tool's
-  `approval()` says the user already approved it, which only `run_plan` does, for steps whose
-  tool's `asks_again_in_plan()` is false (kind `write`, by default); it stops before any other
-  step, which it previews to confirm like any change. The step is logged as a call of its own tool
-  (`Call.run_as`), so its row, `change_id` and undo are the same as for the tool on its own. When
-  the user approves the plan in the approval card, the card calls `run_plan` itself and shows each
-  step as it runs. A new tool that changes data needs nothing more to be a step; override
+  `approval()` says the user already approved it: `run_plan`, for steps whose tool's
+  `asks_again_in_plan()` is false (kind `write`, by default), and `apply_setup_section`, for a
+  section run the user approved, which a later call carries on. `run_plan` stops before any other
+  step, which it previews to confirm like any change; a section's approval covers every change in
+  it, and its preview marks those whose tool's kind isn't `write`. The step is logged as a call of
+  its own tool (`Call.run_as`), so its row, `change_id` and undo are the same as for the tool on its
+  own. When the user approves the plan in the approval card, the card calls `run_plan` itself and
+  shows each step as it runs. A new tool that changes data needs nothing more to be a step; override
   `asks_again_in_plan()` only when its kind alone doesn't say whether the user should confirm it
   again, as `undo_change` does, and implement `check_planned()` to check, before approval, what it
-  can of a step whose arguments use an earlier step's result, as the record tools do.
+  can of a step whose arguments use an earlier step's result, as the record tools do. A setup
+  plan's change may call it too (`setup_plans.change_tools`), and so may the planner's own tools,
+  such as `import_documents`, but not `undo_change`: set `permission_type`, or override
+  `permissions_needed()`, so the plan's prerequisites list the roles that let the user make it. A
+  tool that deletes or cancels a record says so in `planned_removal()` (or `undo_removal()` for its
+  undo), so the steps after it are checked before approval as they will be once it is done; a check
+  of links that stop a delete or cancel must count those (`plans.removed_before`), as
+  `_check_not_linked` in `tools/documents.py` does.
 - **Clients that support MCP Apps show the preview in the approval card** (`mcp/card.py`,
   `mcp/ui/approval_card.html`), which every tool that changes data names in its `_meta`. On
   Confirm it calls the tool again with the token; on Decline, `discard_confirmation`. Put any text it
   shows in `card_labels()`, which translates it when a client reads the card, and set values with
   `textContent`, never as HTML: they come from records. The test suite covers only what the server
   sends the card, so check the card itself in an MCP Apps client after changing it.
+- **The planner's tools name the plan view instead** (`mcp/plan_view.py`, `mcp/ui/setup_plan.html`),
+  served only with them. It loads the whole plan with `show_setup_plan(detail=True)`, and its
+  buttons preview, approve and decline through the tools as the card does. The same rules apply:
+  its text in `view_labels()`, values only as text, and a check in an MCP Apps client after a change.
+  The AI's messages name tools, so the view shows the user its own outcome instead and passes the
+  message on to the AI.
+- **What only a view needs goes under `VIEW_ONLY`** in a tool's result, or its preview's, which
+  `request_confirmation` lifts. MCP Apps clients give the view the structured content but not the
+  model, and `tool_result` leaves it out of the text the model reads. `save_setup_plan`'s preview
+  puts the whole draft plan there, so the view shows it in full while the AI's context stays small.
+  The view writes to the AI with `ui/update-model-context`, for what the user did, and `ui/message`,
+  for what they ask, which appears in the chat as their message.
 - **The class docstring is what the AI reads.** `execute()`'s type hints give the JSON Schema and
   its `Args:` section describes each argument (`mcp/schema.py`); set `input_schema` only for what
   type hints can't express. Unknown arguments are rejected, so an argument like
@@ -249,7 +281,12 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.
 - **Roles:** `MCP User` to connect at all, plus `MCP Write User` for the tools that change
-  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. Whitelisted endpoints are gated with `whitelist_for_roles`;
+  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. `MCP Planner` is
+  for the planner's tools (`MCPTool.planner`), served only where **Enable Planner** is on in MCP
+  Settings (`access.may_use_planner`), even to Administrator. Anything that runs another tool's
+  calls for the user, as plan steps and undo do, must not reach the planner's tools without that
+  check: only a run of a setup plan's section (`plans.Plan.planner`), which a planner's tool
+  starts, calls them. Whitelisted endpoints are gated with `whitelist_for_roles`;
   `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
@@ -260,10 +297,17 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   instructions tell the AI the same.
 - **Generic, not per DocType.** Tools work for any DocType from its metadata and permissions at
   runtime. Fix a gap found with one DocType in the generic code; don't
-  add DocType-specific branches.
+  add DocType-specific branches. The few rules that follow from what a DocType is stay in one place
+  each: `mcp/changes.py` says what creating or undoing a Custom Field or Workflow leaves behind
+  (`created_note`, `removed_note`), refuses a Property Setter that would replace another
+  (`check_not_replacing`) and works out a new Custom Field's fieldname from its label, as its form
+  does (`custom_fieldname`); `mcp/field_references.py` knows the fields a Custom Field or Workflow
+  adds and the field a Property Setter is for; and `setup_plans.CREATE_DEFAULTS` creates a plan's
+  Client Scripts enabled, as Frappe's default is off.
 - **Server instructions** are the standard skill `rtcamp_mcp/mcp_skills/erp-tools.md`; only the list
-  of tools that change data is written in `mcp/instructions.py`. Tests assert their key phrases, so
-  update the tests when you change the wording.
+  of tools that change data, and what plans and setup plans are for, are written in
+  `mcp/instructions.py`. Tests assert their key phrases, so update the tests when you change the
+  wording.
 - **The action log names the record a call was about** from its arguments: `doctype` and `name`,
   or `report`. Use those argument names for the record a tool works on.
 - When you add or remove a tool, update the tool table in the README.
@@ -278,6 +322,12 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   belong in Desk, or in the app that owns them (through its own `rtcamp_mcp_skills` folder).
   A guide's description says when to use it ("Use when..."): it is all the AI sees until it calls
   `get_skill`.
+- **Split a long guide into parts rather than growing it.** A part is a Resource skill whose
+  Part of links to its guide (a file gives the guide's slug in `part_of`), with a description of
+  its own that says when it's needed. Only the guide is listed in the server instructions.
+  `get_skill` returns the guide with its parts, and the AI reads only the parts a request needs.
+  Keep in the guide what every request it covers needs, and say in it when to read each part. A
+  part is served only with its guide, and has its own size limit.
 - **Never run skill content.** Admins write it and it reaches every user's AI: prompts fill in
   their arguments by plain text replacement, never as a template.
 - **Serving a skill never writes to it:** no use counts or last-used dates on `MCP Skill`. A write
@@ -298,6 +348,17 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   registration (`oauth.register_client`) is open because clients register before anyone signs in;
   it is rate-limited. Any other open endpoint must be added to
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.
+- **The planner's part on ERPNext** (`mcp_skills/frappe-setup-erpnext.md`) names ERPNext's
+  settings pages, masters, trees and business processes, though standard skills stay generic. The
+  planner is for any Frappe site, whichever apps it runs, so its guide (`frappe-setup-planner.md`)
+  and other parts (`frappe-setup-*.md`) say how to map requirements on any of them, and the AI
+  reads this part only on a site that runs ERPNext. Their examples use ERPNext's DocTypes: keep
+  them ones `save_setup_plan` accepts on a site with ERPNext, and have a consultant review changes.
+  Parts for other apps are added in Desk, or shipped by the app they are for.
+- **The planner names roles.** Refusals elsewhere say only "not allowed", but a setup plan's
+  prerequisites (`setup_runs.plan_prerequisites`) list the roles that would let the user make each
+  change, from the DocType's permissions. Only planner users see them, consultants who set the site
+  up, and they need to know what to ask for before a section can be applied.
 - **Raw SQL:** `mcp/access.py` reads `@@session.max_statement_time`, a MariaDB session variable
   the query builder can't express. It reads no data.
 - **Commits in tool calls:** `read_only_transaction`, `write_transaction` and `call_within` commit
@@ -310,11 +371,19 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   (`mcp/settings.py`), with defaults in `rtcamp_mcp/utils/contants.py`. The module name is
   misspelled; don't rename it as a side change.
 - A new setting needs the field and a default: in `SETTINGS_DEFAULTS`, which `get_setting()` falls
-  back to, or for a table setting such as Read-only DocTypes, in `SETTINGS_LIST_DEFAULTS`, which
-  install adds once. **Don't add patches for new settings or DocTypes:** the app is new, so sites
-  install it fresh. The patches already in `patches.txt` are for the release on `main`.
+  back to and install and every migrate store where there's no value (`create_mcp_settings`), or for
+  a table setting such as Read-only DocTypes, in `SETTINGS_LIST_DEFAULTS`, which install adds once.
+- **A new table setting also gets a one-time patch**, because install doesn't run again on sites
+  that already have the app, and an empty list there may leave something open to the AI. The patch
+  calls `create_mcp_settings()` and then `set_settings_lists_default("<fieldname>")`, as
+  `patches/v1_0/set_planner_only_doctypes_default.py` does. `create_mcp_settings()` comes first
+  because patches run before `after_migrate`, and MCP Settings can't be saved until new settings
+  have their defaults. Never have migrate add a list's rows instead: an admin may clear a list, and
+  it must stay that way. Other settings and new DocTypes need no patch, since every migrate fills
+  in the settings' defaults.
 - **Which DocTypes and fields are kept from the AI is the admin's call, in MCP Settings, never a
-  list in code.** Read them with `read_only_doctypes()`, `hidden_doctypes()` and `hidden_fields()`
+  list in code.** Read them with `read_only_doctypes()`, `planner_only_doctypes()`,
+  `hidden_doctypes()` and `hidden_fields()`
   (`mcp/settings.py`); a new tool that reads or writes records goes through `get_meta_for_mcp()`,
   `get_readable_fieldnames()` or `mcp/changes.py`, which apply them. Rules that follow from what a
   DocType or field is, such as MCP Settings never being written by the AI, child tables being read
@@ -340,12 +409,17 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
 | `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
+| `rtcamp_mcp/mcp/imports.py` | Importing many records of one DocType at once (`import_documents`, a planner's tool): matching rows to records, checking every row, saving them together, and undoing it |
 | `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
 | `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
+| `rtcamp_mcp/mcp/plan_view.py`, `ui/setup_plan.html` | The plan view, in which a consultant reviews a setup plan and applies, skips and reverts it |
 | `rtcamp_mcp/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `rtcamp_mcp/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, and `confirmation` (the approval card's Decline) |
+| `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
-| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill and MCP Action Log DocTypes, and their child tables |
+| `rtcamp_mcp/rtcamp_mcp/` | The MCP Settings, MCP Skill, MCP Action Log, MCP Setup Plan and MCP Setup Step DocTypes, and their child tables |
+| `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
+| `rtcamp_mcp/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
+| `rtcamp_mcp/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |
 | `rtcamp_mcp/tests/` | Tests |

@@ -7,6 +7,7 @@ Frappe, as the user, so its permission checks, validations and workflows all app
 writes:
 
 - the Read-only DocTypes in MCP Settings, nor its Hidden DocTypes and Fields, which no tool reads;
+- its Planner-only DocTypes, such as Client Script, unless the user may use the planner;
 - MCP Settings itself, which holds those lists and the AI's limits. Other settings pages (Single
   DocTypes, such as Stock Settings) are changed like any record, but never created or deleted;
 - a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
@@ -22,6 +23,26 @@ A value given for a field the form fills in itself, read-only, fetched or hidden
 rather than refused (form_filled), and the preview says so: the AI may give one, such as a Series it
 assumes, and the change goes ahead with what the form fills in. Any other field the AI may not set is
 refused, saying why.
+
+The AI may still set such a field where a change needs it, by naming it in set_form_filled: a value
+a form's script would fill in, which the tools don't run, such as the DocType a Dynamic Link names.
+That is the AI's call, for each change, not a rule here. The preview shows those values apart, for
+the user to approve (set_form_filled_note), and an admin can keep them from the AI in MCP Settings
+(settings.form_filled_allowed). Never a password, a field MCP Settings hides, a table, or a field at a
+permission level the user can't write. A Dynamic Link given without its DocType is refused, saying to
+give it (_links_without_doctype).
+
+A new record is named as the ERP names it, but for a DocType whose records are named by hand, such
+as Client Script or Print Format: the AI gives the name, and the preview shows it (new_name).
+
+Some records change other DocTypes when they are saved, which deleting them doesn't take back: a
+Custom Field adds a column to its DocType's table, and a Workflow a field to its DocType. Their
+previews say so (created_note, removed_note). A new Property Setter would delete the one already set
+for the same property, which undoing it wouldn't bring back, so it is refused (check_not_replacing).
+
+A Custom Field's fieldname is filled in by its form, from the label (custom_fieldname). One given
+that it wouldn't get is refused, naming the one it gets, rather than left out: whatever then used
+the field by the name given would find nothing (checked_fieldname).
 """
 
 from typing import Any
@@ -31,24 +52,38 @@ from frappe import _
 from frappe.model import default_fields, no_value_fields, table_fields
 from frappe.model.document import Document
 from frappe.model.meta import Meta
+from frappe.model.naming import validate_name
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 
+from rtcamp_mcp.mcp.access import may_use_planner
 from rtcamp_mcp.mcp.preview import as_text, display_value, make_table
 from rtcamp_mcp.mcp.query import get_meta_for_mcp
-from rtcamp_mcp.mcp.settings import hidden_doctypes, hidden_fields, read_only_doctypes
+from rtcamp_mcp.mcp.settings import (
+    form_filled_allowed,
+    hidden_doctypes,
+    hidden_fields,
+    planner_only_doctypes,
+    read_only_doctypes,
+)
 from rtcamp_mcp.utils.contants import SETTINGS_DOCTYPE
 
 # What a preview shows for a field with no value, before or after a change.
 EMPTY = "—"
+CUSTOM_FIELD = "Custom Field"
 NUMBER_TYPES = ("Int", "Float", "Currency", "Percent")
 SCALAR_TYPES = (str, int, float, bool, type(None))
+
+
+class NothingToChange(frappe.ValidationError):
+    """An update that would leave the record as it is (see changes_preview)."""
 
 
 def get_writable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the AI may write its records."""
     meta = get_meta_for_mcp(doctype)
     # MCP Settings: the AI never loosens its own limits, nor the lists that keep data from it.
-    if meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes():
+    read_only = meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes()
+    if read_only or (meta.name in planner_only_doctypes() and not may_use_planner()):
         frappe.throw(_("{0} can't be changed through the AI assistant.").format(_(doctype)), frappe.PermissionError)
     return meta
 
@@ -63,61 +98,179 @@ def record_name(doctype: str, name: str | None) -> str:
     return name
 
 
-def new_document(doctype: str, values: dict) -> Document:
+def new_document(
+    doctype: str, values: dict, name: str | None = None, set_form_filled: list[str] | None = None
+) -> Document:
     """A new record of `doctype` with `values`, not saved, once the values are found fit and the
-    user may create it."""
+    user may create it. One whose DocType is named by hand is named `name` (see new_name). Values
+    for the fields the form fills in itself are set only where `set_form_filled` names them."""
     meta = _creatable_meta(doctype)
-    values = form_filled(meta, values)[0]
-    check_values(meta, values)
+    name = new_name(meta, name)
+    values = form_filled(meta, checked_fieldname(meta, values), set_form_filled)[0]
+    check_values(meta, values, set_form_filled=set_form_filled)
     doc = frappe.new_doc(doctype)
+    if name:
+        doc.name = name
     set_values(doc, values)
     # Again with the values, for the user permissions on the records it links to.
     if not frappe.has_permission(doctype, "create", doc):
         frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
     check_complete(doc)
+    check_not_replacing(doc)
     return doc
 
 
+def named_by_hand(meta: Meta) -> bool:
+    """Whether whoever creates a record of `meta` names it, as for Client Script or Print Format,
+    rather than the ERP."""
+    return (meta.autoname or "").lower() == "prompt"
+
+
+def new_name(meta: Meta, name: str | None) -> str | None:
+    """The name given for a new record of `meta`, checked, or raise. A DocType whose records are
+    named by hand needs one that no record has yet; any other takes none, as the ERP names it."""
+    if not named_by_hand(meta):
+        if name:
+            frappe.throw(_("{0} records are named by the ERP: leave out name.").format(_(meta.name)))
+        return None
+    if not (name or "").strip():
+        frappe.throw(_("{0} records are named by hand: give the new record's name.").format(_(meta.name)))
+    name = validate_name(meta.name, name)
+    if frappe.db.exists(meta.name, name):
+        frappe.throw(
+            _("There is already a {0} named {1}: give the new record another name.").format(_(meta.name), name),
+            frappe.DuplicateEntryError,
+        )
+    return name
+
+
+def check_not_replacing(doc: Document) -> None:
+    """Raise if creating `doc` would delete records it replaces, which undoing it wouldn't bring
+    back: Frappe deletes the Property Setters already set for the property a new one sets."""
+    if doc.doctype != "Property Setter" or not (doc.doc_type and doc.property):
+        return
+    # What Property Setter.validate deletes (frappe.custom...property_setter.delete_property_setter).
+    filters = {"doc_type": doc.doc_type, "property": doc.property}
+    if doc.field_name:
+        filters["field_name"] = doc.field_name
+    if doc.row_name:
+        filters["row_name"] = doc.row_name
+    if existing := frappe.db.get_value("Property Setter", filters, "name"):
+        frappe.throw(
+            _("Property Setter {0} already sets this property: change it with update_document instead.").format(
+                existing
+            )
+        )
+
+
+def custom_fieldname(values: dict) -> str | None:
+    """The fieldname a new Custom Field with `values` gets: its form fills it in from the label, as
+    custom_ and the label in lowercase, e.g. custom_po_date (Frappe's CustomField.set_fieldname).
+    None without a label: a break gets a random one."""
+    label = values.get("label") if isinstance(values, dict) else None
+    if not isinstance(label, str) or not label.strip():
+        return None
+    field = frappe.new_doc(CUSTOM_FIELD)
+    field.label = label
+    field.set_fieldname()
+    return field.fieldname
+
+
+def checked_fieldname(meta: Meta, values: dict) -> dict:
+    """`values` for a new record of `meta`, without a Custom Field's fieldname when it is the one
+    the field gets (custom_fieldname). Raises when it is another, naming the one it gets."""
+    if meta.name != CUSTOM_FIELD or not values.get("fieldname") or not custom_fieldname(values):
+        return values
+    if problem := fieldname_problem(values):
+        frappe.throw(problem)
+    return {key: value for key, value in values.items() if key != "fieldname"}
+
+
+def fieldname_problem(values: dict) -> str | None:
+    """Why a new Custom Field can't have the fieldname `values` give it, if it can't."""
+    given, made = values.get("fieldname"), custom_fieldname(values)
+    if not given or not made or str(given).strip().lower() == made:
+        return None
+    return _(
+        "The ERP names this field {0}, from its label, not {1}: leave out fieldname, and use {0} wherever the "
+        "field is used."
+    ).format(made, given)
+
+
+def created_note(doc: Document) -> str | None:
+    """What the preview of creating `doc` says it changes besides the record, which undoing it
+    leaves: a Custom Field's column, and the field a Workflow adds to its DocType."""
+    if doc.doctype == CUSTOM_FIELD and doc.dt:
+        if fieldname := doc.fieldname or custom_fieldname(doc.as_dict()):
+            return _(
+                "It adds the field {0} to {1}, with a column in its table at once. Undoing it deletes the "
+                "field, but the column and its data stay until an admin removes them with bench trim-tables."
+            ).format(fieldname, _(doc.dt))
+        return _(
+            "It adds a column to the {0} table at once. Undoing it deletes the field, but the column and "
+            "its data stay until an admin removes them with bench trim-tables."
+        ).format(_(doc.dt))
+    if (
+        doc.doctype == "Workflow"
+        and doc.document_type
+        and doc.workflow_state_field
+        and not frappe.get_meta(doc.document_type).has_field(doc.workflow_state_field)
+    ):
+        return _("It adds a hidden {0} field to {1}, which stays if the Workflow is undone.").format(
+            doc.workflow_state_field, _(doc.document_type)
+        )
+    return None
+
+
+def removed_note(doc: Document) -> str | None:
+    """What the preview of deleting `doc`, or of undoing its create, says stays. Raises for a
+    Custom Field that Frappe lets only Administrator delete, such as the one a Workflow adds."""
+    if doc.doctype == "Custom Field":
+        if doc.owner == "Administrator" and frappe.session.user != "Administrator":
+            frappe.throw(
+                _("Custom Field {0} was added by Administrator, so only Administrator can delete it.").format(doc.name),
+                frappe.PermissionError,
+            )
+        return _(
+            "Its column and data stay in the {0} table until an admin removes them with bench trim-tables."
+        ).format(_(doc.dt))
+    if doc.doctype == "Workflow" and doc.document_type and doc.workflow_state_field:
+        return _("The {0} field of {1} stays.").format(doc.workflow_state_field, _(doc.document_type))
+    return None
+
+
 def check_planned_values(
-    doctype: str, values: dict, name: str | None = None, remove_rows: dict | None = None, create: bool = False
+    doctype: str,
+    values: dict,
+    name: str | None = None,
+    remove_rows: dict | None = None,
+    create: bool = False,
+    set_form_filled: list[str] | None = None,
 ) -> None:
     """For a step of a plan whose values use earlier steps' results, raise, listing every problem,
     unless the AI may create or change `doctype`'s records and set each of `values`. A value that
     comes from an earlier step is given as None, so only its field is checked; the step is checked
     in full when it runs."""
+    named = set_form_filled
     if create:
         meta = _creatable_meta(doctype)
-        check_values(meta, form_filled(meta, values)[0])
+        check_values(meta, form_filled(meta, values, named)[0], set_form_filled=named)
     elif name is None:
         # The record is one an earlier step makes.
         meta = get_writable_meta(doctype)
         if not frappe.has_permission(doctype, "write"):
             frappe.throw(_("You are not allowed to change {0}.").format(_(doctype)), frappe.PermissionError)
-        check_values(meta, form_filled(meta, values)[0], remove_rows=remove_rows)
+        check_values(meta, form_filled(meta, values, named)[0], remove_rows=remove_rows, set_form_filled=named)
     else:
         doc = writable_document(doctype, record_name(doctype, name), "write")
-        check_values(doc.meta, form_filled(doc.meta, values)[0], doc, remove_rows)
+        check_values(doc.meta, form_filled(doc.meta, values, named)[0], doc, remove_rows, named)
 
 
-def form_filled(meta: Meta, values: dict) -> tuple[dict, list[str]]:
+def form_filled(meta: Meta, values: dict, set_form_filled: list[str] | None = None) -> tuple[dict, list[str]]:
     """`values` without those given for fields the form fills in itself, read-only, fetched or
-    hidden there, and what was left out, as "Series: HR-EMP-", for the preview to say. Child rows
-    lose theirs the same way."""
-    kept, left_out = {}, []
-    for fieldname, value in values.items():
-        df = meta.get_field(fieldname) if isinstance(fieldname, str) else None
-        if _filled_by_form(meta, df):
-            left_out.append(_("{0}: {1}").format(_(df.label or fieldname), as_text(value)))
-            continue
-        if df and df.fieldtype in table_fields and isinstance(value, list):
-            child, rows = frappe.get_meta(df.options), []
-            for number, row in enumerate(value, 1):
-                if isinstance(row, dict):
-                    row, dropped = form_filled(child, row)
-                    left_out.extend(_("{0} row {1}: {2}").format(_(df.label), number, item) for item in dropped)
-                rows.append(row)
-            value = rows
-        kept[fieldname] = value
+    hidden there, but for the fields `set_form_filled` names, and what was left out, as "Series:
+    HR-EMP-", for the preview to say. Child rows lose theirs the same way."""
+    kept, left_out, _named = _sorted_values(meta, values, set(set_form_filled or ()))
     return kept, left_out
 
 
@@ -126,6 +279,42 @@ def left_out_note(left_out: list[str]) -> str | None:
     if not left_out:
         return None
     return _("Left out, as the form fills them in itself: {0}.").format("; ".join(left_out))
+
+
+def set_form_filled_note(meta: Meta, values: dict, set_form_filled: list[str] | None) -> str | None:
+    """What a preview says of the values set for fields the form fills in itself, which the AI named
+    in `set_form_filled`, for the user to see apart before approving them."""
+    named = _sorted_values(meta, values, set(set_form_filled or ()))[2]
+    if not named:
+        return None
+    return _("Set, though the form fills them in itself: {0}.").format("; ".join(named))
+
+
+def _sorted_values(meta: Meta, values: dict, named: set[str]) -> tuple[dict, list[str], list[str]]:
+    """`values` without those for fields the form fills in itself that `named` doesn't name, what
+    was left out, and what is set for such fields, each as "Label: value", "Table row 2: ..." in a
+    child row."""
+    kept, left_out, set_named = {}, [], []
+    for fieldname, value in values.items():
+        df = meta.get_field(fieldname) if isinstance(fieldname, str) else None
+        if _filled_by_form(meta, df):
+            shown = _("{0}: {1}").format(_(df.label or fieldname), as_text(value))
+            if fieldname not in named:
+                left_out.append(shown)
+                continue
+            set_named.append(shown)
+        if df and df.fieldtype in table_fields and isinstance(value, list):
+            child, rows = frappe.get_meta(df.options), []
+            for number, row in enumerate(value, 1):
+                if isinstance(row, dict):
+                    row, dropped, row_named = _sorted_values(child, row, named)
+                    prefix = _("{0} row {1}:").format(_(df.label), number) + " "
+                    left_out.extend(prefix + item for item in dropped)
+                    set_named.extend(prefix + item for item in row_named)
+                rows.append(row)
+            value = rows
+        kept[fieldname] = value
+    return kept, left_out, set_named
 
 
 def _filled_by_form(meta: Meta, df) -> bool:
@@ -141,6 +330,31 @@ def _filled_by_form(meta: Meta, df) -> bool:
     )
 
 
+def _set_form_filled_problems(meta: Meta, set_form_filled: list[str] | None) -> list[str]:
+    """What is wrong with the fields `set_form_filled` names: each must be one of `meta` or of its
+    tables. Raises unless the AI may set fields the form fills in at all on this site."""
+    if not set_form_filled:
+        return []
+    if not form_filled_allowed():
+        frappe.throw(
+            _("You are not allowed to set fields the form fills in itself through the AI assistant."),
+            frappe.PermissionError,
+        )
+    known = _fieldnames(meta)
+    for df in meta.get_table_fields():
+        known |= _fieldnames(frappe.get_meta(df.options))
+    return [
+        _("set_form_filled names {0}, which isn't a field of {1} or its tables.").format(fieldname, _(meta.name))
+        for fieldname in set_form_filled
+        if fieldname not in known
+    ]
+
+
+def _fieldnames(meta: Meta) -> set[str]:
+    """The fieldnames of `meta`, but those MCP Settings hides."""
+    return {df.fieldname for df in meta.fields} - set(hidden_fields(meta.name))
+
+
 def _creatable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the user may create its records through the AI."""
     meta = get_writable_meta(doctype)
@@ -148,19 +362,22 @@ def _creatable_meta(doctype: str) -> Meta:
         frappe.throw(_("{0} is a settings page: change it with update_document.").format(_(doctype)))
     if meta.in_create or not frappe.has_permission(doctype, "create"):
         frappe.throw(_("You are not allowed to create {0}.").format(_(doctype)), frappe.PermissionError)
-    if (meta.autoname or "").lower() == "prompt":
-        frappe.throw(_("{0} records are named by hand, so they are created in the ERP.").format(_(doctype)))
     return meta
 
 
 def changed_document(
-    doctype: str, name: str, values: dict, remove_rows: dict | None = None
+    doctype: str,
+    name: str,
+    values: dict,
+    remove_rows: dict | None = None,
+    set_form_filled: list[str] | None = None,
 ) -> tuple[Document, list[tuple[str, str]], list[dict]]:
     """The record with `values` set and `remove_rows` removed, not saved, once they are found fit
-    and the user may change it, with what changes as a preview's details and tables."""
+    and the user may change it, with what changes as a preview's details and tables. Values for the
+    fields the form fills in itself are set only where `set_form_filled` names them."""
     doc = writable_document(doctype, name, "write")
-    values = form_filled(doc.meta, values)[0]
-    check_values(doc.meta, values, doc, remove_rows)
+    values = form_filled(doc.meta, values, set_form_filled)[0]
+    check_values(doc.meta, values, doc, remove_rows, set_form_filled)
     details, tables = changes_preview(doc, values, remove_rows)
     set_values(doc, values, remove_rows)
     check_complete(doc)
@@ -175,22 +392,30 @@ def writable_document(doctype: str, name: str, ptype: str) -> Document:
     return doc
 
 
-def update_undone(before: Document, after: Document, values: dict, remove_rows: dict | None) -> dict:
-    """The values and remove_rows of the update that puts `after` back as `before` was, for what
-    an update with `values` and `remove_rows` changed: each field's old value, and in its child
-    tables, the old values of changed rows, the removed rows added again and the added rows removed."""
+def update_undone(
+    before: Document, after: Document, values: dict, remove_rows: dict | None, set_form_filled: list[str] | None = None
+) -> dict:
+    """The values, remove_rows and set_form_filled of the update that puts `after` back as `before`
+    was, for what an update with `values`, `remove_rows` and `set_form_filled` changed: each field's
+    old value, and in its child tables, the old values of changed rows, the removed rows added again
+    and the added rows removed. Of the fields the form fills in itself, it puts back those the update
+    set, and in a row added again, the DocType each of its Dynamic Links names, without which the row
+    names nothing."""
+    named = list(set_form_filled or ())
     tables = {name for name in values if before.meta.get_field(name).fieldtype in table_fields}
     tables |= set(remove_rows or {})
     undo_values = {name: before.get(name) for name in values if name not in tables}
     undo_remove = {}
     for fieldname in tables:
         child = frappe.get_meta(before.meta.get_field(fieldname).options)
-        columns = [df for df in settable_fields(child, before.doctype).values() if df.fieldtype not in table_fields]
+        columns = _undo_columns(child, before.doctype, named)
+        link_doctypes = [df.options for df in child.get_dynamic_link_fields() if df.options]
+        added_back = _undo_columns(child, before.doctype, [*named, *link_doctypes])
         now = {row.name: row for row in after.get(fieldname)}
         rows = []
         for row in before.get(fieldname):
             if row.name not in now:
-                rows.append({df.fieldname: row.get(df.fieldname) for df in columns})
+                rows.append({df.fieldname: row.get(df.fieldname) for df in added_back})
             elif changed := {
                 df.fieldname: row.get(df.fieldname)
                 for df in columns
@@ -201,7 +426,29 @@ def update_undone(before: Document, after: Document, values: dict, remove_rows: 
             undo_values[fieldname] = rows
         if added := [name for name in now if name not in {row.name for row in before.get(fieldname)}]:
             undo_remove[fieldname] = added
-    return {"values": undo_values, "remove_rows": undo_remove or None}
+    undo_named = sorted(_form_filled_given(before.meta, undo_values))
+    return {"values": undo_values, "remove_rows": undo_remove or None, "set_form_filled": undo_named or None}
+
+
+def _undo_columns(child: Meta, parenttype: str, set_form_filled: list[str]) -> list:
+    """The fields of a child table's rows an undo puts back: those the user could fill in on the
+    form, and of those the form fills in itself, the ones `set_form_filled` names."""
+    fields = settable_fields(child, parenttype, set_form_filled).values()
+    return [df for df in fields if df.fieldtype not in table_fields]
+
+
+def _form_filled_given(meta: Meta, values: dict) -> set[str]:
+    """The fields the form fills in itself that `values` gives, in the record or its rows."""
+    given = set()
+    for fieldname, value in values.items():
+        df = meta.get_field(fieldname)
+        if _filled_by_form(meta, df):
+            given.add(fieldname)
+        elif df and df.fieldtype in table_fields and isinstance(value, list):
+            child = frappe.get_meta(df.options)
+            for row in value:
+                given |= _form_filled_given(child, {key: item for key, item in row.items() if key != "name"})
+    return given
 
 
 def record_version(doctype: str, name: str) -> str:
@@ -209,32 +456,44 @@ def record_version(doctype: str, name: str) -> str:
     return cstr(frappe.db.get_value(doctype, name, "modified"))
 
 
-def settable_fields(meta: Meta, parenttype: str | None = None) -> dict:
+def settable_fields(meta: Meta, parenttype: str | None = None, set_form_filled: list[str] | None = None) -> dict:
     """The fields of `meta` the user could fill in on the form, child tables included, by fieldname.
-    None that MCP Settings hides, nor tables of hidden DocTypes."""
+    None that MCP Settings hides, nor tables of hidden DocTypes. With `set_form_filled`, also the
+    fields it names that the form fills in itself, read-only, hidden or fetched there, but a table."""
     permlevels = meta.get_permlevel_access("write", parenttype=parenttype)
     hidden, hidden_tables = hidden_fields(meta.name), hidden_doctypes()
+    named = set(set_form_filled or ())
     return {
         df.fieldname: df
         for df in meta.fields
         if (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)
         and df.fieldtype != "Password"
-        and not (df.read_only or df.hidden or df.is_virtual)
-        and not (df.fetch_from and not df.fetch_if_empty)
+        and not df.is_virtual
+        and (
+            (df.fieldname in named and df.fieldtype not in table_fields)
+            or not (df.read_only or df.hidden or (df.fetch_from and not df.fetch_if_empty))
+        )
         and df.permlevel in permlevels
         and df.fieldname not in hidden
         and not (df.fieldtype in table_fields and df.options in hidden_tables)
     }
 
 
-def check_values(meta: Meta, values: dict, doc: Document | None = None, remove_rows: dict | None = None) -> None:
+def check_values(
+    meta: Meta,
+    values: dict,
+    doc: Document | None = None,
+    remove_rows: dict | None = None,
+    set_form_filled: list[str] | None = None,
+) -> None:
     """Raise, listing every problem, unless the user may set `values` on a new record of `meta` or
-    on `doc`, and remove `remove_rows` from it."""
+    on `doc`, and remove `remove_rows` from it: of the fields the form fills in itself, those
+    `set_form_filled` names."""
     if doc and doc.docstatus.is_cancelled():
         frappe.throw(_("A cancelled record can't be changed."))
     submitted = bool(doc and doc.docstatus.is_submitted())
-    fields = settable_fields(meta)
-    problems = []
+    fields = settable_fields(meta, set_form_filled=set_form_filled)
+    problems = _set_form_filled_problems(meta, set_form_filled)
 
     for fieldname, value in values.items():
         df = fields.get(fieldname)
@@ -243,7 +502,7 @@ def check_values(meta: Meta, values: dict, doc: Document | None = None, remove_r
         elif submitted and not df.allow_on_submit:
             problems.append(_("{0} can't be changed once the record is submitted.").format(_(df.label)))
         elif df.fieldtype in table_fields:
-            problems.extend(_check_rows(meta, df, value, doc, submitted))
+            problems.extend(_check_rows(meta, df, value, doc, submitted, set_form_filled))
         else:
             problems.extend(_check_value(df, value))
             if (
@@ -310,6 +569,8 @@ def check_complete(doc: Document) -> None:
             )
     if missing:
         frappe.throw(_("These required values are missing: {0}.").format(", ".join(missing)), frappe.MandatoryError)
+    if unnamed := _links_without_doctype(doc):
+        frappe.throw("\n".join(unnamed), frappe.LinkValidationError)
 
     invalid, cancelled = doc.get_invalid_links()
     for row in doc.get_all_children():
@@ -323,6 +584,28 @@ def check_complete(doc: Document) -> None:
             _("Cannot link cancelled document: {0}").format(", ".join(each[2] for each in cancelled)),
             frappe.CancelledLinkError,
         )
+
+
+def _links_without_doctype(doc: Document) -> list[str]:
+    """Each Dynamic Link of `doc` and its rows that names a record but not its DocType, saying to
+    give the DocType with it, and to name it in set_form_filled where the form fills it in itself.
+    Frappe would refuse it only as "Reference Document must be set first"."""
+    problems = []
+    for record in (doc, *doc.get_all_children()):
+        prefix = ""
+        if record is not doc:
+            table = doc.meta.get_field(record.parentfield)
+            prefix = _("{0} row {1}:").format(_(table.label), record.idx) + " "
+        for df in record.meta.get_dynamic_link_fields():
+            if df.options and record.get(df.fieldname) and not record.get(df.options):
+                problem = _("{0} needs {1} ({2}), the DocType of the record it names: give {2} with it.")
+                if _filled_by_form(record.meta, record.meta.get_field(df.options)):
+                    problem = _(
+                        "{0} needs {1} ({2}), the DocType of the record it names, which the form fills in "
+                        "itself: give {2} with it, and name it in set_form_filled."
+                    )
+                problems.append(prefix + problem.format(_(df.label), _(record.meta.get_label(df.options)), df.options))
+    return problems
 
 
 def values_preview(meta: Meta, values: dict) -> tuple[list[tuple[str, str]], list[dict]]:
@@ -357,7 +640,7 @@ def changes_preview(
             tables.append(table)
 
     if not details and not tables:
-        frappe.throw(_("Nothing would change: the record already has these values."))
+        frappe.throw(_("Nothing would change: the record already has these values."), NothingToChange)
     return details, tables
 
 
@@ -410,13 +693,15 @@ def _check_value(df, value: Any, prefix: str = "") -> list[str]:
     return []
 
 
-def _check_rows(meta: Meta, df, rows: Any, doc: Document | None, submitted: bool) -> list[str]:
+def _check_rows(
+    meta: Meta, df, rows: Any, doc: Document | None, submitted: bool, set_form_filled: list[str] | None = None
+) -> list[str]:
     """What is wrong with the rows given for the child table `df`, if anything."""
     label = _(df.label)
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return [_("{0} takes a list of rows, each an object of its fields.").format(label)]
     child = frappe.get_meta(df.options)
-    fields = settable_fields(child, parenttype=meta.name)
+    fields = settable_fields(child, parenttype=meta.name, set_form_filled=set_form_filled)
     existing = {row.name for row in doc.get(df.fieldname)} if doc else set()
     problems = []
     for number, row in enumerate(rows, 1):

@@ -32,10 +32,12 @@ from rtcamp_mcp.mcp.tool import MCPTool
 from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, API_KEY_HEADER
 
 SUCCESS, PREVIEW, DENIED, ERROR = "Success", "Preview", "Denied", "Error"
-# The gates a call passes, in order. A call refused at one is logged as Denied, with its name.
-MCP_ACCESS, WRITE_ACCESS, CONFIRMATION, FRAPPE_PERMISSION = (
+# The gates a call passes, in order. A call refused at one is logged as Denied, with its name. Only
+# the planner's tools pass the Planner gate (see access.may_use_planner).
+MCP_ACCESS, WRITE_ACCESS, PLANNER, CONFIRMATION, FRAPPE_PERMISSION = (
     "MCP access",
     "Write access",
+    "Planner",
     "Confirmation",
     "Frappe permission",
 )

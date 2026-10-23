@@ -1,6 +1,6 @@
 """
-Limits of the MCP server, and the lists that keep data from the AI, set in MCP Settings
-(/app/mcp-settings).
+Limits of the MCP server, the lists that keep data from the AI, and whether the planner is on, set
+in MCP Settings (/app/mcp-settings).
 
 A limit falls back to its default in `rtcamp_mcp.utils.contants` when MCP Settings has no valid
 value for it, for example on a site not yet migrated since the DocType was added. A list has no
@@ -12,7 +12,13 @@ applies from the next tool call.
 import frappe
 from frappe.utils import cint
 
-from rtcamp_mcp.utils.contants import SETTINGS_DEFAULTS, SETTINGS_DOCTYPE
+from rtcamp_mcp.utils.contants import (
+    CLIENT_CALL_SECONDS,
+    DEFAULT_HTTP_TIMEOUT,
+    RUN_TIME_SHARE,
+    SETTINGS_DEFAULTS,
+    SETTINGS_DOCTYPE,
+)
 
 DEFAULTS = SETTINGS_DEFAULTS
 
@@ -28,9 +34,27 @@ def get_setting(name: str):
     return number if number > 0 else default
 
 
+def plan_run_seconds() -> float:
+    """How long one call applying a section of a setup plan runs before it stops, to be called again:
+    worked out from the web server's request timeout and the AI client's cut-off for a tool call, so
+    it needs no setting."""
+    return RUN_TIME_SHARE * min(request_timeout(), CLIENT_CALL_SECONDS)
+
+
+def request_timeout() -> int:
+    """The web server's request timeout, in seconds: http_timeout in the site config, which bench
+    starts the web server with. No request runs longer."""
+    return cint(frappe.conf.get("http_timeout")) or DEFAULT_HTTP_TIMEOUT
+
+
 def read_only_doctypes() -> frozenset[str]:
     """The DocTypes the AI may read but not write."""
     return frozenset(row.document_type for row in listed("read_only_doctypes"))
+
+
+def planner_only_doctypes() -> frozenset[str]:
+    """The DocTypes the AI may write only for users who may use the planner, and only read for others."""
+    return frozenset(row.document_type for row in listed("planner_only_doctypes"))
 
 
 def hidden_doctypes() -> frozenset[str]:
@@ -41,6 +65,27 @@ def hidden_doctypes() -> frozenset[str]:
 def hidden_fields(doctype: str) -> frozenset[str]:
     """The fields of `doctype` that no tool returns, filters or sorts on."""
     return frozenset(row.fieldname for row in listed("hidden_fields") if row.document_type == doctype)
+
+
+def planner_enabled() -> bool:
+    """Whether an admin has turned the planner on for this site (see access.may_use_planner). It is
+    off until they do, and on a site not yet migrated since the switch was added."""
+    try:
+        settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
+    except frappe.DoesNotExistError:
+        return False
+    return bool(cint(settings.get("enable_planner")))
+
+
+def form_filled_allowed() -> bool:
+    """Whether the AI may set a field the form fills in itself where it names it, as a change needs
+    (see changes.py): unless an admin keeps such fields from it in MCP Settings. Allowed until they do,
+    and on a site not yet migrated since the switch was added."""
+    try:
+        settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
+    except frappe.DoesNotExistError:
+        return True
+    return not cint(settings.get("keep_form_filled_fields"))
 
 
 def listed(fieldname: str) -> list:
