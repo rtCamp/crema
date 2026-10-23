@@ -341,7 +341,7 @@ class TestMCP(IntegrationTestCase):
             # OAuth clients register before sign-in; it is rate-limited (rtcamp_mcp/mcp/oauth.py).
             "rtcamp_mcp.mcp.oauth.register_client",
             # Lets guests through only to answer 401, which starts OAuth sign-in; check_mcp_access
-            # then requires the MCP User role for everything else.
+            # then requires the Crema User role for everything else.
             "rtcamp_mcp.mcp.handle_mcp",
         }
         endpoints = app_endpoints()
@@ -359,7 +359,7 @@ class TestMCP(IntegrationTestCase):
         self.assertEqual(endpoint.required_roles, (MCP_USER_ROLE, MCP_WRITE_ROLE))
         frappe.set_user(WRITER)
         self.assertEqual(endpoint(), "ran")
-        frappe.set_user(READER)  # MCP User alone: refused before the endpoint runs
+        frappe.set_user(READER)  # Crema User alone: refused before the endpoint runs
         self.assertRaises(frappe.PermissionError, endpoint)
 
     def test_clients_are_told_how_to_read(self):
@@ -583,7 +583,7 @@ class TestMCP(IntegrationTestCase):
         self.assertEqual(open_todos["annotations"]["title"], "Open Todos")
         self.assertTrue(open_todos["annotations"]["readOnlyHint"])
 
-        # They run like this app's own tools: with the user's permissions, read-only, for MCP Users.
+        # They run like this app's own tools: with the user's permissions, read-only, for Crema Users.
         frappe.set_user(READER)
         todos = call_tool("open_todos", server=server, limit=50)["structuredContent"]["todos"]
         self.assertIn(self.reader_todo, todos)
@@ -608,7 +608,7 @@ class TestMCP(IntegrationTestCase):
             reader_server = get_server()
             frappe.set_user(WRITER)
             server = get_server()
-        self.assertEqual(tool_names(reader_server), TOOLS | {"open_todos"})  # MCP User alone only reads
+        self.assertEqual(tool_names(reader_server), TOOLS | {"open_todos"})  # Crema User alone only reads
         tools = {tool["name"]: tool for tool in rpc(server, "tools/list")["result"]["tools"]}
         self.assertEqual(set(tools), TOOLS | WRITE_TOOLS | {"open_todos", "add_todo", "add_todo_then_fail"})
         add_todo = tools["add_todo"]

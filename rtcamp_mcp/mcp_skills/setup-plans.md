@@ -2,7 +2,7 @@
 title: Setup plans
 type: resource
 description: Use when the user asks to plan the setup or implementation of a Frappe site, such as ERPNext, Frappe HR or CRM, from a client's requirements, or to save, show, apply, skip or revert a setup plan (save_setup_plan, show_setup_plan, apply_setup_section, skip_setup_section, revert_setup_step).
-roles: [MCP Planner]
+roles: [Crema Planner]
 ---
 A setup plan turns a client's requirements into the changes a consultant would make in a Frappe site's UI, whichever apps it runs, applied one section at a time, in order. You read the requirements and propose the changes; the tools check them, save the plan and apply it.
 

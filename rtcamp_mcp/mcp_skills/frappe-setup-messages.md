@@ -2,7 +2,7 @@
 title: Email templates, notifications and print formats in a setup plan
 type: resource
 description: Use when a setup plan adds Email Templates, Notifications or Print Formats, for their arguments, with examples save_setup_plan accepts.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: frappe-setup-planner
 ---
 Look at each DocType's fields with describe_doctype before writing its changes.

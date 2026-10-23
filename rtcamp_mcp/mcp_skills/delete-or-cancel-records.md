@@ -2,7 +2,7 @@
 title: Deleting or cancelling a record
 type: resource
 description: Use when the user asks to delete, cancel or remove a record, before delete_document or cancel_document, to find what links to it and what each of those needs first.
-roles: [MCP Write User]
+roles: [Crema Write User]
 ---
 - Read the record with get_document first. Its docstatus says how it is removed:
   - 0, a Draft, or any record of a DocType that can't be submitted: delete it with delete_document.

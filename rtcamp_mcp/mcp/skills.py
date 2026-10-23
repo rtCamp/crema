@@ -16,7 +16,7 @@ get_skill returns its parts with their descriptions, and the AI reads a part onl
 needs what it covers. A part is served only with its guide. Each part is a skill of its own, with
 its own size limit, and an admin can add one in Desk, such as a guide to one business domain.
 
-Admins (MCP Manager or System Manager) add skills in Desk. Apps ship standard ones as .md files in
+Admins (Crema Manager or System Manager) add skills in Desk. Apps ship standard ones as .md files in
 the folders their rtcamp_mcp_skills hook lists, by path from the app's folder; this app's own
 server instructions are one. Each file is named <slug>.md and starts with YAML front matter:
 

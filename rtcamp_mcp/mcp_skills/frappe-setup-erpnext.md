@@ -2,7 +2,7 @@
 title: ERPNext in a setup plan
 type: resource
 description: Use when the site runs ERPNext, for its settings pages, masters and trees, the accounting and HR records the tools make, and what is done by hand.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: frappe-setup-planner
 ---
 - Settings pages: Selling Settings, Buying Settings, Stock Settings, Accounts Settings and Manufacturing Settings, and with Frappe HR, HR Settings and Payroll Settings.

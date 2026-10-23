@@ -152,7 +152,7 @@ def describe_http_error(status: int, body: bytes) -> str:
     if status == 401:
         detail = "Check RTCAMP_ERP_API_KEY and RTCAMP_ERP_API_SECRET."
     elif status == 403:
-        detail = server_message(body) or "Your user needs the MCP User role."
+        detail = server_message(body) or "Your user needs the Crema User role."
     elif status == 404 or (status == 417 and "Failed to get method" in server_message(body)):
         detail = "Check RTCAMP_ERP_URL, and that the rtcamp_mcp app is installed on that site."
     else:

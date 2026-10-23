@@ -2,7 +2,7 @@
 title: Client and Server Scripts in a setup plan
 type: resource
 description: Use when a setup plan adds Client Scripts or Server Scripts, for their arguments, with examples save_setup_plan accepts, and what Server Scripts need on the site.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: frappe-setup-planner
 ---
 Look at each DocType's fields with describe_doctype before writing its changes. A script uses each field by its exact fieldname: the one describe_doctype gives, or for a field the plan adds, custom_ and its label (frappe-setup-fields). In a script, doc is the record of the script's DocType: call any other record something else.

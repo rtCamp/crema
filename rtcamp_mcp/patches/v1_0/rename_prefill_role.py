@@ -1,4 +1,4 @@
-"""Rename the MCP Prefill User role to MCP Write User, which now also lets the AI call the tools
+"""Rename the MCP Prefill User role to Crema Write User, which now also lets the AI call the tools
 other apps add that change data. Users who had the role keep it, under its new name."""
 
 import frappe

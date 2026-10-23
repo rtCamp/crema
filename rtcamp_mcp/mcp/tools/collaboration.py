@@ -1,7 +1,7 @@
 """
 Collaboration tools, which change data: comments, assignments, tags and notifications.
 
-Like every tool that isn't a read tool, they are served only to users with the MCP User and MCP
+Like every tool that isn't a read tool, they are served only to users with the Crema User and Crema
 Write User roles, each call checks those roles again before the tool runs, and each runs in a
 transaction of its own (see rtcamp_mcp/mcp/access.py), once the user has confirmed its preview.
 Each then calls the function the desk calls for the same action, so Frappe applies the same

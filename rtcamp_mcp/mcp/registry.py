@@ -22,7 +22,7 @@ app's mistake can't break the server; this app's own tools come first, so no app
 The site's enabled skills (skills.py) are loaded with the tools. Each user gets the server
 instructions, resources and prompts of the skills meant for their roles, and a guide's parts only
 with the guide. The planner's tools (MCPTool.planner) go only to users who may use the planner, and
-so do skills for the MCP Planner role: a site with the planner off doesn't list its guides.
+so do skills for the Crema Planner role: a site with the planner off doesn't list its guides.
 
 Loading the tools imports their modules and works out their schemas, so it is done once per site
 in each worker and kept. It is done again when the site's hooks change, or when the registry

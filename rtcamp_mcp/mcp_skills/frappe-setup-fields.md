@@ -2,7 +2,7 @@
 title: Settings, Custom Fields and Property Setters in a setup plan
 type: resource
 description: Use when a setup plan changes settings pages, adds Custom Fields or sets Property Setters, for the arguments of each, with examples save_setup_plan accepts.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: frappe-setup-planner
 ---
 Look at each DocType's fields with describe_doctype before writing its changes.

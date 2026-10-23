@@ -2,7 +2,7 @@
 title: Comments, assignments, tags and notifications
 type: resource
 description: Use before add_comment, assign_to, remove_assignment, complete_assignment, add_tag, remove_tag or mark_notifications_read.
-roles: [MCP Write User]
+roles: [Crema Write User]
 ---
 - A comment is posted as the user, and everyone who can see the record sees it. Write plain text, not HTML. The preview shows the exact text.
 - Assign people by their User ID (email); find it with `search_documents` on User. Each gets a ToDo and a notification. The preview shows the description and due date it will use; if the user wants others, call it again with them.

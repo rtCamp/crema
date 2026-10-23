@@ -122,7 +122,7 @@ class TestClient(UnitTestCase):
     def test_refusals_become_errors_that_say_what_to_fix(self):
         for status, body, expected in (
             (401, json.dumps({"exc_type": "AuthenticationError"}), "Check RTCAMP_ERP_API_KEY"),
-            (403, frappe_error("The 'MCP User' role is <b>required</b>."), "The 'MCP User' role is required."),
+            (403, frappe_error("The 'Crema User' role is <b>required</b>."), "The 'Crema User' role is required."),
             (417, frappe_error("Failed to get method for command x"), "Check RTCAMP_ERP_URL"),
             (502, "<html>Bad Gateway</html>", "HTTP 502"),
         ):

@@ -18,15 +18,15 @@ Note:
 
 # MCP access
 # Users need this role, on top of their normal permissions, to use the MCP server.
-MCP_USER_ROLE = "MCP User"
+MCP_USER_ROLE = "Crema User"
 # And this one as well for the AI to create or change data, within their own permissions: to call
 # the tools that change data.
-MCP_WRITE_ROLE = "MCP Write User"
+MCP_WRITE_ROLE = "Crema Write User"
 # Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
-MCP_MANAGER_ROLE = "MCP Manager"
-# And this one, with MCP User, for the planner's tools, which plan and apply a site's setup. They
+MCP_MANAGER_ROLE = "Crema Manager"
+# And this one, with Crema User, for the planner's tools, which plan and apply a site's setup. They
 # are served only on sites where an admin has turned the planner on in Crema Settings.
-MCP_PLANNER_ROLE = "MCP Planner"
+MCP_PLANNER_ROLE = "Crema Planner"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
 # headers are the ones on which it also accepts a user's API key and secret.

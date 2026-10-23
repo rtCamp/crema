@@ -2,7 +2,7 @@
 title: Importing records from a file
 type: resource
 description: Use when the user shares a spreadsheet or file of records, such as customers, items or contacts, to create or update them (import_documents).
-roles: [MCP Planner]
+roles: [Crema Planner]
 ---
 - Read the file in the chat. Tell the user what it holds: its columns, how many rows, and the DocType the rows are, such as Customer. Ask if it isn't clear which.
 - describe_doctype the DocType, and map each column to a field by its exact fieldname. Say which columns have no field and are left out. Ask the user about any column you can't map with certainty, all the questions in one message, before importing.

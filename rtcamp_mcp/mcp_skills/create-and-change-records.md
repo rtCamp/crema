@@ -2,7 +2,7 @@
 title: Creating and changing records
 type: resource
 description: Use before create_document, update_document, submit_document, cancel_document, delete_document or undo_change.
-roles: [MCP Write User]
+roles: [Crema Write User]
 ---
 - Call describe_doctype first, then ask the user in one message for the required fields they haven't given. Give only fields the user can fill in: not those it marks read_only, fetched_from or hidden, which the form fills in itself. Their values are left out, unless you name the field in set_form_filled: do so only when the save needs a value the form's script would set, such as the DocType a Dynamic Link names ({"values": {"reference_name": "North", "reference_doctype": "Branch"}, "set_form_filled": ["reference_doctype"]}), never for a value the ERP works out itself, such as a total, a balance, a status, a tree's lft and rgt, or amended_from. The user sees those values apart in the preview. Leave out a field with a default, such as a Series, unless the user asks for another value: never assume a standard default, as each site sets its own. Find a Link field's value with search_documents, and give a Select field one of its options as it is written.
 - A settings page (a DocType describe_doctype marks is_single, such as "Stock Settings") is changed with update_document, without a name.

@@ -19,7 +19,7 @@ from rtcamp_mcp.utils.contants import (
     SETTINGS_LIST_DEFAULTS,
 )
 
-# Each role, and whether it gives Desk access: MCP Manager edits skills in Desk.
+# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk.
 MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANNER_ROLE: 0}
 
 
@@ -34,7 +34,7 @@ def create_mcp_roles():
     """Create the roles that grant access to the MCP server, to creating or changing data
     through it, to editing its skills, and to its planner, if they do not exist yet.
 
-    All but MCP Manager don't grant desk access, so assigning them never turns a website user into
+    All but Crema Manager don't grant desk access, so assigning them never turns a website user into
     a system user.
     """
     for role, desk_access in MCP_ROLES.items():

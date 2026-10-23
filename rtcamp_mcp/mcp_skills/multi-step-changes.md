@@ -2,7 +2,7 @@
 title: Changes in several steps
 type: resource
 description: Use when a request takes two or more changes the user asks for now (start_plan, run_plan), but not to set a site up from a client's requirements, which is a setup plan.
-roles: [MCP Write User]
+roles: [Crema Write User]
 ---
 - First find what every step needs (describe_doctype, search_documents, the user's defaults) and ask the user, in one message, for the values only they can give. Then call start_plan once with all the steps, in the order they must run: each record before the records that link to it.
 - A step is {"tool": "create_document", "arguments": {...}, "summary": "Create the project"}. Where a step needs an earlier step's result, such as the name of a record it creates, write "{{step1.name}}" in its place.

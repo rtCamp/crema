@@ -49,7 +49,7 @@ SUMMARY = """---
 title: Weekly summary
 type: prompt
 description: Summarise a project's week.
-roles: [MCP Write User]
+roles: [Crema Write User]
 arguments:
   - name: project
     description: The project's name

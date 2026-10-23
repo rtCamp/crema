@@ -2,7 +2,7 @@
 title: Planning a Frappe site's setup
 type: resource
 description: Use before save_setup_plan, to turn a client's requirements into a setup plan for any Frappe site, such as one running ERPNext, Frappe HR or CRM, for reading them, finding what the site has, and mapping each to settings, masters and customisations. Its parts cover each kind of change, and ERPNext.
-roles: [MCP Planner]
+roles: [Crema Planner]
 ---
 How to turn a client's requirements into a setup plan for a Frappe site, whichever apps it runs. The guide setup-plans covers the tools.
 

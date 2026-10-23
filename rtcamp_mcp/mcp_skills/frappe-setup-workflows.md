@@ -2,7 +2,7 @@
 title: Approval workflows in a setup plan
 type: resource
 description: Use when a setup plan adds an approval Workflow, for its states and actions, made as masters first, and the Workflow's arguments, with an example save_setup_plan accepts.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: frappe-setup-planner
 ---
 Look at each DocType's fields with describe_doctype before writing its changes.

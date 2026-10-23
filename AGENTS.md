@@ -280,8 +280,8 @@ the AI calls.
 - **The registry is cached per site in each worker**, and reloaded when the site's hooks change or
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
   decides the served tools is saved; `after_migrate` already does.
-- **Roles:** `MCP User` to connect at all, plus `MCP Write User` for the tools that change
-  data. Administrator needs neither. `MCP Manager` (a Desk role) edits skills. `MCP Planner` is
+- **Roles:** `Crema User` to connect at all, plus `Crema Write User` for the tools that change
+  data. Administrator needs neither. `Crema Manager` (a Desk role) edits skills. `Crema Planner` is
   for the planner's tools (`MCPTool.planner`), served only where **Enable Planner** is on in Crema
   Settings (`access.may_use_planner`), even to Administrator. Anything that runs another tool's
   calls for the user, as plan steps and undo do, must not reach the planner's tools without that
@@ -344,7 +344,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   (`/api/method/rtcamp_mcp.mcp.handle_mcp`, behind `/mcp`) that clients are configured with, so
   renaming it would break them.
 - **Guest access:** `handle_mcp` lets guests through only to answer HTTP 401, which is what starts
-  OAuth sign-in in MCP clients; `check_mcp_access` then requires the MCP User role. OAuth client
+  OAuth sign-in in MCP clients; `check_mcp_access` then requires the Crema User role. OAuth client
   registration (`oauth.register_client`) is open because clients register before anyone signs in;
   it is rate-limited. Any other open endpoint must be added to
   `test_every_endpoint_of_the_app_is_gated_by_role` with its reason.

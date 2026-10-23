@@ -21,7 +21,7 @@ from rtcamp_mcp.utils.contants import (
 )
 
 MANAGER = "mcp-skill-manager@example.com"
-# Has the MCP roles, but not MCP Manager.
+# Has the Crema roles, but not Crema Manager.
 USER = "mcp-skill-user@example.com"
 
 
@@ -45,7 +45,7 @@ class TestCremaSkill(IntegrationTestCase):
         super().setUpClass()
         frappe.set_user("Administrator")
         create_mcp_roles()
-        for email, roles in ((MANAGER, [MCP_MANAGER_ROLE]), (USER, ["MCP User", "MCP Write User"])):
+        for email, roles in ((MANAGER, [MCP_MANAGER_ROLE]), (USER, ["Crema User", "Crema Write User"])):
             if not frappe.db.exists("User", email):
                 make_user(email, roles)
 

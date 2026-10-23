@@ -2,7 +2,7 @@
 title: Applying setup plans
 type: resource
 description: Use when applying, skipping or reverting a section or step of a saved setup plan (apply_setup_section, skip_setup_section, revert_setup_step), or when a section stops part-way.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: setup-plans
 ---
 ## Applying it

@@ -2,7 +2,7 @@
 title: Steps done by hand or by a developer in a setup plan
 type: resource
 description: Use when a setup plan has Manual or Needs development steps, for what makes a step Manual, and how to write its instructions as a step-by-step guide the consultant can follow without working anything out.
-roles: [MCP Planner]
+roles: [Crema Planner]
 part_of: frappe-setup-planner
 ---
 A Manual step is work the consultant does on the site by following its instructions alone: a step-by-step guide. Write it so they don't have to work anything out or ask.

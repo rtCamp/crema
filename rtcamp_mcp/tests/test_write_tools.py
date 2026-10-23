@@ -1,4 +1,4 @@
-"""rtcamp_mcp's own write tools: only users with the MCP Write User role get or may call them, and
+"""rtcamp_mcp's own write tools: only users with the Crema Write User role get or may call them, and
 Frappe's own permission checks then apply, as on the desk.
 
 Each call commits, so the fixtures are committed in setUpClass and deleted by a class cleanup.
@@ -95,7 +95,7 @@ class TestWriteTools(IntegrationTestCase):
         self.assertTrue(result.get("isError"), result)
         self.assertIn(message, result["content"][0]["text"])
 
-    # The MCP Write User role first
+    # The Crema Write User role first
 
     def test_only_users_who_may_write_get_the_tools(self):
         def tool_names(user):

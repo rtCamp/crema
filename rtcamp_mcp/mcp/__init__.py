@@ -4,9 +4,9 @@ rtCamp MCP server.
 Endpoint: /api/method/rtcamp_mcp.mcp.handle_mcp, also served at /mcp (see endpoint.py)
 
 Clients authenticate like any Frappe API client (OAuth bearer token, API key/secret, or a
-session). Only users with the MCP User role may connect, and each tool returns only what that
+session). Only users with the Crema User role may connect, and each tool returns only what that
 user is permitted to read. Having the AI create or change data, with the tools that change data,
-also needs the MCP Write User role, and then the user's own permissions apply.
+also needs the Crema Write User role, and then the user's own permissions apply.
 
 The tools are MCPTool classes (tool.py), from this app and from other apps' hooks (registry.py).
 """

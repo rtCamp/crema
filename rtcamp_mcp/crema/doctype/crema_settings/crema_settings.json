@@ -154,7 +154,7 @@
    "options": "Crema Settings DocType"
   },
   {
-   "description": "Only users who may use the planner (with the MCP Planner role, where Enable Planner is on) may have the AI create, change, submit, cancel or delete these records. For anyone else, it may only read them. New sites start with Client Script and Server Script, whose code runs in users' browsers and on the server.",
+   "description": "Only users who may use the planner (with the Crema Planner role, where Enable Planner is on) may have the AI create, change, submit, cancel or delete these records. For anyone else, it may only read them. New sites start with Client Script and Server Script, whose code runs in users' browsers and on the server.",
    "fieldname": "planner_only_doctypes",
    "fieldtype": "Table MultiSelect",
    "label": "Planner-only DocTypes",
@@ -186,7 +186,7 @@
   },
   {
    "default": "0",
-   "description": "Lets users with the MCP Planner role have the AI plan this site's setup from a client's requirements, and apply it: settings, masters, custom fields, property setters and scripts. Turn it on only on demo and staging sites.",
+   "description": "Lets users with the Crema Planner role have the AI plan this site's setup from a client's requirements, and apply it: settings, masters, custom fields, property setters and scripts. Turn it on only on demo and staging sites.",
    "fieldname": "enable_planner",
    "fieldtype": "Check",
    "label": "Enable Planner"

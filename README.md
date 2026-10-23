@@ -24,10 +24,10 @@ The app needs only Frappe. On a site with ERPNext or Frappe HR, the assistant al
 
 | Role | Lets a user |
 | --- | --- |
-| **MCP User** | Connect and use the assistant to read. Needed by everyone, System Managers included (not Administrator). |
-| **MCP Write User** | Also have the assistant change data, with MCP User. |
-| **MCP Planner** | Also use the planner, with MCP User, on a site where **Enable Planner** is on in Crema Settings. Saving and applying setup plans also needs MCP Write User. |
-| **MCP Manager** | Edit the assistant's [skills](#skills) in Desk. |
+| **Crema User** | Connect and use the assistant to read. Needed by everyone, System Managers included (not Administrator). |
+| **Crema Write User** | Also have the assistant change data, with Crema User. |
+| **Crema Planner** | Also use the planner, with Crema User, on a site where **Enable Planner** is on in Crema Settings. Saving and applying setup plans also needs Crema Write User. |
+| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. |
 
 The roles grant no data access by themselves: a user's own permissions in the ERP decide what the assistant can see and change for them.
 
@@ -83,7 +83,7 @@ In VS Code, use `"servers"` in place of `"mcpServers"`.
 | --- | --- |
 | 401 "Login is required" | Send the key and secret with the header names above, or run `migrate` after deploying the app |
 | 401, another message | The key, secret or sign-in is wrong or has expired, or the user is disabled |
-| 403 "The 'MCP User' role is required" | Give the user the MCP User role |
+| 403 "The 'Crema User' role is required" | Give the user the Crema User role |
 | 403 "Access not allowed for this URL" | The site blocks endpoints for Helpdesk: add `rtcamp_mcp.mcp.handle_mcp` to `allowed_custom_endpoints` |
 | 404 or 417 | Check the address, that the app is installed on the site, and run `migrate` |
 
@@ -121,7 +121,7 @@ If a step fails, the plan stops there: the steps already done stay done, and the
 
 ### Setup plans (the planner)
 
-For consultants setting up a Frappe site, whichever apps it runs, such as ERPNext, Frappe HR, CRM or the client's own. The planner turns a client's requirements into the settings, masters, custom fields, property setters, scripts, workflows, notifications and print formats a consultant would set up in the ERP. A change in a plan can use any tool that changes data, so a plan can also import the client's records from a file you share, submit records such as opening entries, or delete and tag records. Admins turn it on with **Enable Planner** in Crema Settings, on demo and staging sites only, and give consultants the MCP Planner role.
+For consultants setting up a Frappe site, whichever apps it runs, such as ERPNext, Frappe HR, CRM or the client's own. The planner turns a client's requirements into the settings, masters, custom fields, property setters, scripts, workflows, notifications and print formats a consultant would set up in the ERP. A change in a plan can use any tool that changes data, so a plan can also import the client's records from a file you share, submit records such as opening entries, or delete and tag records. Admins turn it on with **Enable Planner** in Crema Settings, on demo and staging sites only, and give consultants the Crema Planner role.
 
 1. **Share the requirements** in the chat and ask for a setup plan. The document stays in the chat: the ERP never receives it. If it isn't clear whether you want a setup plan or a quick change, the assistant asks.
 2. **Review the draft.** The plan view in Claude shows each requirement in the client's words, the sections in the order they will be applied, and every change with what it would do on this site: make something new, change something, or nothing because it's there already. Problems are listed before anything is saved. On each step, **Drop** leaves it out, and **Change…** and **Ask…** send your note about it to the assistant. A requirement that no step covers has **Ask to cover…**.
@@ -146,9 +146,9 @@ The plan view's overview shows how many requirements are covered and changes app
 | For | Tools |
 | --- | --- |
 | Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
-| Changing data (MCP Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
-| Plans (MCP Write User) | `start_plan`, `run_plan` |
-| The planner (MCP Planner) | `show_setup_plan`, and with MCP Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
+| Changing data (Crema Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
+| Plans (Crema Write User) | `start_plan`, `run_plan` |
+| The planner (Crema Planner) | `show_setup_plan`, and with Crema Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
 | The approval card and plan view only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run), `get_section_progress` (a setup plan section's changes as they're made) |
 
 ## What the assistant can and can't change
@@ -179,7 +179,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Planner-only DocTypes | Client Script, Server Script | Changed only for users who may use the planner |
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | Never read, listed or searched |
 | Hidden Fields | User: reset_password_key | Never returned, filtered or sorted on |
-| Enable Planner | Off | Serves the planner to users with the MCP Planner role. Only for demo and staging sites |
+| Enable Planner | Off | Serves the planner to users with the Crema Planner role. Only for demo and staging sites |
 | Max Changes per Section | 200 | Most changes one section of a setup plan applies on one approval |
 | Max Rows per Import | 500 | Most rows one import creates or updates; a longer file is imported in parts |
 
@@ -189,7 +189,7 @@ Every call the assistant makes is recorded in the **Crema Action Log**, which on
 
 ## Skills
 
-Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **Crema Skill** records (MCP Manager or System Manager), and changes reach clients on their next request.
+Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **Crema Skill** records (Crema Manager or System Manager), and changes reach clients on their next request.
 
 | Type | How the assistant gets it |
 | --- | --- |
@@ -243,7 +243,7 @@ class CompleteTask(MCPTool):
 ```
 
 - The class docstring is what the assistant reads; `execute()`'s type hints and `Args:` describe the arguments. Keep both short.
-- `kind` is `read` (the default), `write`, `irreversible` or `destructive`. Any kind but `read` is offered only to MCP Write Users, and runs only once the user confirms its `preview()`.
+- `kind` is `read` (the default), `write`, `irreversible` or `destructive`. Any kind but `read` is offered only to Crema Write Users, and runs only once the user confirms its `preview()`.
 - Work as the user: `frappe.get_list`, `doc.check_permission`, `doc.save()`, never `ignore_permissions`.
 - Start tool names with the app's name, and run `migrate` after adding or changing a tool.
 - A plain function works too: list it in `rtcamp_mcp_tools` to read, or `rtcamp_mcp_write_tools` to change data.

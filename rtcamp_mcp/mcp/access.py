@@ -39,7 +39,7 @@ from rtcamp_mcp.utils.contants import CHANGE_ID, MCP_PLANNER_ROLE, MCP_USER_ROLE
 def check_mcp_access(user: str | None = None) -> None:
     """Raise an error unless `user` may use the MCP server.
 
-    A user is authorised when they are logged in, enabled, and have the MCP User role.
+    A user is authorised when they are logged in, enabled, and have the Crema User role.
     Administrator is always authorised, without the role. Guests get `frappe.AuthenticationError`
     (HTTP 401) and everyone else `frappe.PermissionError` (HTTP 403).
     """
@@ -51,7 +51,7 @@ def check_mcp_access(user: str | None = None) -> None:
         frappe.throw(_("Login is required to use the rtCamp MCP server."), frappe.AuthenticationError)
 
     # Exempt explicitly, as `frappe.only_for` does, rather than relying on Administrator's
-    # cached role list, which predates the MCP User role on sites that installed the app later.
+    # cached role list, which predates the Crema User role on sites that installed the app later.
     if user == "Administrator":
         return
 
@@ -73,10 +73,10 @@ def has_roles(*roles: str, user: str | None = None) -> bool:
 
 def can_write(user: str | None = None) -> bool:
     """Whether `user` may have the AI create or change data, through the tools that change data.
-    They need both the MCP User role, which lets them use the MCP server at all, and the MCP Write
+    They need both the Crema User role, which lets them use the MCP server at all, and the Crema Write
     User role. Administrator needs neither.
 
-    Users with just the MCP User role can only read, and the MCP Write User role alone grants
+    Users with just the Crema User role can only read, and the Crema Write User role alone grants
     nothing. Either way, the user's own permissions decide what they may create or change.
     """
     return has_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, user=user)
@@ -90,7 +90,7 @@ def not_allowed_to_write() -> str:
 def may_use_planner(user: str | None = None) -> bool:
     """Whether `user` may use the planner's tools (MCPTool.planner), which plan and apply a site's
     setup: only on a site where an admin has turned the planner on in Crema Settings, and only with
-    the MCP User and MCP Planner roles. Administrator needs neither role, but the switch still
+    the Crema User and Crema Planner roles. Administrator needs neither role, but the switch still
     applies. The planner's tools that change data also need what `can_write` does.
     """
     return planner_enabled() and has_roles(MCP_USER_ROLE, MCP_PLANNER_ROLE, user=user)
