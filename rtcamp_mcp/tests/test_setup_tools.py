@@ -22,6 +22,7 @@ from rtcamp_mcp.mcp.plan_view import VIEW_META, VIEW_URI, view_labels
 from rtcamp_mcp.mcp.plans import FAILED, STOPPED
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.mcp.server import RESOURCE_NOT_FOUND
+from rtcamp_mcp.mcp.setup_runs import section_run
 from rtcamp_mcp.mcp.skills import sync_standard_skills
 from rtcamp_mcp.mcp.tools.setup import after_section
 from rtcamp_mcp.tests.test_document_tools import CLERK_ROLE, ORDER, TEMPLATE, delete_test_records, make_doctypes
@@ -662,6 +663,10 @@ class TestSetupTools(IntegrationTestCase):
                 plan=plan,
                 section="Orders",
             )
+            # Only the planner's tools go on with its run, which run_plan doesn't take.
+            run = section_run(plan, "Orders")[0].plan_id
+            for tool in ("run_plan", "get_plan_progress"):
+                self.refused(tool, f"There is no plan {run} of yours.", plan_id=run)
             # Without a token: it carries on, on the approval.
             self.assertEqual(self.ask("apply_setup_section", plan=plan, section="Orders")["done"], 2)
             progress = self.ask("apply_setup_section", plan=plan, section="Orders")

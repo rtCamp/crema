@@ -309,9 +309,11 @@ def new_plan(title: str | None, planned: list[tuple[Step, dict]], planner: bool 
 
 
 def get_plan(plan_id: str) -> Plan:
-    """The session user's plan, or raise."""
+    """The session user's plan, or raise. A run of a setup plan's section isn't one: only the
+    planner's tools run it (setup_runs.run_section), for a user who may use the planner, recording
+    each change on the setup plan."""
     plan = load_plan(plan_id)
-    if plan is None or plan.user != frappe.session.user:
+    if plan is None or plan.user != frappe.session.user or plan.planner:
         frappe.throw(_("There is no plan {0} of yours.").format(plan_id), frappe.DoesNotExistError)
     return plan
 
