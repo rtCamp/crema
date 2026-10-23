@@ -31,7 +31,7 @@ A setup plan isn't for changes the user asks for now, such as making or closing 
 
 - Call save_setup_plan with the plan's ID and only what changes, such as the one step to fix. Never send the whole plan again: without its ID that is a new plan, which is refused while this one has its title. A step replaces the one with its step_id: give it whole, all its changes in order. New requirements are added. Sections, when given, are the whole list, in order. drop_steps skips steps, which stay in the plan.
 - A change that is applied can't be changed: revert its step first.
-- In a new conversation, find the plan with list_documents on "MCP Setup Plan".
+- In a new conversation, find the plan with list_documents on "Crema Setup Plan".
 
 ## Applying it
 

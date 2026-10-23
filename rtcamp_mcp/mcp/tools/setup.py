@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import get_url_to_form, get_url_to_list
 
-from rtcamp_mcp.crema.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
+from rtcamp_mcp.crema.doctype.crema_setup_plan.crema_setup_plan import applied_steps
 from rtcamp_mcp.mcp.access import can_write
 from rtcamp_mcp.mcp.changes import CUSTOM_FIELD, custom_fieldname
 from rtcamp_mcp.mcp.field_references import made_fieldname

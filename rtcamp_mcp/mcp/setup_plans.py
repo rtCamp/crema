@@ -1,6 +1,6 @@
 """
 The planner: setup plans the AI makes from a client's requirements, which a consultant applies to a
-site one section at a time (see the MCP Setup Plan and MCP Setup Step DocTypes).
+site one section at a time (see the Crema Setup Plan and Crema Setup Step DocTypes).
 
 A plan lists the client's requirements, each with the quote and page it comes from, its sections,
 and the steps that meet the requirements. The AI chooses the sections, by type of change or by area

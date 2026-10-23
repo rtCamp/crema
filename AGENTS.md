@@ -418,7 +418,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
 | `rtcamp_mcp/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `rtcamp_mcp/mcp_skills/` | This app's standard skills |
-| `rtcamp_mcp/crema/` | The Crema Settings, Crema Skill, Crema Action Log, MCP Setup Plan and MCP Setup Step DocTypes, and their child tables |
+| `rtcamp_mcp/crema/` | The Crema Settings, Crema Skill, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
 | `rtcamp_mcp/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
 | `rtcamp_mcp/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
 | `rtcamp_mcp/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |

@@ -63,11 +63,11 @@ ACTION_LOG_RETENTION_DAYS = 90
 
 # The planner's setup plans (rtcamp_mcp/mcp/setup_plans.py): a plan, with its sections and
 # requirements, and its steps, each with its changes.
-SETUP_PLAN_DOCTYPE = "MCP Setup Plan"
-SETUP_STEP_DOCTYPE = "MCP Setup Step"
-SETUP_CHANGE_DOCTYPE = "MCP Setup Change"
-SETUP_REQUIREMENT_DOCTYPE = "MCP Setup Requirement"
-SETUP_SECTION_DOCTYPE = "MCP Setup Section"
+SETUP_PLAN_DOCTYPE = "Crema Setup Plan"
+SETUP_STEP_DOCTYPE = "Crema Setup Step"
+SETUP_CHANGE_DOCTYPE = "Crema Setup Change"
+SETUP_REQUIREMENT_DOCTYPE = "Crema Setup Requirement"
+SETUP_SECTION_DOCTYPE = "Crema Setup Section"
 
 # The approval card: the MCP Apps view in which the user confirms a change in the chat, which the
 # tools that change data name (see rtcamp_mcp/mcp/card.py).

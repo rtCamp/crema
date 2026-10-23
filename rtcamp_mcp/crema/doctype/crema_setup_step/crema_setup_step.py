@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from rtcamp_mcp.crema.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
+from rtcamp_mcp.crema.doctype.crema_setup_plan.crema_setup_plan import applied_steps
 from rtcamp_mcp.mcp.setup_plans import (
     APPLIED,
     CHANGE,
@@ -46,7 +46,7 @@ from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
 GUIDE_ACTION = re.compile(r"^\s*\d+[.)]\s+\S", re.MULTILINE)
 
 
-class MCPSetupStep(Document):
+class CremaSetupStep(Document):
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.
 
@@ -55,9 +55,9 @@ class MCPSetupStep(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from rtcamp_mcp.crema.doctype.mcp_setup_change.mcp_setup_change import MCPSetupChange
+        from rtcamp_mcp.crema.doctype.crema_setup_change.crema_setup_change import CremaSetupChange
 
-        changes: DF.Table[MCPSetupChange]
+        changes: DF.Table[CremaSetupChange]
         error: DF.SmallText | None
         instructions: DF.MarkdownEditor | None
         kind: DF.Literal["Change", "Manual", "Needs development"]

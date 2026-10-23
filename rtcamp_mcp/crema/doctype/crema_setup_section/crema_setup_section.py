@@ -4,5 +4,5 @@
 from frappe.model.document import Document
 
 
-class MCPSetupSection(Document):
+class CremaSetupSection(Document):
     pass

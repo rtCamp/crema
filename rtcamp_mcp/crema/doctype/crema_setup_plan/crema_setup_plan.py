@@ -3,7 +3,7 @@
 
 """
 A setup plan the planner applies (see mcp/setup_plans.py): a client's requirements, each with the
-quote and page it comes from, and the sections it is applied in, in order. Its steps are MCP Setup
+quote and page it comes from, and the sections it is applied in, in order. Its steps are Crema Setup
 Step records, which name their section, and the requirements they meet by their IDs.
 """
 
@@ -15,7 +15,7 @@ from rtcamp_mcp.mcp.setup_plans import APPLIED, change_arguments, listed_ids
 from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_PLAN_DOCTYPE, SETUP_STEP_DOCTYPE
 
 
-class MCPSetupPlan(Document):
+class CremaSetupPlan(Document):
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.
 
@@ -24,13 +24,13 @@ class MCPSetupPlan(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from rtcamp_mcp.crema.doctype.mcp_setup_requirement.mcp_setup_requirement import MCPSetupRequirement
-        from rtcamp_mcp.crema.doctype.mcp_setup_section.mcp_setup_section import MCPSetupSection
+        from rtcamp_mcp.crema.doctype.crema_setup_requirement.crema_setup_requirement import CremaSetupRequirement
+        from rtcamp_mcp.crema.doctype.crema_setup_section.crema_setup_section import CremaSetupSection
 
         client: DF.Data | None
         domain: DF.Data | None
-        requirements: DF.Table[MCPSetupRequirement]
-        sections: DF.Table[MCPSetupSection]
+        requirements: DF.Table[CremaSetupRequirement]
+        sections: DF.Table[CremaSetupSection]
         summary: DF.SmallText | None
         title: DF.Data
     # end: auto-generated types

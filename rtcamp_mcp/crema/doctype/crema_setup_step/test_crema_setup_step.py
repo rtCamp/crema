@@ -1,7 +1,7 @@
 # Copyright (c) 2026, rtCamp and Contributors
 # See license.txt
 
-"""MCP Setup Plan and MCP Setup Step records: what may be saved, whoever saves them, and that applied
+"""Crema Setup Plan and Crema Setup Step records: what may be saved, whoever saves them, and that applied
 changes are kept until they are reverted.
 
 The steps' changes are to Frappe's own DocTypes, so the tests need no other app. Nothing is applied:
@@ -66,7 +66,7 @@ def step(plan: str, step_id: str = "S-01", section: str = "Masters", position: i
     )
 
 
-class TestMCPSetupStep(IntegrationTestCase):
+class TestCremaSetupStep(IntegrationTestCase):
     def setUp(self):
         self.plan = make_plan()
 
@@ -227,7 +227,7 @@ class TestMCPSetupStep(IntegrationTestCase):
         self.assertIn("Steps S-01 are applied: revert them before deleting the plan.", str(refused.exception))
 
 
-class TestMCPSetupPlan(IntegrationTestCase):
+class TestCremaSetupPlan(IntegrationTestCase):
     def test_no_two_plans_share_a_title(self):
         title = frappe.get_doc(SETUP_PLAN_DOCTYPE, make_plan()).title
         with self.assertRaises(frappe.ValidationError) as refused:

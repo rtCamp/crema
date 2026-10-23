@@ -55,7 +55,7 @@
    "fieldname": "requirements",
    "fieldtype": "Table",
    "label": "Requirements",
-   "options": "MCP Setup Requirement"
+   "options": "Crema Setup Requirement"
   },
   {
    "fieldname": "sections_section",
@@ -67,14 +67,14 @@
    "fieldname": "sections",
    "fieldtype": "Table",
    "label": "Sections",
-   "options": "MCP Setup Section"
+   "options": "Crema Setup Section"
   }
  ],
  "links": [],
  "modified": "2026-10-20 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
- "name": "MCP Setup Plan",
+ "name": "Crema Setup Plan",
  "naming_rule": "Random",
  "owner": "Administrator",
  "permissions": [
