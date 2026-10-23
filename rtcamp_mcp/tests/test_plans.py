@@ -13,7 +13,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import now
 
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.mcp.plans import KEY_PREFIX, get_plan, save_plan
+from rtcamp_mcp.mcp.plans import KEY_PREFIX, get_plan, plan_steps, save_plan
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.mcp.tools.documents import CreateDocument
 from rtcamp_mcp.tests.test_document_tools import (
@@ -21,6 +21,7 @@ from rtcamp_mcp.tests.test_document_tools import (
     CLERK_ROLE,
     NO_WRITE_ROLE,
     ORDER,
+    ORDER_ITEM,
     OUTSIDER,
     delete_test_records,
     make_doctypes,
@@ -47,6 +48,14 @@ def update(name: str, **values) -> dict:
 
 def submit(name: str) -> dict:
     return {"tool": "submit_document", "arguments": {"doctype": ORDER, "name": name}}
+
+
+def cancel(name: str) -> dict:
+    return {"tool": "cancel_document", "arguments": {"doctype": ORDER, "name": name}}
+
+
+def delete(name: str) -> dict:
+    return {"tool": "delete_document", "arguments": {"doctype": ORDER, "name": name}}
 
 
 class TestPlans(IntegrationTestCase):
@@ -174,6 +183,8 @@ class TestPlans(IntegrationTestCase):
         self.refused("start_plan", "Invalid arguments", steps=[create("Alone")])
         with mcp_settings(max_plan_steps=2):
             self.refused("start_plan", "A plan takes at most 2 steps.", steps=[create("1"), create("2"), create("3")])
+            # The planner gives its own limit, for a section's longer runs.
+            self.assertEqual(len(plan_steps([create("1"), create("2"), create("3")], limit=3)), 3)
 
     def test_steps_that_use_earlier_results_are_checked_before_approval(self):
         # As far as they can be without those results: the fields they set, and the other values.
@@ -206,6 +217,60 @@ class TestPlans(IntegrationTestCase):
             "in itself: Computed: x.",
         )
         self.assertNotIn("Computed", [detail["label"] for detail in second["details"]])
+
+    def test_a_step_sets_a_field_the_form_fills_in_where_it_names_it(self):
+        # Named in the step's arguments, as for create_document, where its link is to an earlier
+        # step's record.
+        child = create("Linked child", items=[{"item": "Bolt", "ref_doctype": ORDER, "ref_name": "{{step1.name}}"}])
+        child["arguments"]["set_form_filled"] = ["ref_doctype"]
+        steps = [create("Linked parent"), child]
+        second = self.ask("start_plan", steps=steps)["preview"]["steps"][1]
+        self.assertEqual(
+            second["note"],
+            f"Set, though the form fills them in itself: Items row 1: Reference Type: {ORDER}. Checked in full "
+            "when it runs, since it uses the result of step 1.",
+        )
+        self.assertNotIn("Set Form Filled", [detail["label"] for detail in second["details"]])
+        ran = self.run_plan(self.approve(steps))
+        self.assertEqual(ran["status"], "finished", ran.get("message"))
+        parent, made = (step["result"]["name"] for step in ran["steps"])
+        self.assertEqual(
+            frappe.db.get_value(ORDER_ITEM, {"parent": made}, ["ref_doctype", "ref_name"]), (ORDER, parent)
+        )
+
+    def test_a_plan_removes_what_links_to_a_record_before_the_record(self):
+        # Each step is checked before approval as it will be when it's reached: after the steps before it.
+        target = make_order("Target")
+        linked = make_order("Links to the target", previous_order=target)
+        self.confirm_each(self.approve([delete(linked), delete(target)]))
+        self.assertFalse(frappe.db.exists(ORDER, {"name": ["in", [target, linked]]}))
+
+        # Cancelling waits on the submitted records that link to it, cancelled before it.
+        first = make_order("Cancelled last", docstatus=1)
+        second = make_order("Cancelled first", previous_order=first, docstatus=1)
+        self.confirm_each(self.approve([cancel(second), cancel(first)]))
+        self.assertEqual(frappe.db.get_value(ORDER, first, "docstatus"), 2)
+
+        # A record a step only cancels still links to the record, which can't be deleted then.
+        kept = make_order("Kept")
+        linker = make_order("Links once cancelled", previous_order=kept, docstatus=1)
+        steps = [cancel(linker), delete(kept)]
+        self.refused("start_plan", "Step 2: Cannot delete or cancel because", linker, steps=steps)
+        # Nor is a record deleted before what links to it.
+        other = make_order("Other target")
+        steps = [delete(other), delete(make_order("Links to the other", previous_order=other))]
+        self.refused("start_plan", "Step 1: Cannot delete or cancel because", steps=steps)
+
+    def confirm_each(self, plan: dict) -> dict:
+        """Run the plan, confirming each step that asks again, as the user would."""
+        ran = self.run_plan(plan)
+        while ran.get("status") in ("awaiting_confirmation", "running"):
+            if ran.get("status") == "running":
+                ran = self.run_plan(plan)
+                continue
+            ran = self.run_plan(plan, confirmation_token=ran["confirmation_token"])
+        self.assertEqual(ran["status"], "finished", ran)
+        return ran
 
     def test_an_approved_plan_runs_in_one_call_up_to_a_step_that_asks_again(self):
         existing = make_order("Existing")
@@ -412,6 +477,16 @@ class TestPlans(IntegrationTestCase):
         plan = self.approve(undo_all)
         self.assertEqual(self.run_plan(plan)["status"], "finished")
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["like", "Undo me%"]}))
+
+    def test_undoing_a_plan_deletes_what_links_to_a_record_first(self):
+        made = self.run_plan(
+            self.approve([create("Undo parent"), create("Undo child", previous_order="{{step1.name}}")])
+        )
+        parent, child = (step["result"] for step in made["steps"])
+        # The child links to the parent: undone first, the parent's undo is checked as it will be then.
+        undo_all = [{"tool": "undo_change", "arguments": {"change_id": step["change_id"]}} for step in (child, parent)]
+        self.assertEqual(self.run_plan(self.approve(undo_all))["status"], "finished")
+        self.assertFalse(frappe.db.exists(ORDER, {"name": ["in", [parent["name"], child["name"]]]}))
 
     def test_only_users_who_may_write_get_the_plan_tools(self):
         frappe.set_user(NO_WRITE_ROLE)

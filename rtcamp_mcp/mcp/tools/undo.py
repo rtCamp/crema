@@ -39,6 +39,11 @@ class UndoChange(MCPTool):
         a submit, a cancel or a delete, asks again."""
         return change_tool(find_change(change_id)).kind != "write"
 
+    def planned_removal(self, change_id: str) -> tuple[str, str, str] | None:
+        """Undoing a create deletes the record, and undoing a submit cancels it."""
+        row = find_change(change_id)
+        return change_tool(row).undo_removal(**undo_arguments(row))
+
     def version(self, change_id: str) -> str | None:
         row = find_change(change_id)
         return change_tool(row).undo_version(**undo_arguments(row))

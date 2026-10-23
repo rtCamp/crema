@@ -1,0 +1,1766 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup plan</title>
+<style>
+  /* Espresso (Frappe UI) defaults, as the approval card has them. The client's own values replace
+     them (hostContext.styles.variables), so the view looks like the rest of the chat. */
+  :root {
+    color-scheme: light dark;
+    --color-background-primary: light-dark(#fff, oklch(0.205 0 0));
+    --color-background-secondary: light-dark(oklch(0.964 0 0), oklch(0.281 0 0));
+    --color-background-tertiary: light-dark(oklch(0.946 0 0), oklch(0.341 0 0));
+    --color-background-inverse: light-dark(oklch(0.205 0 0), oklch(0.979 0 0));
+    --color-background-info: light-dark(oklch(0.96 0.021 241.348), oklch(0.305 0.092 256.675));
+    --color-background-success: light-dark(oklch(0.965 0.03 155.987), oklch(0.295 0.057 157.43));
+    --color-background-warning: light-dark(oklch(0.967 0.045 91.733), oklch(0.303 0.062 60.12));
+    --color-background-danger: light-dark(oklch(0.947 0.026 17.626), oklch(0.333 0.082 22.544));
+    --color-text-primary: light-dark(oklch(0.205 0 0), oklch(0.885 0 0));
+    --color-text-secondary: light-dark(oklch(0.439 0 0), oklch(0.683 0 0));
+    --color-text-tertiary: light-dark(oklch(0.586 0 0), oklch(0.58 0 0));
+    --color-text-inverse: light-dark(#fff, oklch(0.205 0 0));
+    --color-text-info: light-dark(oklch(0.561 0.168 252.355), oklch(0.777 0.112 244.656));
+    --color-text-success: light-dark(oklch(0.53 0.122 156.15), oklch(0.766 0.089 162.244));
+    --color-text-warning: light-dark(oklch(0.612 0.136 63.758), oklch(0.763 0.137 69.783));
+    --color-text-danger: light-dark(oklch(0.497 0.185 27.335), oklch(0.727 0.169 22.177));
+    --color-border-primary: light-dark(oklch(0.946 0 0), oklch(0.26 0 0));
+    --color-ring-primary: light-dark(oklch(0.641 0.186 251.565), oklch(0.538 0.154 253.819));
+    --font-sans: InterVar, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --font-weight-normal: 420;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --border-radius-sm: 6px;
+    --border-radius-md: 8px;
+    --border-radius-lg: 12px;
+    --border-radius-full: 999px;
+    --shadow-sm: 0 0 1px rgb(0 0 0 / 0.2), 0 1px 3px rgb(0 0 0 / 0.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; }
+  /* Room for the view's shadow. */
+  body { padding: 2px 2px 6px; font: var(--font-weight-normal) 14px/1.45 var(--font-sans); color: var(--color-text-primary); }
+  .view { max-width: 760px; display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--color-background-primary); border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-lg); box-shadow: var(--shadow-sm); }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--color-text-secondary); }
+  #who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mark { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--border-radius-sm); background: var(--color-background-inverse); color: var(--color-text-inverse); font-size: 10px; font-weight: var(--font-weight-semibold); }
+  .heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  #action { font-size: 12px; color: var(--color-text-tertiary); }
+  #title { font-size: 18px; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+  #summary { margin: 0; font-size: 13px; color: var(--color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* Badges and tags, by tone. */
+  .badge, .tag { flex: none; display: inline-flex; align-items: center; border-radius: var(--border-radius-full); font-weight: var(--font-weight-medium); white-space: nowrap; background: var(--color-background-secondary); color: var(--color-text-secondary); }
+  .badge { height: 20px; padding: 0 8px; font-size: 12px; }
+  .tag { height: 18px; padding: 0 7px; font-size: 11px; }
+  .info { background: var(--color-background-info); color: var(--color-text-info); }
+  .pending { background: var(--color-background-warning); color: var(--color-text-warning); }
+  .working { background: var(--color-background-info); color: var(--color-text-info); }
+  .done { background: var(--color-background-success); color: var(--color-text-success); }
+  .failed { background: var(--color-background-danger); color: var(--color-text-danger); }
+  /* A beating dot while something runs. */
+  .badge.working::before { content: ""; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; animation: beat 1.2s ease-in-out infinite; }
+  /* A ring that turns in the tag of the step or change being made. */
+  .tag.turning::before { content: ""; width: 7px; height: 7px; margin-right: 5px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  h2 { margin: 0; font-size: 13px; font-weight: var(--font-weight-semibold); }
+  h3 { margin: 0 0 6px; font-size: 12px; font-weight: var(--font-weight-medium); color: var(--color-text-secondary); }
+  .note { margin: 0; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .panel { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  .panel.pending { background: transparent; color: inherit; border-color: var(--color-text-warning); }
+  .panel ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .panel li + li { margin-top: 4px; }
+  code { font: 12px var(--font-mono); padding: 1px 4px; border-radius: var(--border-radius-sm); background: var(--color-background-secondary); overflow-wrap: anywhere; }
+  dl { margin: 0; border-top: 1px solid var(--color-border-primary); }
+  dl div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--color-border-primary); font-size: 12px; }
+  dt { flex: none; max-width: 45%; color: var(--color-text-tertiary); }
+  dd { margin: 0; min-width: 0; text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { max-width: 18em; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--color-background-secondary); font-weight: var(--font-weight-medium); color: var(--color-text-secondary); white-space: nowrap; }
+  td { border-top: 1px solid var(--color-border-primary); white-space: pre-wrap; overflow-wrap: break-word; }
+  .more { margin: 6px 0 0; font-size: 12px; color: var(--color-text-tertiary); }
+  pre { margin: 0; padding: 8px 10px; max-height: 320px; overflow: auto; border-radius: var(--border-radius-sm); background: var(--color-background-secondary); font: 12px/1.5 var(--font-mono); white-space: pre; tab-size: 4; }
+  .code-label { margin: 0 0 4px; font-size: 12px; color: var(--color-text-tertiary); }
+  /* Sections, steps and changes, each folding on its line. */
+  details > summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; border-radius: var(--border-radius-sm); }
+  details > summary::-webkit-details-marker { display: none; }
+  summary:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
+  .chevron { flex: none; width: 6px; height: 6px; margin: 0 4px 2px; border-right: 1.5px solid var(--color-text-tertiary); border-bottom: 1.5px solid var(--color-text-tertiary); transform: rotate(45deg); transition: transform 0.15s ease; }
+  details:not([open]) > summary .chevron { transform: rotate(-45deg); }
+  #sections { display: flex; flex-direction: column; gap: 10px; }
+  .section { border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  /* On a narrow screen, what follows a name goes on the next line, rather than squeezing it. */
+  .section > summary, .step > details > summary { flex-wrap: wrap; row-gap: 6px; }
+  .section > summary { padding: 10px 12px; font-size: 14px; }
+  .section-name { flex: 1 1 9em; min-width: 0; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+  .count { flex: none; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
+  .section-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+  .section-description { margin: 0; font-size: 13px; color: var(--color-text-secondary); white-space: pre-wrap; }
+  .steps { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border-primary); }
+  .steps > li { padding: 8px 0; border-bottom: 1px solid var(--color-border-primary); }
+  .step > details > summary { font-size: 13px; }
+  .id { flex: none; font: var(--font-weight-medium) 12px var(--font-mono); color: var(--color-text-secondary); }
+  .step-title { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
+  .step-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 22px; }
+  .step-body > .link { align-self: flex-start; max-width: 100%; }
+  .composer { display: flex; flex-direction: column; gap: 8px; }
+  .composer textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); font: inherit; font-size: 13px; resize: vertical; }
+  .composer textarea:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
+  /* A step's instructions, as the guide they are written as. */
+  .instructions { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .instructions p, .instructions ol, .instructions ul { margin: 0; }
+  .instructions ol, .instructions ul { padding-left: 22px; }
+  .instructions li + li { margin-top: 4px; }
+  .instructions li::marker { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+  .instructions strong { font-weight: var(--font-weight-semibold); }
+  .change { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--color-border-primary); }
+  .change:first-child { padding-top: 0; border-top: 0; }
+  .change-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+  .change-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .requirement { margin: 0; font-size: 12px; color: var(--color-text-secondary); }
+  blockquote { margin: 2px 0 0; padding-left: 8px; border-left: 2px solid var(--color-border-primary); font-style: italic; color: var(--color-text-tertiary); white-space: pre-wrap; }
+  .error { margin: 0; padding: 6px 8px; border-radius: var(--border-radius-sm); background: var(--color-background-danger); color: var(--color-text-danger); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .link { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  /* A preview's changes, to approve. */
+  .preview-steps { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border-primary); }
+  .preview-steps > li { padding: 8px 0; border-bottom: 1px solid var(--color-border-primary); font-size: 13px; }
+  .preview-steps .step-body { padding-left: 18px; }
+  .step-note { margin: 0; font-size: 12px; color: var(--color-text-tertiary); white-space: pre-wrap; }
+  /* A section's run, as it goes. */
+  .bar { position: relative; height: 6px; overflow: hidden; border-radius: var(--border-radius-full); background: var(--color-background-secondary); }
+  .bar-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--color-text-info); transition: width 0.5s ease; }
+  .bar::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent); animation: sweep 1.4s ease-in-out infinite; }
+  .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button { height: 32px; padding: 0 12px; border: 0; border-radius: var(--border-radius-md); background: var(--color-background-secondary); color: var(--color-text-primary); font: inherit; font-size: 13px; font-weight: var(--font-weight-medium); white-space: nowrap; cursor: pointer; }
+  button.small { height: 26px; padding: 0 10px; font-size: 12px; }
+  button.primary { background: var(--color-background-inverse); color: var(--color-text-inverse); }
+  button:hover:not(:disabled) { background: var(--color-background-tertiary); }
+  button.primary:hover:not(:disabled) { background: var(--color-background-inverse); opacity: 0.88; }
+  button:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #approve { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .small-text { margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
+  a { color: var(--color-text-info); }
+  /* The overview: a tile per count, each a filter, and the sections in the order they are applied. */
+  .overview { display: flex; flex-direction: column; gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; height: auto; min-width: 0; padding: 10px 12px; border: 1px solid var(--color-border-primary); background: var(--color-background-primary); text-align: left; white-space: normal; }
+  .tile:hover:not(:disabled) { background: var(--color-background-secondary); }
+  .tile:disabled { opacity: 1; }
+  .tile[aria-pressed="true"] { border-color: var(--color-ring-primary); box-shadow: inset 0 0 0 1px var(--color-ring-primary); }
+  .tile-value { font-size: 20px; font-weight: var(--font-weight-semibold); line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .tile[data-tone="failed"] .tile-value { color: var(--color-text-danger); }
+  .tile[data-tone="done"] .tile-value { color: var(--color-text-success); }
+  .tile-label { font-size: 12px; font-weight: var(--font-weight-normal); color: var(--color-text-secondary); }
+  .tile-sub { font-size: 11px; font-weight: var(--font-weight-normal); color: var(--color-text-tertiary); }
+  /* How much of something is applied, failed, or still to apply. */
+  .meter { display: flex; gap: 1px; width: 100%; height: 4px; overflow: hidden; border-radius: var(--border-radius-full); background: var(--color-background-secondary); }
+  .meter > span { flex: none; height: 100%; }
+  .section-meter { flex: none; width: 56px; }
+  .stages { display: flex; align-items: center; margin: 0; padding: 0 0 2px; list-style: none; overflow-x: auto; }
+  .stages > li { flex: none; display: flex; align-items: center; }
+  .stages > li + li::before { content: ""; width: 14px; height: 2px; background: color-mix(in oklab, var(--color-text-tertiary) 35%, transparent); }
+  .stage { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-full); background: transparent; font-size: 12px; }
+  .stage-count { color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: color-mix(in oklab, var(--color-text-tertiary) 45%, transparent); }
+  [data-tone="done"] > .dot, .meter > .done { background: var(--color-text-success); }
+  [data-tone="info"] > .dot { background: var(--color-text-info); }
+  [data-tone="working"] > .dot { background: var(--color-text-info); animation: beat 1.2s ease-in-out infinite; }
+  [data-tone="failed"] > .dot, .meter > .failed { background: var(--color-text-danger); }
+  .meter > .to-do { background: color-mix(in oklab, var(--color-text-tertiary) 35%, transparent); }
+  /* Tabs, and the filters of the one shown. */
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--color-border-primary); overflow-x: auto; }
+  .tab { flex: none; height: 34px; margin-bottom: -1px; padding: 0 10px; border-bottom: 2px solid transparent; border-radius: var(--border-radius-sm) var(--border-radius-sm) 0 0; background: transparent; color: var(--color-text-secondary); }
+  .tab[aria-selected="true"] { border-bottom-color: var(--color-text-primary); color: var(--color-text-primary); }
+  .tab-count { margin-left: 6px; font-size: 11px; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+  .filters input, .filters select { height: 30px; padding: 0 8px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); font: inherit; font-size: 13px; }
+  .filters input { flex: 1 1 180px; min-width: 0; }
+  .filters select { flex: 0 1 auto; max-width: 100%; }
+  .filters input:focus-visible, .filters select:focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
+  .filtered { display: flex; align-items: center; gap: 8px; }
+  /* Requirements, each with the steps that meet it. */
+  #requirements, #by-hand { display: flex; flex-direction: column; gap: 8px; }
+  .req { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-md); }
+  .req.gap { border-color: var(--color-text-danger); border-style: dashed; }
+  .req-head { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+  .req-head .id { padding-top: 1px; }
+  .req-text { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 9px; border: 1px solid var(--color-border-primary); border-radius: var(--border-radius-full); background: transparent; font-size: 12px; font-weight: var(--font-weight-normal); }
+  .chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .in-section { flex: none; font-size: 12px; color: var(--color-text-tertiary); }
+  /* Where a jump from the overview or a requirement lands. */
+  .flash { animation: flash 1.8s ease-out; }
+  @keyframes flash { from { background: var(--color-background-info); } to { background: transparent; } }
+  @keyframes beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  /* Last, so it wins over the display rules above. */
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="view">
+  <header>
+    <div class="who"><span class="mark" id="mark" aria-hidden="true"></span><span id="who"></span></div>
+    <span class="badge" id="badge" role="status"></span>
+  </header>
+  <div class="heading">
+    <span id="action" hidden></span>
+    <span id="title" hidden></span>
+    <p id="summary" hidden></p>
+  </div>
+  <section class="panel pending" id="ask" hidden>
+    <h2 id="ask-action"></h2>
+    <dl id="ask-details" hidden></dl>
+    <div id="ask-tables" hidden></div>
+    <ol class="preview-steps" id="ask-steps" hidden></ol>
+    <p class="note pending" id="ask-note" hidden></p>
+    <div class="buttons">
+      <button type="button" class="primary" id="approve"></button>
+      <button type="button" id="decline"></button>
+    </div>
+    <p class="small-text" id="ask-footer"></p>
+  </section>
+  <div id="busy" hidden>
+    <p class="note working" id="busy-text"></p>
+    <div class="bar" id="bar" role="progressbar" aria-valuemin="0" hidden><span class="bar-fill" id="bar-fill"></span></div>
+  </div>
+  <p class="note" id="notice" aria-live="polite" hidden></p>
+  <section class="panel pending" id="prerequisites" hidden>
+    <h2 id="prerequisites-title"></h2>
+    <ul id="prerequisites-list"></ul>
+    <div class="buttons"><button type="button" class="small" id="check-again"></button></div>
+  </section>
+  <div class="overview" id="overview" hidden>
+    <div class="tiles" id="tiles"></div>
+    <ol class="stages" id="stages"></ol>
+  </div>
+  <div class="tabs" id="tabs" role="tablist" hidden></div>
+  <div class="filters" id="filters" hidden>
+    <input type="search" id="search" autocomplete="off">
+    <select id="kind"></select>
+    <select id="state"></select>
+  </div>
+  <div class="filtered" id="filtered" hidden>
+    <p class="small-text" id="filtered-text"></p>
+    <button type="button" class="small" id="clear-filters"></button>
+  </div>
+  <div id="sections" hidden></div>
+  <div id="requirements" hidden></div>
+  <div id="by-hand" hidden></div>
+  <p class="small-text" id="footer" hidden></p>
+</main>
+<script>
+  "use strict";
+
+  // The view's text, in the user's language: the server puts it in (see rtcamp_mcp/mcp/plan_view.py).
+  const L = /* labels */ {};
+  const VALUES = L.values || {};
+
+  const SHOW_TOOL = "show_setup_plan";
+  const SAVE_TOOL = "save_setup_plan";
+  const APPLY_TOOL = "apply_setup_section";
+  const SKIP_TOOL = "skip_setup_section";
+  const REVERT_TOOL = "revert_setup_step";
+  const DISCARD_TOOL = "discard_confirmation";
+  const PROGRESS_TOOL = "get_section_progress";
+  // How often the view asks where a section's run stands while it is applied.
+  const WATCH_MS = 1500;
+  // How a value of the plan, such as a step's status, is coloured.
+  const TONES = {
+    Applied: "done",
+    Done: "done",
+    "Partly applied": "pending",
+    Failed: "failed",
+    Ready: "info",
+    Running: "working",
+    New: "info",
+    Change: "pending",
+  };
+  // How far a step or a requirement has come, for the overview and the filters, with its tone.
+  // "{{S-07.name}}" or "{{S-07.2.name}}" in a change's arguments: the record an earlier change makes.
+  const REFERENCE = /\{\{\s*(S-\d+)(?:\.(\d+))?\.name\s*\}\}/g;
+  // A change's arguments its line and values show already.
+  const SHOWN_ARGUMENTS = new Set(["doctype", "name", "values", "remove_rows", "set_form_filled"]);
+  const STATE_TONES = { applied: "done", attention: "failed", to_apply: "", by_hand: "", developer: "", skipped: "" };
+  const TABS = ["sections", "requirements", "by_hand"];
+
+  // What the view shows. It opens on the result of the AI's call of one of the planner's tools: a
+  // preview to approve, or what the tool did, then the plan in full, which it loads itself. The
+  // user then approves or declines previews here, and applies, skips and reverts with its buttons.
+  const view = {
+    started: false, // whether the AI's call has returned
+    input: {}, // its arguments
+    user: "",
+    planId: "",
+    plan: null, // the plan, as show_setup_plan returns it
+    ask: null, // a preview to approve: { tool, args, preview, token, deadline }
+    busy: "", // what a call on its way does
+    progress: null, // a section's run as it goes: { done, of }
+    work: null, // a section applied or a step reverted, as it goes: { tool, plan, section, step, changes, over }
+    loading: false,
+    notice: null, // [text, tone]: what came of the last call
+    composing: null, // what the user is writing to the AI: { step or requirement, kind, text, error }
+    sent: "", // the step or requirement the user last wrote to the AI about (noteKey)
+    tab: "sections", // sections, requirements or by_hand
+    filter: { text: "", kind: "", state: "" }, // what the tab shows of its list
+  };
+  let host = {}; // the client's capabilities
+  const hostContext = {};
+  let timer = null;
+  // Which sections and steps the user has opened or shut, by key.
+  const opened = {};
+
+  // MCP Apps: JSON-RPC 2.0 over postMessage with the client
+  // (github.com/modelcontextprotocol/ext-apps, specification/2026-01-26/apps.mdx).
+  const awaiting = new Map();
+  let nextId = 1;
+
+  function send(message) {
+    window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  }
+
+  function request(method, params) {
+    const id = nextId++;
+    send({ id, method, params });
+    return new Promise((resolve, reject) => awaiting.set(id, { resolve, reject }));
+  }
+
+  function notify(method, params) {
+    send({ method, params });
+  }
+
+  const requestHandlers = {
+    ping: () => ({}),
+    "ui/resource-teardown": () => {
+      stopTimer();
+      return {};
+    },
+  };
+
+  const notificationHandlers = {
+    "ui/notifications/tool-input": (params) => onToolInput(params.arguments || {}),
+    "ui/notifications/tool-result": (params) => onToolResult(params),
+    "ui/notifications/tool-cancelled": () => {
+      if (view.started) return;
+      view.started = true;
+      view.notice = [L.stopped, "failed"];
+      render();
+    },
+    "ui/notifications/host-context-changed": (params) => applyHostContext(params),
+  };
+
+  window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (event.source !== window.parent || !message || message.jsonrpc !== "2.0") return;
+
+    if (message.method === undefined) {
+      // The answer to one of the view's requests.
+      const call = awaiting.get(message.id);
+      if (!call) return;
+      awaiting.delete(message.id);
+      if (message.error) call.reject(new Error(message.error.message || String(message.error.code)));
+      else call.resolve(message.result || {});
+      return;
+    }
+
+    const params = message.params || {};
+    if (message.id !== undefined) {
+      const handler = requestHandlers[message.method];
+      if (handler) send({ id: message.id, result: handler(params) });
+      else send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+    } else if (notificationHandlers[message.method]) {
+      notificationHandlers[message.method](params);
+    }
+  });
+
+  function onToolInput(args) {
+    view.input = args;
+    view.planId = view.planId || (typeof args.plan === "string" ? args.plan : "");
+    render();
+  }
+
+  // The result of the AI's call that opened the view.
+  function onToolResult(result) {
+    if (view.started) return;
+    view.started = true;
+    const data = resultData(result) || {};
+    if (result.isError) {
+      view.notice = [errorText(result), "failed"];
+    } else if (isConfirmation(data)) {
+      askFor(data.tool, view.input, data);
+    } else {
+      view.planId = data.plan || view.planId;
+      // show_setup_plan's, which the view shows until it has loaded the plan in full.
+      if (Array.isArray(data.sections)) view.plan = data;
+      else view.notice = outcome(data);
+    }
+    render();
+    if (!(view.plan && view.plan.requirements)) loadPlan();
+  }
+
+  // Calls. Each of the planner's tools that changes data is first called without a token, for its
+  // preview, which the user approves here; or, for a section's run going on, runs on its approval.
+
+  async function callTool(name, args) {
+    try {
+      return await request("tools/call", { name, arguments: args });
+    } catch (error) {
+      return { isError: true, content: [{ type: "text", text: format(L.call_failed, error.message) }] };
+    }
+  }
+
+  async function act(tool, args, action) {
+    if (!canAct()) return;
+    Object.assign(view, { busy: L.preparing, notice: null });
+    // A run of the section going on carries on, on its approval, rather than asking.
+    if (tool === APPLY_TOOL && sectionOf(args.section).running) startWork(tool, args);
+    render();
+    const result = await callTool(tool, args);
+    view.busy = "";
+    const data = resultData(result);
+    if (result.isError) {
+      stopWork();
+      view.notice = [errorText(result), "failed"];
+      render();
+      return tellModel(format(L.told_refused, action, errorText(result)));
+    }
+    if (isConfirmation(data)) {
+      stopWork();
+      askFor(tool, args, data);
+      return render();
+    }
+    // It ran on an approval the user gave before, carrying on with a section's run.
+    return ran(tool, args, action, data);
+  }
+
+  function askFor(tool, args, data) {
+    const deadline = Date.now() + (data.expires_in || 0) * 1000;
+    view.ask = {
+      tool,
+      args,
+      preview: data.preview || {},
+      token: data.confirmation_token,
+      // The earlier of the two, so a view shown again later never offers a token the server no
+      // longer takes.
+      deadline: data.expires_at ? Math.min(deadline, data.expires_at * 1000) : deadline,
+    };
+    view.user = data.user || view.user;
+    // save_setup_plan's preview has the plan as it would be saved, shown in full until it is.
+    const draft = data.view_only && data.view_only.draft;
+    if (draft) view.plan = { ...draft, draft: true };
+    if (view.ask.deadline > Date.now()) return startTimer();
+    view.ask = null;
+    view.notice = [L.expired, ""];
+    dropDraft();
+  }
+
+  // Once its preview is over, a draft is no longer shown: the plan as saved is, if there is one.
+  function dropDraft() {
+    if (!(view.plan && view.plan.draft)) return;
+    view.plan = null;
+    if (view.planId) loadPlan();
+    else render();
+  }
+
+  async function approve() {
+    const ask = view.ask;
+    if (!ask || view.busy || !host.serverTools) return;
+    stopTimer();
+    Object.assign(view, { ask: null, busy: (ask.preview.action || "") + "…", notice: null });
+    startWork(ask.tool, ask.args);
+    render();
+    const result = await callTool(ask.tool, { ...ask.args, confirmation_token: ask.token });
+    if (result.isError) {
+      stopWork();
+      Object.assign(view, { busy: "", notice: [errorText(result), "failed"] });
+      render();
+      tellModel(format(L.told_failed, ask.preview.action, errorText(result)));
+      if (view.plan && view.plan.draft) return dropDraft();
+      return loadPlan();
+    }
+    return ran(ask.tool, ask.args, ask.preview.action, resultData(result) || {});
+  }
+
+  async function decline() {
+    const ask = view.ask;
+    if (!ask) return;
+    stopTimer();
+    Object.assign(view, { ask: null, notice: [L.declined, ""] });
+    dropDraft();
+    render();
+    tellModel(format(L.told_declined, ask.preview.action));
+    try {
+      await request("tools/call", { name: DISCARD_TOOL, arguments: { confirmation_token: ask.token } });
+    } catch (error) {
+      // The token expires on its own.
+    }
+  }
+
+  // What a call that ran returned: a section's run that stopped between changes is carried on, on
+  // the same approval, until it is done; then the AI is told, and the plan loaded again.
+  async function ran(tool, args, action, data) {
+    while (tool === APPLY_TOOL && data.status === "running") {
+      view.progress = { done: data.done || 0, of: data.of || 0 };
+      view.busy = format(L.applying, args.section, data.done, data.of);
+      if (view.work) track(view.work, data.changes);
+      render();
+      const result = await callTool(tool, args);
+      const next = resultData(result) || {};
+      if (result.isError || isConfirmation(next)) {
+        // Refused, or the approval is over: a preview to approve again.
+        stopWork();
+        Object.assign(view, { busy: "", progress: null });
+        if (isConfirmation(next)) askFor(tool, args, next);
+        else view.notice = [errorText(result), "failed"];
+        render();
+        tellModel(format(L.told_failed, action, result.isError ? errorText(result) : JSON.stringify(told(data))));
+        return loadPlan();
+      }
+      data = next;
+    }
+    view.planId = data.plan || view.planId;
+    // What came of each change shows until the plan is loaded again.
+    if (view.work) {
+      view.work.over = true;
+      track(view.work, data.changes);
+    }
+    Object.assign(view, { busy: "", progress: null, notice: outcome(data) });
+    render();
+    tellModel(format(L.told_done, action, JSON.stringify(told(data))));
+    await loadPlan();
+    stopWork();
+    render();
+  }
+
+  // The work a call does that the plan shows as it goes: a section applied, each of its changes as
+  // the run makes it, from what each call of the run returns and, while one is on its way,
+  // get_section_progress; or a step reverted, as one call.
+  function startWork(tool, args) {
+    stopWork();
+    if (tool !== APPLY_TOOL && tool !== REVERT_TOOL) return;
+    view.work = { tool, plan: args.plan, section: args.section, step: args.step, changes: {}, over: false };
+    if (tool === APPLY_TOOL) watchWork(view.work);
+  }
+
+  function stopWork() {
+    if (view.work) clearTimeout(view.work.timer);
+    view.work = null;
+  }
+
+  function watchWork(work) {
+    work.timer = setTimeout(async () => {
+      let result = null;
+      try {
+        result = await request("tools/call", { name: PROGRESS_TOOL, arguments: { plan: work.plan, section: work.section } });
+      } catch (error) {
+        // Asked again next time.
+      }
+      if (view.work !== work || work.over) return;
+      const data = result && !result.isError ? resultData(result) : null;
+      // Until this run starts, the section's run is an earlier one, which has stopped or finished.
+      if (data && data.status === "running" && track(work, data.changes)) render();
+      watchWork(work);
+    }, WATCH_MS);
+  }
+
+  // Keep where each change of the run stands, by its label, and say whether any of that changed.
+  function track(work, changes) {
+    let changed = false;
+    for (const change of changes || []) {
+      changed = changed || work.changes[change.change] !== change.status;
+      work.changes[change.change] = change.status;
+    }
+    return changed;
+  }
+
+  // Where each change of the section being applied stands: as the run says, or, until it says,
+  // waiting its turn, the first of them being made while the run goes on.
+  function sectionWork(section) {
+    const work = view.work;
+    const states = {};
+    for (const step of section.steps || []) {
+      for (const change of step.changes || []) {
+        const toDo = ["Proposed", "Failed", "Reverted"].includes(change.status) && change.site_state !== "Exists";
+        const known = work.changes[change.change];
+        if (known || toDo) states[change.change] = known || "pending";
+      }
+    }
+    const going = !work.over && !Object.values(states).some((state) => state === "running" || state === "failed");
+    const next = going && Object.keys(states).find((key) => states[key] === "pending");
+    if (next) states[next] = "running";
+    return states;
+  }
+
+  // Where a step stands in the work going on, and each of its changes: "running" (being made, or
+  // reverted), "pending" (waiting its turn), "done" or "failed"; null when the work isn't about it.
+  function stepWork(step, section) {
+    const work = view.work;
+    if (!work) return null;
+    if (work.tool === REVERT_TOOL) return work.step === step.step_id ? { state: "running", changes: {} } : null;
+    if (work.section !== section.section) return null;
+    const all = sectionWork(section);
+    const changes = Object.fromEntries((step.changes || []).filter((change) => all[change.change]).map((change) => [change.change, all[change.change]]));
+    const states = Object.values(changes);
+    if (!states.length) return null;
+    const state = ["running", "failed", "pending"].find((value) => states.includes(value)) || "done";
+    return { state, changes };
+  }
+
+  // A tag for where a step or change stands in the work going on: Applying… or Reverting…, with a
+  // turning ring, Waiting, Applied or Failed.
+  function workTag(state) {
+    if (state === "running") {
+      return element("span", "tag working turning", view.work.tool === REVERT_TOOL ? L.reverting : L.applying_change);
+    }
+    return tag({ pending: "Waiting", done: "Applied", failed: "Failed" }[state]);
+  }
+
+  // Whether the view is applying the section now.
+  function applying(section) {
+    const work = view.work;
+    return Boolean(work && work.tool === APPLY_TOOL && work.section === section.section && !work.over);
+  }
+
+  function sectionOf(name) {
+    return ((view.plan && view.plan.sections) || []).find((section) => section.section === name) || {};
+  }
+
+  async function loadPlan() {
+    if (!view.planId || !host.serverTools) return;
+    view.loading = true;
+    render();
+    const result = await callTool(SHOW_TOOL, { plan: view.planId, detail: true });
+    view.loading = false;
+    const data = resultData(result);
+    if (!result.isError && data && Array.isArray(data.sections)) view.plan = data;
+    else if (result.isError && !view.notice) view.notice = [errorText(result), "failed"];
+    render();
+  }
+
+  // What the AI is told a call returned: what it says, without each change of a section's run.
+  function told(data) {
+    const keys = ["plan", "title", "section", "step", "status", "done", "of", "skipped", "reverted", "failed", "message"];
+    return Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+  }
+
+  // What came of a call, for the user, with its tone; its message is the AI's, which names tools.
+  function outcome(data) {
+    if (data.section && data.status === "stopped") {
+      const failed = (data.changes || []).find((change) => change.status === "failed") || {};
+      return [format(L.section_stopped, failed.change, failed.error), "failed"];
+    }
+    if (data.section && data.status === "running") return [format(L.applying, data.section, data.done, data.of), "working"];
+    if (data.section && data.status === "finished") return [format(L.section_applied, data.section), "done"];
+    if (Array.isArray(data.skipped)) return [format(L.section_skipped, data.section), "done"];
+    if (Array.isArray(data.reverted)) {
+      if (data.failed) return [format(L.revert_stopped, data.failed.change, data.failed.error), "failed"];
+      return [format(L.step_reverted, data.step), "done"];
+    }
+    if (data.plan && data.form_url) return [L.plan_saved, "done"];
+    return null;
+  }
+
+  // Drop a step: from a draft, by previewing it again without the step, and telling the AI so; from
+  // a saved plan, with save_setup_plan's drop_steps, previewed to approve like any change.
+  async function dropStep(step, plan) {
+    const action = format(L.drop_step, step.step_id);
+    if (!plan.draft) return act(SAVE_TOOL, { plan: plan.plan, drop_steps: [step.step_id] }, action);
+    const args = { ...view.ask.args };
+    if (Array.isArray(args.steps)) args.steps = args.steps.filter((item) => item.step_id !== step.step_id);
+    if (step.saved) args.drop_steps = [...(args.drop_steps || []), step.step_id];
+    Object.assign(view, { busy: L.preparing, notice: null });
+    render();
+    const result = await callTool(SAVE_TOOL, args);
+    view.busy = "";
+    const data = resultData(result);
+    // Refused, such as when later steps use its records: the preview before stays to approve.
+    if (result.isError || !isConfirmation(data)) {
+      view.notice = [errorText(result), "failed"];
+      return render();
+    }
+    askFor(SAVE_TOOL, args, data);
+    render();
+    tellModel(format(L.told_dropped, step.step_id, step.summary));
+  }
+
+  // Write to the AI about a step ({ step }: change or ask) or a requirement no step meets
+  // ({ requirement }: cover).
+  function compose(about, kind) {
+    view.composing = { ...about, kind, text: "" };
+    view.sent = "";
+    if (about.step) opened["step:" + about.step] = true;
+    render();
+  }
+
+  // What the user sends about a step: to change it, or a question.
+  function stepMessage(step, plan, text) {
+    const template = view.composing.kind === "ask" ? L.message_ask : plan.draft ? L.message_change_draft : L.message_change;
+    return format(template, step.step_id, step.summary, planName(plan), text);
+  }
+
+  // What the user sends about a requirement no step meets, with what they wrote, if anything.
+  function coverMessage(requirement, plan, text) {
+    const message = format(plan.draft ? L.message_cover_draft : L.message_cover, requirement.requirement_id, requirement.requirement, planName(plan));
+    return text ? message + "\n" + text : message;
+  }
+
+  function planName(plan) {
+    return plan.plan ? plan.title + " (" + plan.plan + ")" : plan.title;
+  }
+
+  // Send what the user wrote to the chat, as their message, for the AI to answer, or to revise the
+  // plan. A draft the AI is to change is no longer approved here: it shows it again. What came of
+  // it is shown where they wrote it, which may be far down the plan from the notice.
+  async function sendNote(plan, message) {
+    const note = view.composing;
+    const text = note.text.trim();
+    if (!text && note.kind !== "cover") return;
+    note.error = "";
+    view.busy = L.sending;
+    render();
+    const sent = await sendMessage(message(text));
+    view.busy = "";
+    if (!sent) {
+      note.error = L.send_failed;
+      return render();
+    }
+    view.composing = null;
+    view.sent = noteKey(note);
+    if (note.kind !== "ask" && plan.draft && view.ask) {
+      stopTimer();
+      Object.assign(view, { ask: null, notice: [L.sent_draft, "done"] });
+    }
+    render();
+  }
+
+  // The step or requirement a note is about.
+  function noteKey(note) {
+    return note.step ? "step:" + note.step : "requirement:" + note.requirement;
+  }
+
+  // MCP Apps' ui/message, whose content is a list of blocks. A client that has no chat to send to,
+  // or a user who doesn't allow it, refuses it, with an error or a result that says so.
+  async function sendMessage(text) {
+    try {
+      const result = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+      return !result.isError;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Tell the AI what the user did in the view, which it can't see, for its next turn.
+  function tellModel(text) {
+    request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  // A link to a page of the ERP, which the client opens.
+  function formLink(text, url, title) {
+    const link = element("a", "link", text);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = title;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      openLink(url);
+    });
+    return link;
+  }
+
+  async function openLink(url) {
+    try {
+      await request("ui/open-link", { url });
+    } catch (error) {
+      show($("footer"), format(L.link_failed, url));
+    }
+  }
+
+  // Whether the user may click a button now: the client lets the view call tools, the user may
+  // change the plan, and nothing else is on its way or waiting for them.
+  function canAct() {
+    return Boolean(host.serverTools && view.plan && view.plan.may_change && !view.busy && !view.ask);
+  }
+
+  function startTimer() {
+    stopTimer();
+    timer = setInterval(() => {
+      if (view.ask && view.ask.deadline > Date.now()) return renderAskFooter();
+      stopTimer();
+      if (!view.ask) return;
+      Object.assign(view, { ask: null, notice: [L.expired, ""] });
+      dropDraft();
+      render();
+    }, 1000);
+  }
+
+  function stopTimer() {
+    clearInterval(timer);
+    timer = null;
+  }
+
+  // Rendering. Every value from the server goes in as text, never as HTML.
+
+  function render() {
+    const plan = view.plan;
+    const ask = view.ask;
+    $("mark").textContent = L.mark || "";
+    $("who").textContent = view.user ? L.site + " · " + view.user : L.site || "";
+    const [badge, tone] = badgeOf();
+    show($("badge"), badge);
+    $("badge").className = "badge " + tone;
+
+    if (plan) {
+      show($("action"), [L.plan, plan.client, plan.domain, plan.draft && L.draft].filter(Boolean).join(" · "));
+      show($("title"), plan.title);
+      show($("summary"), plan.summary);
+    } else {
+      show($("action"), ask ? L.plan : "");
+      show($("title"), ask ? ask.preview.subject || ask.preview.title || ask.preview.action : "");
+      show($("summary"), "");
+    }
+
+    renderAsk();
+    renderBusy();
+    const [notice, noticeTone] = view.notice || (view.started ? ["", ""] : [L.preparing, ""]);
+    show($("notice"), notice);
+    $("notice").className = "note " + noticeTone;
+    renderPrerequisites(plan);
+    const index = plan && planIndex(plan);
+    renderOverview(plan, index);
+    renderTabs(plan, index);
+    renderFilters(plan);
+    // The tab shown, with how many of its list the filters leave.
+    const counts = [renderSections(plan, index), renderRequirements(plan, index), renderByHand(plan, index)];
+    renderFiltered(counts.find(Boolean));
+    renderFooter(plan);
+  }
+
+  function badgeOf() {
+    if (!view.started) return [L.waiting, ""];
+    if (view.busy || (view.loading && !view.plan)) return [L.working, "working"];
+    if (view.ask) return [L.pending, "pending"];
+    const plan = view.plan;
+    if (!plan) return view.notice && view.notice[1] === "failed" ? [L.failed, "failed"] : ["", ""];
+    if (plan.draft) return [L.draft_badge, ""];
+    const sections = plan.sections || [];
+    if (sections.some((section) => section.running)) return [VALUES.Running || "", "working"];
+    if (sections.every((section) => section.state === "Done")) {
+      return sections.every((section) => sectionState(section) === "Done") ? [L.done, "done"] : [L.rest_by_hand, "info"];
+    }
+    if (plan.prerequisites && !plan.prerequisites.met) return [L.setup_first, "pending"];
+    return [L.ready, "info"];
+  }
+
+  // A preview to approve: what it does, its changes, and Approve and Decline.
+  function renderAsk() {
+    const ask = view.ask;
+    $("ask").hidden = !ask;
+    if (!ask) return;
+    const preview = ask.preview;
+    $("ask-action").textContent = preview.action || "";
+    const details = preview.details || [];
+    $("ask-details").replaceChildren(...details.map(detailRow));
+    $("ask-details").hidden = !details.length;
+    // A draft is shown in full below.
+    const tables = view.plan && view.plan.draft ? [] : preview.tables || [];
+    $("ask-tables").replaceChildren(...tables.map(tableSection));
+    $("ask-tables").hidden = !tables.length;
+    const steps = preview.steps || [];
+    $("ask-steps").replaceChildren(...steps.map(previewStep));
+    $("ask-steps").hidden = !steps.length;
+    show($("ask-note"), preview.note || "");
+    $("approve").textContent = preview.action || "";
+    $("decline").textContent = L.decline || "";
+    $("approve").hidden = $("decline").hidden = !host.serverTools;
+    renderAskFooter();
+  }
+
+  function renderAskFooter() {
+    if (!view.ask) return;
+    const left = Math.max(0, Math.ceil((view.ask.deadline - Date.now()) / 1000));
+    const expires = format(L.expires_in, Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
+    $("ask-footer").textContent = host.serverTools ? expires : L.confirm_in_chat + " " + expires;
+  }
+
+  // A change of a preview of several, which opens on what it sets.
+  function previewStep(step) {
+    const item = element("li");
+    const title = step.subject ? step.action + " · " + step.subject : step.action;
+    const marked = step.tool_kind ? [kindTag(step.tool_kind)] : [];
+    const body = element("div", "step-body");
+    if ((step.details || []).length) {
+      const details = element("dl");
+      details.append(...step.details.map(detailRow));
+      body.append(details);
+    }
+    body.append(...(step.tables || []).map(tableSection));
+    if (step.note) body.append(element("p", "step-note", step.note));
+    if (!body.childElementCount) {
+      item.append(element("span", "step-title", title), ...marked);
+      return item;
+    }
+    const fold = element("details");
+    const summary = element("summary");
+    summary.append(element("span", "chevron"), element("span", "step-title", title), ...marked);
+    fold.append(summary, body);
+    item.append(fold);
+    return item;
+  }
+
+  function renderBusy() {
+    show($("busy-text"), view.busy);
+    $("busy").hidden = !view.busy;
+    const progress = view.progress;
+    $("bar").hidden = !progress;
+    if (!progress) return;
+    $("bar-fill").style.width = (progress.of ? (progress.done / progress.of) * 100 : 0) + "%";
+    $("bar").setAttribute("aria-valuemax", String(progress.of));
+    $("bar").setAttribute("aria-valuenow", String(progress.done));
+  }
+
+  // What the user must set up before any section is applied, with Check again.
+  function renderPrerequisites(plan) {
+    const needs = plan && plan.prerequisites;
+    $("prerequisites").hidden = !needs || needs.met;
+    if ($("prerequisites").hidden) return;
+    $("prerequisites-title").textContent = L.prerequisites || "";
+    const items = (needs.roles || []).map((need) => {
+      const permission = L[need.permission + "_permission"] || need.permission;
+      return element("li", "", format(L.role_needed, permission, need.doctype, (need.roles || []).join(", ")));
+    });
+    for (const setting of needs.site_settings || []) {
+      const item = element("li", "", setting.setting + ": " + setting.why + " ");
+      item.append(document.createTextNode(format(L.set_with, "")), element("code", "", setting.how));
+      items.push(item);
+    }
+    $("prerequisites-list").replaceChildren(...items);
+    $("check-again").textContent = L.check_again || "";
+    $("check-again").hidden = Boolean(plan.draft);
+    $("check-again").disabled = !host.serverTools || Boolean(view.busy) || view.loading;
+  }
+
+  // The plan's steps, each with its section, where it stands and the requirements it meets, and its
+  // requirements, each with the steps that meet them: what the overview, the tabs and the filters
+  // are worked out from.
+  function planIndex(plan) {
+    const requirements = requirementsById(plan);
+    const steps = [];
+    for (const section of plan.sections || []) {
+      for (const step of section.steps || []) {
+        const meets = stepRequirements(step);
+        const text = searchText([step, section.section, ...meets.map((id) => requirements[id])]);
+        steps.push({ step, section, meets, state: stepState(step), text });
+      }
+    }
+    const listed = (plan.requirements || []).map((requirement) => {
+      const meeting = steps.filter((item) => item.meets.includes(requirement.requirement_id));
+      const text = searchText([requirement, ...meeting.map((item) => [item.step.step_id, item.step.summary])]);
+      return { requirement, steps: meeting, state: requirementState(meeting), text };
+    });
+    return { steps, requirements: listed };
+  }
+
+  function requirementsById(plan) {
+    return Object.fromEntries((plan.requirements || []).map((item) => [item.requirement_id, item]));
+  }
+
+  function stepState(step) {
+    if (step.status === "Skipped") return "skipped";
+    if (step.kind === "Manual") return "by_hand";
+    if (step.kind !== "Change") return "developer";
+    if (step.status === "Applied") return "applied";
+    if (step.status === "Failed" || step.status === "Partly applied") return "attention";
+    return "to_apply";
+  }
+
+  // The requirements a step meets: its own, and its changes'.
+  function stepRequirements(step) {
+    const ids = [...(step.requirement_ids || []), ...(step.changes || []).map((change) => change.requirement_id)];
+    return [...new Set(ids.filter(Boolean))];
+  }
+
+  // A requirement no step meets, or with a step that failed, needs attention. One whose changes are
+  // all applied is applied, even with steps by hand left, which the view can't tell are done.
+  function requirementState(steps) {
+    const live = steps.filter((item) => item.state !== "skipped");
+    if (!live.length || live.some((item) => item.state === "attention")) return "attention";
+    const changes = live.filter((item) => item.step.kind === "Change");
+    if (!changes.length) return "by_hand";
+    return changes.every((item) => item.state === "applied") ? "applied" : "to_apply";
+  }
+
+  // Steps' changes: how many are applied, failed, and still to apply.
+  function changeCounts(steps) {
+    const counts = { applied: 0, failed: 0, to_do: 0 };
+    for (const step of steps) {
+      if (step.status === "Skipped") continue;
+      for (const change of step.changes || []) {
+        if (change.status === "Applied") counts.applied += 1;
+        else if (change.status === "Failed") counts.failed += 1;
+        else if (change.status !== "Skipped") counts.to_do += 1;
+      }
+    }
+    counts.total = counts.applied + counts.failed + counts.to_do;
+    return counts;
+  }
+
+  // A tile for each count, which filters the plan by it, and the sections in order, each opening
+  // the section.
+  function renderOverview(plan, index) {
+    $("overview").hidden = !plan;
+    if (!plan) return;
+    const tiles = [];
+    const gaps = index.requirements.filter((item) => !item.steps.some((step) => step.state !== "skipped")).length;
+    const total = index.requirements.length;
+    if (total) {
+      const sub = gaps ? format(L.without_step, gaps) : "";
+      tiles.push(tile(total - gaps + "/" + total, L.tile_requirements, sub, "", () => setTab("requirements"), view.tab === "requirements" && !view.filter.state));
+    }
+    const changes = changeCounts(index.steps.map((item) => item.step));
+    if (plan.draft) {
+      tiles.push(tile(String(changes.total), L.tile_changes_draft, "", "", () => setTab("sections", "Change"), isFilter("sections", "Change")));
+    } else {
+      const sub = changes.failed ? format(L.failed_count, changes.failed) : "";
+      const changesTile = tile(changes.applied + "/" + changes.total, L.tile_changes, sub, "", () => setTab("sections", "Change"), isFilter("sections", "Change"));
+      if (changes.total) changesTile.append(meter(changes));
+      tiles.push(changesTile);
+    }
+    const byHand = index.steps.filter((item) => item.state === "by_hand").length;
+    const developer = index.steps.filter((item) => item.state === "developer").length;
+    if (byHand || developer) {
+      const sub = developer ? format(L.by_developer, developer) : "";
+      tiles.push(tile(String(byHand), L.tile_by_hand, sub, "", () => setTab("by_hand"), view.tab === "by_hand"));
+    }
+    const failed = index.steps.filter((item) => item.state === "attention").length;
+    const what = [failed && format(L.failed_count, failed), gaps && format(L.not_covered, gaps)].filter(Boolean).join(" · ");
+    // Failed steps first, in their sections; else the requirements no step meets.
+    const attention = tile(String(failed + gaps), L.tile_attention, what || L.nothing_to_fix, failed + gaps ? "failed" : "done", () => {
+      view.tab = failed ? "sections" : "requirements";
+      Object.assign(view.filter, { kind: "", state: "attention" });
+      render();
+    }, view.filter.state === "attention");
+    attention.disabled = !(failed + gaps);
+    tiles.push(attention);
+    $("tiles").replaceChildren(...tiles);
+    renderStages(plan, index);
+  }
+
+  function tile(value, label, sub, tone, onClick, pressed) {
+    const node = button("", "tile", onClick, true);
+    node.dataset.tone = tone;
+    node.setAttribute("aria-pressed", String(Boolean(pressed)));
+    node.append(element("span", "tile-value", value), element("span", "tile-label", label));
+    if (sub) node.append(element("span", "tile-sub", sub));
+    return node;
+  }
+
+  // A bar of how many changes are applied, failed, and still to apply.
+  function meter(counts, className) {
+    const bar = element("span", className ? "meter " + className : "meter");
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", format(L.changes_applied, counts.applied, counts.total));
+    for (const [part, count] of [["done", counts.applied], ["failed", counts.failed], ["to-do", counts.to_do]]) {
+      if (!count) continue;
+      const piece = element("span", part);
+      piece.style.flexGrow = String(count);
+      bar.append(piece);
+    }
+    return bar;
+  }
+
+  function renderStages(plan, index) {
+    const sections = plan.sections || [];
+    $("stages").hidden = sections.length < 2;
+    const done = sections.filter((section) => sectionState(section) === "Done").length;
+    $("stages").setAttribute("aria-label", plan.draft ? L.sections_in_order : format(L.sections_done, done, sections.length));
+    $("stages").replaceChildren(...sections.map((section) => {
+      const steps = index.steps.filter((item) => item.section === section);
+      const failed = steps.some((item) => item.state === "attention");
+      const state = sectionState(section);
+      const node = button("", "stage", () => jump("section:" + section.section), true);
+      node.dataset.tone = plan.draft ? "" : failed ? "failed" : TONES[state] || "";
+      node.append(element("span", "dot"), element("span", "", section.section));
+      const counts = changeCounts(steps.map((item) => item.step));
+      if (!plan.draft && counts.total) node.append(element("span", "stage-count", counts.applied + "/" + counts.total));
+      node.title = [failed ? L.state_attention : VALUES[state] || state, counts.total && format(L.changes_applied, counts.applied, counts.total)].filter(Boolean).join(" · ");
+      const item = element("li");
+      item.append(node);
+      return item;
+    }));
+  }
+
+  function renderTabs(plan, index) {
+    const counts = plan && {
+      sections: (plan.sections || []).length,
+      requirements: index.requirements.length,
+      by_hand: index.steps.filter((item) => item.state === "by_hand" || item.state === "developer").length,
+    };
+    const tabs = plan ? TABS.filter((tab) => tab === "sections" || counts[tab]) : [];
+    if (!tabs.includes(view.tab)) view.tab = "sections";
+    $("tabs").hidden = tabs.length < 2;
+    const labels = { sections: L.tab_sections, requirements: L.tab_requirements, by_hand: L.tab_by_hand };
+    $("tabs").replaceChildren(...tabs.map((tab) => {
+      const node = button(labels[tab], "tab", () => setTab(tab), true);
+      node.setAttribute("role", "tab");
+      node.setAttribute("aria-selected", String(view.tab === tab));
+      node.append(element("span", "tab-count", String(counts[tab])));
+      return node;
+    }));
+  }
+
+  // Show a tab, with only its kind filter, if given; what the user searched for stays.
+  function setTab(tab, kind) {
+    view.tab = tab;
+    Object.assign(view.filter, { kind: kind || "", state: "" });
+    render();
+  }
+
+  function isFilter(tab, kind) {
+    return view.tab === tab && view.filter.kind === kind && !view.filter.state;
+  }
+
+  function renderFilters(plan) {
+    $("filters").hidden = !plan;
+    if (!plan) return;
+    const tab = view.tab;
+    $("search").placeholder = tab === "requirements" ? L.search_requirements : L.search_steps;
+    $("search").setAttribute("aria-label", $("search").placeholder);
+    if ($("search").value !== view.filter.text) $("search").value = view.filter.text;
+    $("kind").hidden = tab !== "sections";
+    const kinds = ["Change", "Manual", "Needs development"].map((kind) => [kind, VALUES[kind] || kind]);
+    fillSelect($("kind"), [["", L.all_kinds], ...kinds], view.filter.kind);
+    // A draft's steps are all still to apply.
+    $("state").hidden = tab === "by_hand" || (tab === "sections" && plan.draft);
+    const states = tab === "requirements" ? ["attention", "to_apply", "applied", "by_hand"] : ["to_apply", "applied", "attention", "skipped"];
+    const labels = { to_apply: L.state_to_apply, applied: VALUES.Applied, attention: L.state_attention, by_hand: L.state_by_hand, skipped: VALUES.Skipped };
+    fillSelect($("state"), [["", L.any_state], ...states.map((state) => [state, labels[state]])], view.filter.state);
+  }
+
+  // A select's options, put in again only when they change, so it stays as the user left it.
+  function fillSelect(select, options, value) {
+    const key = JSON.stringify(options);
+    if (select.dataset.options !== key) {
+      select.replaceChildren(...options.map(([optionValue, text]) => {
+        const option = element("option", "", text);
+        option.value = optionValue;
+        return option;
+      }));
+      select.dataset.options = key;
+    }
+    select.value = value;
+    select.setAttribute("aria-label", options[0][1]);
+  }
+
+  function filtering() {
+    const filter = view.filter;
+    return Boolean(filter.text.trim() || filter.kind || filter.state);
+  }
+
+  // Whether text has every word the user searched for.
+  function found(text) {
+    const words = view.filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+    return words.every((word) => text.includes(word));
+  }
+
+  function stepMatches(item) {
+    const filter = view.filter;
+    return (!filter.kind || item.step.kind === filter.kind) && (!filter.state || item.state === filter.state) && found(item.text);
+  }
+
+  // The text of a value and of all it holds, but links, for the search to look in.
+  function searchText(value, key) {
+    if (value === null || value === undefined || /url$/.test(key || "")) return "";
+    if (typeof value !== "object") return String(value).toLowerCase();
+    return Object.entries(value).map(([name, item]) => searchText(item, name)).join(" ");
+  }
+
+  // "3 of 24 shown", with Clear filters, while the user filters the tab.
+  function renderFiltered(counts) {
+    $("filtered").hidden = !(counts && filtering());
+    if ($("filtered").hidden) return;
+    const [shown, total] = counts;
+    $("filtered-text").textContent = shown ? format(L.shown_of, shown, total) : L.nothing_matches;
+    $("clear-filters").textContent = L.clear_filters || "";
+  }
+
+  // Show a section or a step in the Sections tab, open, where the user can see it.
+  function jump(key, sectionKey) {
+    view.tab = "sections";
+    view.filter = { text: "", kind: "", state: "" };
+    opened[key] = true;
+    if (sectionKey) opened[sectionKey] = true;
+    render();
+    const node = [...document.querySelectorAll("[data-key]")].find((item) => item.dataset.key === key);
+    if (!node) return;
+    node.classList.remove("flash");
+    void node.offsetWidth;
+    node.classList.add("flash");
+    node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function renderSections(plan, index) {
+    const sections = (plan && view.tab === "sections" && plan.sections) || [];
+    $("sections").hidden = !sections.length;
+    if (!sections.length) return $("sections").replaceChildren();
+    const requirements = requirementsById(plan);
+    const shown = new Set(index.steps.filter(stepMatches).map((item) => item.step));
+    const views = sections
+      .map((section) => [section, (section.steps || []).filter((step) => shown.has(step))])
+      .filter(([, steps]) => steps.length || !filtering())
+      .map(([section, steps]) => sectionView(section, plan, requirements, steps));
+    $("sections").replaceChildren(...views);
+    return [shown.size, index.steps.length];
+  }
+
+  // Where a section stands, for the user. The server's Done means the tools have nothing left to
+  // apply in it, but steps by hand or by a developer may be left, which the view can't tell are
+  // done: such a section is Applied when it had changes, or else Manual or Needs development.
+  function sectionState(section) {
+    if (section.running || applying(section)) return "Running";
+    if (section.state !== "Done") return section.state;
+    const live = (section.steps || []).filter((step) => step.status !== "Skipped");
+    const left = live.filter((step) => step.kind !== "Change");
+    if (!left.length) return "Done";
+    if (live.some((step) => step.kind === "Change")) return "Applied";
+    return left.some((step) => step.kind === "Manual") ? "Manual" : "Needs development";
+  }
+
+  // A section: its state, how much of it is applied, how many changes it has to apply, Apply and
+  // Skip when it is next, or Carry on while a run of it is going on; then its steps, or those the
+  // filters leave.
+  function sectionView(section, plan, requirements, steps) {
+    const key = "section:" + section.section;
+    const state = sectionState(section);
+    // A draft is there to be read, and a filtered list to be seen: their sections open.
+    const fold = foldable(key, plan.draft || section.running || section.state === "Ready", "section", filtering());
+    fold.dataset.key = key;
+    const summary = fold.firstChild;
+    summary.append(element("span", "section-name", section.section));
+    if (state) summary.append(tag(state));
+    const counts = changeCounts(section.steps || []);
+    if (!plan.draft && counts.total) summary.append(meter(counts, "section-meter"));
+    const going = applying(section);
+    if (going) {
+      const states = Object.values(sectionWork(section));
+      const done = states.filter((state) => state === "done").length;
+      summary.append(element("span", "count", format(L.changes_applied, done, states.length)));
+    } else if (section.to_do) {
+      summary.append(element("span", "count", format(L.to_apply, section.to_do)));
+    }
+    // Done, as far as the planner goes, with steps still left to people.
+    const left = (section.steps || []).filter((step) => step.kind !== "Change" && step.status !== "Skipped");
+    const byHand = left.filter((step) => step.kind === "Manual").length;
+    if (byHand) summary.append(element("span", "count", format(L.by_hand, byHand)));
+    if (left.length > byHand) summary.append(element("span", "count", format(L.by_developer, left.length - byHand)));
+    const args = { plan: plan.plan, section: section.section };
+    if (going) {
+      // Its changes show as they are made.
+    } else if (section.running && plan.may_change) {
+      summary.append(button(L.carry_on, "small primary", () => act(APPLY_TOOL, args, format(L.apply_section, section.section))));
+    } else if (section.state === "Ready" && plan.may_change) {
+      const ready = !plan.prerequisites || plan.prerequisites.met;
+      const apply = button(L.apply, "small primary", () => act(APPLY_TOOL, args, format(L.apply_section, section.section)));
+      apply.disabled = apply.disabled || !ready;
+      if (!ready) apply.title = L.prerequisites_first || "";
+      summary.append(apply, button(L.skip, "small", () => act(SKIP_TOOL, args, format(L.skip_section, section.section))));
+    }
+    const body = element("div", "section-body");
+    if (section.description) body.append(element("p", "section-description", section.description));
+    const list = element("ol", "steps");
+    list.append(...steps.map((step) => stepView(step, section, plan, requirements)));
+    if (list.childElementCount) body.append(list);
+    fold.append(body);
+    return fold;
+  }
+
+  // A step: its line, with its status and Revert once it has changes applied, which opens on the
+  // requirements it meets, its instructions, and its changes. Listed out of its section, it names it.
+  function stepView(step, section, plan, requirements, named) {
+    const item = element("li", "step");
+    item.dataset.key = "step:" + step.step_id;
+    const failed = step.status === "Failed" || step.status === "Partly applied";
+    const fold = foldable("step:" + step.step_id, failed);
+    const summary = fold.firstChild;
+    summary.append(element("span", "id", step.step_id), element("span", "step-title", step.summary));
+    if (named) summary.append(element("span", "in-section", format(L.in_section, section.section)));
+    if (step.kind && step.kind !== "Change") summary.append(tag(step.kind));
+    const working = stepWork(step, section);
+    if (working) summary.append(workTag(working.state));
+    else if (step.status && step.status !== "Proposed") summary.append(tag(step.status));
+    if (step.revised) summary.append(element("span", "tag info", L.revised));
+    const applied = (step.changes || []).some((change) => change.status === "Applied");
+    if (applied && plan.may_change && !section.running && !working) {
+      const action = format(L.revert_step, step.step_id);
+      summary.append(button(L.revert, "small", () => act(REVERT_TOOL, { plan: plan.plan, step: step.step_id }, action)));
+    }
+    const body = element("div", "step-body");
+    for (const id of step.requirement_ids || []) body.append(requirementView(id, requirements));
+    // A step done by hand links to where it is done.
+    if (isWebUrl(step.form_url) && step.target_doctype) {
+      const text = format(L.open_record, step.target_doctype, L.site);
+      body.append(formLink(text, step.form_url, text));
+    }
+    if (step.instructions) body.append(guide(step.instructions));
+    if (step.error) body.append(element("p", "error", step.error));
+    body.append(...(step.changes || []).map((change) => changeView(change, step, requirements, working && working.changes[change.change])));
+    if (view.sent === "step:" + step.step_id) body.append(element("p", "note done", L.sent));
+    if (view.composing && view.composing.step === step.step_id) body.append(stepComposer(step, plan));
+    else if (plan.may_change) body.append(stepActions(step, section, plan));
+    fold.append(body);
+    item.append(fold);
+    return item;
+  }
+
+  // Instructions laid out as the guide they are written as: numbered lines as a numbered list, lines
+  // starting "- " as a list, and a line starting with a label, such as "Where:" or "Done when:", with
+  // the label in bold. Instructions written otherwise show as they are.
+  function guide(text) {
+    const box = element("div", "instructions");
+    let list = null;
+    for (const line of String(text).split("\n")) {
+      const numbered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
+      const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+      if (numbered || bullet) {
+        const tag = numbered ? "ol" : "ul";
+        if (!list || list.localName !== tag) {
+          list = box.appendChild(element(tag));
+          // Numbered on from where it left off, after a line between.
+          if (numbered) list.start = Number(numbered[1]);
+        }
+        list.append(element("li", "", numbered ? numbered[2] : bullet[1]));
+        continue;
+      }
+      if (!line.trim()) continue;
+      list = null;
+      const labelled = /^\s*([A-Z][\w'’]*(?: [\w'’]+){0,2}):(?:\s+(.*))?$/.exec(line);
+      const paragraph = element("p", "", labelled ? undefined : line.trim());
+      if (labelled) paragraph.append(element("strong", "", labelled[1] + ":"), labelled[2] ? " " + labelled[2] : "");
+      box.append(paragraph);
+    }
+    return box;
+  }
+
+  function renderRequirements(plan, index) {
+    const shown = Boolean(plan) && view.tab === "requirements";
+    $("requirements").hidden = !shown;
+    if (!shown) return $("requirements").replaceChildren();
+    const filter = view.filter;
+    const items = index.requirements.filter((item) => (!filter.state || item.state === filter.state) && found(item.text));
+    $("requirements").replaceChildren(...items.map((item) => requirementCard(item, plan)));
+    return [items.length, index.requirements.length];
+  }
+
+  // A requirement: what the client asked for, in their words, where the plan stands on it, and the
+  // steps that meet it, each opening the step; or, when none does, Ask to cover it.
+  function requirementCard(item, plan) {
+    const { requirement, steps, state } = item;
+    const id = requirement.requirement_id;
+    const gap = !steps.some((step) => step.state !== "skipped");
+    const card = element("div", gap ? "req gap" : "req");
+    const head = element("div", "req-head");
+    head.append(element("span", "id", id), element("span", "req-text", requirement.requirement || ""));
+    const changes = steps.filter((step) => step.step.kind === "Change" && step.state !== "skipped");
+    const applied = changes.filter((step) => step.state === "applied").length;
+    // A draft has nothing applied yet: only what no step meets is marked.
+    let status = gap ? [L.no_step, "failed"] : null;
+    if (!gap && !plan.draft) {
+      if (state === "attention") status = [L.state_attention, "failed"];
+      else if (state === "applied") status = [VALUES.Applied, "done"];
+      else if (state === "to_apply") status = [format(L.applied_of, applied, changes.length), ""];
+      else if (steps.some((step) => step.state === "by_hand")) status = [L.req_by_hand, ""];
+      else status = [L.for_developer, ""];
+    }
+    if (status) head.append(element("span", "tag " + status[1], status[0]));
+    card.append(head);
+    if (requirement.quote) card.append(element("blockquote", "", quoted(requirement)));
+    if (steps.length) {
+      const chips = element("div", "chips");
+      chips.append(...steps.map(stepChip));
+      card.append(chips);
+    }
+    if (view.sent === "requirement:" + id) card.append(element("p", "note done", L.sent));
+    if (view.composing && view.composing.requirement === id) {
+      const send = () => sendNote(plan, (text) => coverMessage(requirement, plan, text));
+      card.append(composer(format(L.cover_placeholder, id), L.send_change, send, true));
+    } else if (gap && plan.may_change) {
+      const row = element("div", "buttons");
+      row.append(button(L.cover, "small", () => compose({ requirement: id }, "cover"), !view.busy));
+      card.append(row);
+    }
+    return card;
+  }
+
+  // A step that meets a requirement, with where it stands, which opens it in its section.
+  function stepChip(item) {
+    const step = item.step;
+    const chip = button("", "chip", () => jump("step:" + step.step_id, "section:" + item.section.section), true);
+    chip.dataset.tone = STATE_TONES[item.state];
+    chip.title = [step.summary, VALUES[step.status] || step.status].filter(Boolean).join(" · ");
+    chip.append(element("span", "dot"), element("span", "id", step.step_id), element("span", "chip-text", step.summary));
+    return chip;
+  }
+
+  // The steps done by hand, in the plan's order, then those for a developer, each naming its section.
+  function renderByHand(plan, index) {
+    const shown = Boolean(plan) && view.tab === "by_hand";
+    $("by-hand").hidden = !shown;
+    if (!shown) return $("by-hand").replaceChildren();
+    const requirements = requirementsById(plan);
+    const all = index.steps.filter((item) => item.state === "by_hand" || item.state === "developer");
+    const items = all.filter(stepMatches);
+    const nodes = [element("p", "small-text", L.by_hand_intro)];
+    for (const [state, heading] of [["by_hand", ""], ["developer", L.for_developer]]) {
+      const group = items.filter((item) => item.state === state);
+      if (!group.length) continue;
+      if (heading) nodes.push(element("h2", "", heading));
+      const list = element("ol", "steps");
+      list.append(...group.map((item) => stepView(item.step, item.section, plan, requirements, true)));
+      nodes.push(list);
+    }
+    $("by-hand").replaceChildren(...nodes);
+    return [items.length, all.length];
+  }
+
+  // What the user can do about a step: drop it, until it has changes applied, or write to the AI to
+  // change it or ask about it.
+  function stepActions(step, section, plan) {
+    const row = element("div", "buttons");
+    const free = Boolean(host.serverTools && !view.busy);
+    const applied = (step.changes || []).some((change) => change.status === "Applied");
+    if (step.status !== "Skipped" && !applied && !section.running && !stepWork(step, section)) {
+      // A draft's while its preview waits; a saved plan's when nothing else waits.
+      const enabled = plan.draft ? free && Boolean(view.ask) : canAct();
+      row.append(button(L.drop, "small", () => dropStep(step, plan), enabled));
+    }
+    row.append(
+      button(L.change, "small", () => compose({ step: step.step_id }, "change"), !view.busy),
+      button(L.ask, "small", () => compose({ step: step.step_id }, "ask"), !view.busy),
+    );
+    return row;
+  }
+
+  function stepComposer(step, plan) {
+    const ask = view.composing.kind === "ask";
+    const placeholder = format(ask ? L.ask_placeholder : L.change_placeholder, step.step_id);
+    return composer(placeholder, ask ? L.send_question : L.send_change, () => sendNote(plan, (text) => stepMessage(step, plan, text)));
+  }
+
+  // What the user writes to the AI, and Send, which needs some text unless it is `optional`.
+  function composer(placeholder, sendText, onSend, optional) {
+    const note = view.composing;
+    const box = element("div", "composer");
+    const input = element("textarea");
+    input.rows = 3;
+    input.value = note.text;
+    input.placeholder = placeholder;
+    const ready = () => (optional || Boolean(note.text.trim())) && !view.busy;
+    const send = button(sendText, "small primary", onSend, ready());
+    input.addEventListener("input", () => {
+      note.text = input.value;
+      send.disabled = !ready();
+    });
+    const cancel = button(L.cancel, "small", () => {
+      view.composing = null;
+      render();
+    }, true);
+    const buttons = element("div", "buttons");
+    buttons.append(send, cancel);
+    box.append(input);
+    if (note.error) box.append(element("p", "error", note.error));
+    box.append(buttons);
+    // Kept where the user was writing, whenever the view is drawn again, unless they are typing in
+    // the search.
+    const writing = !note.shown || Boolean(document.activeElement && document.activeElement.closest(".composer"));
+    note.shown = true;
+    if (writing) {
+      requestAnimationFrame(() => {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      });
+    }
+    return box;
+  }
+
+  // A change: what it does, to which record, what it would do on the site and where it stands, the
+  // requirement it meets, and its values, code in full.
+  function changeView(change, step, requirements, working) {
+    const box = element("div", "change");
+    const args = change.arguments || {};
+    const head = element("div", "change-head");
+    const action = change.action || change.tool || "";
+    const name = typeof args.name === "string" ? args.name.replace(REFERENCE, (match, step, number) => format(L.record_of, number ? step + "." + number : step)) : args.name;
+    head.append(element("span", "id", change.change), element("span", "change-title", name ? action + " · " + name : action));
+    if (change.tool_kind) head.append(kindTag(change.tool_kind));
+    if (change.site_state) head.append(tag(change.site_state));
+    if (working) head.append(workTag(working));
+    else if (change.status && change.status !== "Proposed") head.append(tag(change.status));
+    if (change.edited) head.append(element("span", "tag", L.edited));
+    if (isWebUrl(change.form_url) && change.record) {
+      head.append(formLink(change.record, change.form_url, format(L.open_record, change.record, L.site)));
+    }
+    box.append(head);
+    if (change.requirement_id) box.append(requirementView(change.requirement_id, requirements));
+    box.append(...valuesView(args, change));
+    if (change.error) box.append(element("p", "error", change.error));
+    return box;
+  }
+
+  // "R-12 · Sales Invoice must have the PO number", and the client's words it comes from, with the page.
+  function requirementView(id, requirements) {
+    const requirement = requirements[id];
+    const line = element("div", "requirement");
+    line.append(element("span", "", requirement ? id + " · " + requirement.requirement : id));
+    if (requirement && requirement.quote) line.append(element("blockquote", "", quoted(requirement)));
+    return line;
+  }
+
+  function quoted(requirement) {
+    const page = requirement.page ? " (" + format(L.page, requirement.page) + ")" : "";
+    return "“" + requirement.quote + "”" + page;
+  }
+
+  // A change's values: plain ones as a list, by their labels; code, tables and other structures in
+  // full, as they are.
+  function valuesView(args, change) {
+    const values = args.values && typeof args.values === "object" ? args.values : {};
+    const code = change.code || {};
+    const labels = change.labels || {};
+    // A new Custom Field's fieldname, which the ERP makes from its label.
+    const rows = change.fieldname ? [{ label: L.fieldname, value: change.fieldname }] : [];
+    const blocks = [];
+    for (const [field, value] of Object.entries(values)) {
+      if (field === "fieldname" && change.fieldname) continue;
+      const label = labels[field] || field;
+      if (field in code) blocks.push(codeBlock(label + " · " + code[field], value));
+      else if (value !== null && typeof value === "object") blocks.push(codeBlock(label, JSON.stringify(value, null, 1)));
+      else rows.push({ label, value: value === null ? "" : String(value) });
+    }
+    if (args.remove_rows) blocks.push(codeBlock(L.rows_removed, JSON.stringify(args.remove_rows, null, 1)));
+    // What a change of another tool takes, such as an import's rows, by its name.
+    for (const [key, value] of Object.entries(args)) {
+      if (SHOWN_ARGUMENTS.has(key) || value === null || value === undefined) continue;
+      if (typeof value === "object") blocks.push(codeBlock(key, JSON.stringify(value, null, 1)));
+      else rows.push({ label: key, value: String(value) });
+    }
+    const shown = [];
+    if (rows.length) {
+      const list = element("dl");
+      list.append(...rows.map(detailRow));
+      shown.push(list);
+    }
+    return shown.concat(blocks);
+  }
+
+  function codeBlock(label, text) {
+    const block = element("div");
+    block.append(element("p", "code-label", label), element("pre", "", String(text === null || text === undefined ? "" : text)));
+    return block;
+  }
+
+  function renderFooter(plan) {
+    const box = $("footer");
+    const url = plan && plan.form_url;
+    if (!isWebUrl(url) || plan.draft) return show(box, "");
+    const link = element("a", "", format(L.open_plan, L.site));
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      openLink(url);
+    });
+    box.replaceChildren(link, document.createTextNode(" · " + (L.logged || "")));
+    box.hidden = false;
+  }
+
+  // A fold that stays open or shut as the user left it, when the view is drawn again, unless it is
+  // to be open.
+  function foldable(key, openFirst, className, open) {
+    const fold = element("details", className || "");
+    fold.open = Boolean(open) || (key in opened ? opened[key] : Boolean(openFirst));
+    fold.addEventListener("toggle", () => (opened[key] = fold.open));
+    const summary = element("summary");
+    summary.append(element("span", "chevron"));
+    fold.append(summary);
+    return fold;
+  }
+
+  function button(text, className, onClick, enabled = canAct()) {
+    const node = element("button", className, text);
+    node.type = "button";
+    node.disabled = !enabled;
+    node.addEventListener("click", (event) => {
+      // In a fold's line: it acts, without opening or shutting the fold.
+      event.preventDefault();
+      event.stopPropagation();
+      onClick();
+    });
+    return node;
+  }
+
+  function tag(value) {
+    return element("span", "tag " + (TONES[value] || ""), VALUES[value] || value);
+  }
+
+  // A change that can't be taken back, or deletes or removes something: the section's approval
+  // covers it too.
+  function kindTag(kind) {
+    return element("span", "tag pending", L["tool_kind_" + kind] || kind);
+  }
+
+  function detailRow(detail) {
+    const row = element("div");
+    row.append(element("dt", "", detail.label), element("dd", "", detail.value));
+    return row;
+  }
+
+  function tableSection(table) {
+    const head = element("tr");
+    head.append(...(table.columns || []).map((column) => element("th", "", column)));
+    const body = element("tbody");
+    for (const values of table.rows || []) {
+      const row = element("tr");
+      row.append(...values.map((value) => element("td", "", value)));
+      body.append(row);
+    }
+    const grid = element("table");
+    grid.append(element("thead"), body);
+    grid.tHead.append(head);
+    const scroll = element("div", "scroll");
+    scroll.append(grid);
+    const section = element("section");
+    section.append(element("h3", "", table.label), scroll);
+    const more = (table.total_rows || 0) - (table.rows || []).length;
+    if (more > 0) section.append(element("p", "more", format(L.more_rows, more)));
+    return section;
+  }
+
+  function isConfirmation(data) {
+    return Boolean(data && data.status === "awaiting_confirmation" && data.preview);
+  }
+
+  function resultData(result) {
+    if (result.structuredContent) return result.structuredContent;
+    try {
+      return JSON.parse(result.content[0].text);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function errorText(result) {
+    const text = (result.content || []).map((block) => block.text || "").join("\n");
+    return text.replace(/^Error calling tool '[^']*': /, "");
+  }
+
+  function isWebUrl(url) {
+    return typeof url === "string" && /^https?:\/\//.test(url);
+  }
+
+  function format(text, ...values) {
+    return String(text || "").replace(/\{(\d+)\}/g, (match, index) => (values[index] === undefined ? "" : values[index]));
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function show(node, text) {
+    node.textContent = text || "";
+    node.hidden = !text;
+  }
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  // The client's theme, colours and fonts.
+  function applyHostContext(context) {
+    Object.assign(hostContext, context);
+    const root = document.documentElement;
+    if (context.theme) root.style.colorScheme = context.theme;
+    const styles = context.styles || {};
+    for (const [name, value] of Object.entries(styles.variables || {})) {
+      if (value) root.style.setProperty(name, value);
+    }
+    if (styles.css && styles.css.fonts) {
+      let fonts = $("host-fonts");
+      if (!fonts) {
+        fonts = element("style");
+        fonts.id = "host-fonts";
+        document.head.append(fonts);
+      }
+      fonts.textContent = styles.css.fonts;
+    }
+    render();
+  }
+
+  // Tell the client the view's size, so it can fit the frame to it.
+  let lastSize = "";
+  function reportSize() {
+    const box = document.body.getBoundingClientRect();
+    const width = Math.ceil(box.width);
+    const height = Math.ceil(box.height);
+    if (width + "x" + height === lastSize) return;
+    lastSize = width + "x" + height;
+    notify("ui/notifications/size-changed", { width, height });
+  }
+
+  document.documentElement.lang = L.lang || "en";
+  $("approve").addEventListener("click", approve);
+  $("decline").addEventListener("click", decline);
+  $("check-again").addEventListener("click", () => {
+    view.notice = null;
+    loadPlan();
+  });
+  $("search").addEventListener("input", () => {
+    view.filter.text = $("search").value;
+    render();
+  });
+  for (const name of ["kind", "state"]) {
+    $(name).addEventListener("change", () => {
+      view.filter[name] = $(name).value;
+      render();
+    });
+  }
+  $("clear-filters").addEventListener("click", () => {
+    view.filter = { text: "", kind: "", state: "" };
+    render();
+  });
+  new ResizeObserver(() => requestAnimationFrame(reportSize)).observe(document.body);
+  render();
+
+  (async () => {
+    try {
+      const result = await request("ui/initialize", {
+        appInfo: { name: "rtcamp-setup-plan", version: "1.0.0" },
+        appCapabilities: { availableDisplayModes: ["inline"] },
+        protocolVersion: "2026-01-26",
+      });
+      host = result.hostCapabilities || {};
+      applyHostContext(result.hostContext || {});
+      notify("ui/notifications/initialized", {});
+      // A result that came before the client answered, which the view could then not load from.
+      if (view.started && view.planId && !(view.plan && view.plan.requirements)) loadPlan();
+    } catch (error) {
+      view.started = true;
+      view.notice = [format(L.no_client, error.message), "failed"];
+      render();
+    }
+  })();
+</script>
+</body>
+</html>

@@ -113,8 +113,9 @@ def app_endpoints() -> dict:
 @functools.cache
 def own_server(may_write: bool = False) -> MCPServer:
     """This app's own tools alone, whatever the site's hooks list, as a user who may only read (or
-    who may write) gets them, with the site's skills."""
-    return build_server([tool for tool in load_tools((), ()) if may_write or not tool.writes], load_skills())
+    who may write), and may not use the planner, gets them, with the site's skills."""
+    tools = [tool for tool in load_tools((), ()) if (may_write or not tool.writes) and not tool.planner]
+    return build_server(tools, load_skills())
 
 
 def call_tool(tool: str, server: MCPServer | None = None, **arguments) -> dict:
@@ -635,6 +636,8 @@ class TestMCP(IntegrationTestCase):
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
+        # Only planners have two kinds of plan to tell apart.
+        self.assertNotIn("two kinds of plan", instructions(server))
 
         # A call that succeeds is committed...
         added = confirmed_call("add_todo", server=server, description=f"{TODO_PREFIX} written")

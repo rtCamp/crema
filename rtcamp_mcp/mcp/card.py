@@ -10,7 +10,8 @@ clients ignore the card, and the AI shows the user the preview as text (see conf
 change that can be undone is done, the card offers Undo, which shows undo_change's preview to
 confirm in the same way (see undo.py). A plan's preview lists its steps. Once the user approves the
 plan in the card, the card runs it, calling run_plan itself, and shows how many steps are done and
-where each stands, asking get_plan_progress every 2 seconds while steps run. It stops before a
+where each stands, asking get_plan_progress every 2 seconds while steps run. Each step keeps the
+preview the user approved, folded under it, which a step that fails opens on. It stops before a
 step that asks the user again, whose preview it shows among the steps to confirm, and goes on once
 they do; the AI is told what came of it, so the user needn't say anything in the chat (see plans.py).
 

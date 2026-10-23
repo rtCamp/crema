@@ -5,7 +5,8 @@ Claude add them to the model's context.
 The text comes from the enabled Server Instructions skills (see skills.py). This app ships its own
 in rtcamp_mcp/mcp_skills/erp-tools.md, and admins can edit it or add more in Desk. Two lists are
 written here, since they depend on what each user gets: the guides (Resource skills), which the AI
-reads with get_skill, and the tools that change data.
+reads with get_skill, and the tools that change data. Users with the planner's tools have two kinds
+of plan, so they are also told which a request takes.
 """
 
 GUIDES_TEXT = "Guides: before you act on a request one of these covers, read it with get_skill."
@@ -29,6 +30,15 @@ PLAN_TEXT = (
     "but for one that submits, cancels or deletes, which run_plan previews for the user to confirm."
 )
 PLAN_TOOL = "start_plan"
+# Added when the user has the planner's tools too: which kind of plan a request takes.
+SETUP_PLAN_TEXT = (
+    "There are two kinds of plan. A setup plan (save_setup_plan) sets up or customises the site from a "
+    "client's requirements: it is saved, reviewed, and applied one section at a time. A plan (start_plan) "
+    "makes changes the user asks for now, which run together once they approve. A client's requirements, a "
+    "requirement document, an implementation, or a setup plan the user asks for always take a setup plan, "
+    "never start_plan. When it isn't clear which the user wants, ask them."
+)
+SETUP_PLAN_TOOL = "save_setup_plan"
 
 
 def instructions_for(skill_texts: list[str], write_tools: list[str], guides: list[tuple[str, str]] = ()) -> str | None:
@@ -36,10 +46,10 @@ def instructions_for(skill_texts: list[str], write_tools: list[str], guides: lis
     each, then the tools that change data, if there are any, and how to use them: ask the user
     first.
 
-    Only a guide's slug and description go in the instructions, which every conversation carries;
-    the AI reads the rest when it needs it. MCP clients show the model each tool's name,
-    description and arguments, but not whether it changes data (its annotations), so the
-    instructions say which do.
+    Only a guide's slug and description go in the instructions, which every conversation carries,
+    and not its parts, which get_skill offers with it; the AI reads the rest when it needs it. MCP
+    clients show the model each tool's name, description and arguments, but not whether it changes
+    data (its annotations), so the instructions say which do.
     """
     parts = [text.strip() for text in skill_texts if text and text.strip()]
     if guides:
@@ -48,4 +58,6 @@ def instructions_for(skill_texts: list[str], write_tools: list[str], guides: lis
         parts.append(WRITE_TOOLS_TEXT.format(tools=", ".join(write_tools)))
     if PLAN_TOOL in write_tools:
         parts.append(PLAN_TEXT)
+    if SETUP_PLAN_TOOL in write_tools:
+        parts.append(SETUP_PLAN_TEXT)
     return "\n\n".join(parts) + "\n" if parts else None

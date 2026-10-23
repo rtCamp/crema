@@ -29,7 +29,7 @@ class MCPActionLog(Document):
         client_id: DF.Data | None
         confirmation: DF.Data | None
         duration_ms: DF.Int
-        gate: DF.Literal["", "MCP access", "Write access", "Confirmation", "Frappe permission"]
+        gate: DF.Literal["", "MCP access", "Write access", "Planner", "Confirmation", "Frappe permission"]
         kind: DF.Literal["read", "write", "irreversible", "destructive"]
         message: DF.SmallText | None
         plan: DF.Data | None

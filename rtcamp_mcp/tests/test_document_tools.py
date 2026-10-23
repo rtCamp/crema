@@ -2,7 +2,7 @@
 are shown before they confirm, and that Frappe's own permissions still decide.
 
 They run on DocTypes of their own, made for the tests: an order that can be submitted, with a child
-table, and fields of each kind the tools treat differently. Each call commits, so the fixtures are
+table, and fields of each kind the tools treat differently, and a template named by hand. Each call commits, so the fixtures are
 committed in setUpClass and deleted by a class cleanup.
 """
 
@@ -14,6 +14,7 @@ from frappe.utils import now
 from frappe.utils.password import get_decrypted_password
 
 from rtcamp_mcp.install import create_mcp_roles
+from rtcamp_mcp.mcp.changes import created_note, removed_note
 from rtcamp_mcp.mcp.registry import get_server
 from rtcamp_mcp.tests.test_mcp import (
     call_tool,
@@ -24,18 +25,31 @@ from rtcamp_mcp.tests.test_mcp import (
     rpc,
     tool_names,
 )
-from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRITE_ROLE
+from rtcamp_mcp.tests.test_registry import planner_on
+from rtcamp_mcp.utils.contants import (
+    ACTION_LOG_DOCTYPE,
+    MCP_PLANNER_ROLE,
+    MCP_USER_ROLE,
+    MCP_WRITE_ROLE,
+    SETTINGS_LIST_DEFAULTS,
+)
 
 ORDER = "MCP Test Order"
 ORDER_ITEM = "MCP Test Order Item"
 # A settings page (Single DocType) the clerk may change.
 SETTINGS = "MCP Test Settings"
+# Named by hand, as Client Script and Print Format are.
+TEMPLATE = "MCP Test Template"
 CLERK_ROLE = "MCP Test Clerk"
 CLERK = "mcp-docs-clerk@example.com"
 NO_WRITE_ROLE = "mcp-docs-reader@example.com"
 OUTSIDER = "mcp-docs-outsider@example.com"
 RESTRICTED = "mcp-docs-restricted@example.com"
-USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED)
+# A System Manager other than Administrator, who may customise DocTypes.
+CUSTOMISER = "mcp-docs-customiser@example.com"
+# A clerk who may use the planner too, where it is on.
+PLANNER = "mcp-docs-planner@example.com"
+USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER, RESTRICTED, CUSTOMISER, PLANNER)
 DOCUMENT_TOOLS = {"create_document", "update_document", "submit_document", "cancel_document", "delete_document"}
 
 
@@ -54,6 +68,8 @@ class TestDocumentTools(IntegrationTestCase):
         make_user(NO_WRITE_ROLE, [MCP_USER_ROLE, CLERK_ROLE])
         make_user(OUTSIDER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
         make_user(RESTRICTED, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE])
+        make_user(CUSTOMISER, [MCP_USER_ROLE, MCP_WRITE_ROLE, "System Manager"])
+        make_user(PLANNER, [MCP_USER_ROLE, MCP_WRITE_ROLE, CLERK_ROLE, MCP_PLANNER_ROLE])
         cls.mine = make_order("Mine")
         cls.other = make_order("Other")
         # RESTRICTED may only reach `mine`.
@@ -184,6 +200,67 @@ class TestDocumentTools(IntegrationTestCase):
         self.assertEqual(preview["note"], "Left out, as the form fills them in itself: Computed: z.")
         self.confirm("update_document", **update)
         self.assertEqual(frappe.db.get_value(ORDER, name, ["amount", "computed"]), (4, None))
+
+    def test_the_ai_sets_a_field_the_form_fills_in_where_it_names_it(self):
+        # Reference Type is hidden and read-only, as the form's script fills it in, but Reference Name
+        # names a record only with it.
+        row = {"item": "Bolt", "ref_name": CLERK, "ref_doctype": "User"}
+        create = {
+            "doctype": ORDER,
+            "values": {"customer_name": "Linked", "computed": "kept", "items": [row]},
+            "set_form_filled": ["ref_doctype", "computed"],
+        }
+        preview = self.ask("create_document", **create)["preview"]
+        self.assertEqual(
+            preview["note"],
+            "Set, though the form fills them in itself: Computed: kept; Items row 1: Reference Type: User. "
+            "It is saved as a Draft, to be submitted later.",
+        )
+        name = self.confirm("create_document", **create)["name"]
+        self.assertEqual(frappe.db.get_value(ORDER, name, "computed"), "kept")
+        self.assertEqual(
+            frappe.db.get_value(ORDER_ITEM, {"parent": name}, ["ref_doctype", "ref_name"]), ("User", CLERK)
+        )
+
+        # Not named, it is left out as ever, and the link is refused, saying what to do.
+        self.refused(
+            "create_document",
+            "Items row 1: Reference Name needs Reference Type (ref_doctype), the DocType of the record it names, "
+            "which the form fills in itself: give ref_doctype with it, and name it in set_form_filled.",
+            doctype=ORDER,
+            values={"customer_name": "Not named", "items": [row]},
+        )
+        # A record that isn't of that DocType is refused, as any link to one that doesn't exist.
+        wrong = {"item": "Bolt", "ref_name": "nobody@example.com", "ref_doctype": "User"}
+        self.refused(
+            "create_document",
+            "Could not find",
+            doctype=ORDER,
+            values={"customer_name": "Wrong", "items": [wrong]},
+            set_form_filled=["ref_doctype"],
+        )
+
+    def test_naming_a_field_never_sets_one_the_user_may_not(self):
+        # A password, a field at a permission level the user can't write, and a name that isn't a field.
+        self.refused(
+            "create_document",
+            "pin can't be set through the AI assistant.",
+            "You are not allowed to set Secret (secret).",
+            f"set_form_filled names nothing_here, which isn't a field of {ORDER} or its tables.",
+            doctype=ORDER,
+            values={"customer_name": "Sneaky", "pin": "1234", "secret": "x"},
+            set_form_filled=["pin", "secret", "nothing_here"],
+        )
+        # Where an admin keeps these fields from the AI, naming one is refused.
+        with patch("rtcamp_mcp.mcp.changes.form_filled_allowed", return_value=False):
+            self.refused(
+                "create_document",
+                "You are not allowed to set fields the form fills in itself through the AI assistant.",
+                doctype=ORDER,
+                values={"customer_name": "Kept out", "computed": "x"},
+                set_form_filled=["computed"],
+            )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["in", ["Sneaky", "Kept out"]]}))
 
     def test_describe_doctype_says_what_the_form_fills_in(self):
         fields = {field["fieldname"]: field for field in self.ask("describe_doctype", doctype=ORDER)["fields"]}
@@ -342,6 +419,26 @@ class TestDocumentTools(IntegrationTestCase):
         self.assertNotIn("<", text)  # Frappe's links to those records, as text
         self.assertEqual(frappe.db.get_value(ORDER, first, "docstatus"), 1)
 
+    def test_what_links_to_a_record_decides_how_it_is_removed(self):
+        # As the guide delete-or-cancel-records tells the AI. Cancelling waits only on the submitted
+        # records that link to it: a draft that links to it doesn't stop it.
+        first = make_order("Chain 1", docstatus=1)
+        second = make_order("Chain 2", previous_order=first, docstatus=1)
+        make_order("Chain draft", previous_order=first)
+        self.refused("cancel_document", second, doctype=ORDER, name=first)
+        self.confirm("cancel_document", doctype=ORDER, name=second)
+        self.assertEqual(self.confirm("cancel_document", doctype=ORDER, name=first)["docstatus"], "Cancelled")
+
+        # Deleting waits on every record that links to it, a cancelled one too.
+        draft = make_order("Kept by links")
+        linked_draft = make_order("Links as a draft", previous_order=draft)
+        cancelled = make_order("Links once cancelled", previous_order=draft, docstatus=1)
+        self.confirm("cancel_document", doctype=ORDER, name=cancelled)
+        self.refused("delete_document", "Cannot delete or cancel because", doctype=ORDER, name=draft)
+        self.confirm("delete_document", doctype=ORDER, name=linked_draft)
+        self.refused("delete_document", cancelled, doctype=ORDER, name=draft)
+        self.assertTrue(frappe.db.exists(ORDER, draft))
+
     def test_delete_a_draft_keeps_a_copy_in_deleted_documents(self):
         name = make_order("Doomed")
         preview = self.ask("delete_document", doctype=ORDER, name=name)["preview"]
@@ -397,6 +494,27 @@ class TestDocumentTools(IntegrationTestCase):
         self.assertEqual(doc.amount, 10)
         self.assertEqual(sorted((row.item, row.qty) for row in doc.items), [("Bolt", 4), ("Nut", 1)])
 
+    def test_an_undo_puts_back_the_values_the_form_fills_in(self):
+        name = make_order("Linked rows", items=[("Bolt", 1), ("Nut", 2)], amount=1)
+        bolt, nut = frappe.get_all(ORDER_ITEM, {"parent": name}, pluck="name", order_by="idx")
+        frappe.db.set_value(ORDER_ITEM, bolt, {"ref_doctype": "User", "ref_name": CLERK})
+        frappe.db.set_value(ORDER, name, "computed", "before")
+        frappe.db.commit()  # nosemgrep
+        result = self.confirm(
+            "update_document",
+            doctype=ORDER,
+            name=name,
+            values={"computed": "after", "items": [{"name": nut, "ref_doctype": "User", "ref_name": CLERK}]},
+            remove_rows={"items": [bolt]},
+            set_form_filled=["computed", "ref_doctype"],
+        )
+        self.undo(result)
+        # The values the update set, and the row it removed, with the DocType its link names.
+        doc = frappe.get_doc(ORDER, name)
+        self.assertEqual(doc.computed, "before")
+        rows = sorted((row.item, row.ref_doctype, row.ref_name) for row in doc.items)
+        self.assertEqual(rows, [("Bolt", "User", CLERK), ("Nut", None, None)])
+
     def test_nothing_is_undone_once_the_record_has_changed(self):
         name = make_order("Edited")
         result = self.confirm("update_document", doctype=ORDER, name=name, values={"amount": 5})
@@ -438,6 +556,146 @@ class TestDocumentTools(IntegrationTestCase):
         self.undo(result)
         undo_id = last_call_log(CLERK)["confirmation"]
         self.refused("undo_change", "This change can't be undone through the AI assistant.", change_id=undo_id)
+
+    def test_a_record_named_by_hand_takes_the_name_the_ai_gives(self):
+        self.assertTrue(self.ask("describe_doctype", doctype=TEMPLATE)["named_by_hand"])
+        self.assertFalse(self.ask("describe_doctype", doctype=ORDER)["named_by_hand"])
+
+        self.refused(
+            "create_document",
+            f"{TEMPLATE} records are named by hand: give the new record's name.",
+            doctype=TEMPLATE,
+            values={"subject": "Hello"},
+        )
+        self.refused(
+            "create_document",
+            f"{ORDER} records are named by the ERP: leave out name.",
+            doctype=ORDER,
+            values={"customer_name": "Acme"},
+            name="Acme order",
+        )
+        self.refused(
+            "create_document", "special characters", doctype=TEMPLATE, values={"subject": "Hello"}, name="<Welcome>"
+        )
+
+        values, name = {"subject": "Hello"}, " Welcome "
+        preview = self.ask("create_document", doctype=TEMPLATE, values=values, name=name)["preview"]
+        self.assertEqual((preview["action"], preview["subject"]), (f"Create {TEMPLATE}", "Welcome"))
+        result = self.confirm("create_document", doctype=TEMPLATE, values=values, name=name)
+        self.assertEqual((result["doctype"], result["name"]), (TEMPLATE, "Welcome"))
+        self.assertEqual(frappe.db.get_value(TEMPLATE, "Welcome", "subject"), "Hello")
+
+        self.refused(
+            "create_document",
+            f"There is already a {TEMPLATE} named Welcome: give the new record another name.",
+            doctype=TEMPLATE,
+            values={"subject": "Again"},
+            name="Welcome",
+        )
+
+        _preview, undone = self.undo(result)
+        self.assertTrue(undone["deleted"])
+        self.assertFalse(frappe.db.exists(TEMPLATE, "Welcome"))
+
+    def test_a_plan_checks_the_names_of_records_named_by_hand(self):
+        frappe.get_doc({"doctype": TEMPLATE, "subject": "Taken"}).insert(set_name="Taken", ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep
+        steps = [
+            {
+                "tool": "create_document",
+                "arguments": {"doctype": TEMPLATE, "values": {"subject": "A"}, "name": "First"},
+            },
+            # Checked before approval without step 1's result, but with the name it gives.
+            {
+                "tool": "create_document",
+                "arguments": {"doctype": TEMPLATE, "values": {"subject": "{{step1.name}}"}, "name": "Taken"},
+            },
+        ]
+        self.refused("start_plan", f"There is already a {TEMPLATE} named Taken", steps=steps)
+        steps[1]["arguments"]["name"] = "Second"
+        self.assertEqual(len(self.ask("start_plan", steps=steps)["preview"]["steps"]), 2)
+
+    def test_a_custom_field_says_its_column_stays_once_undone(self):
+        values = {"dt": ORDER, "label": "MCP Region", "fieldtype": "Data", "insert_after": "remarks"}
+        preview = self.ask("create_document", CUSTOMISER, doctype="Custom Field", values=values)["preview"]
+        self.assertIn(
+            f"It adds the field custom_mcp_region to {ORDER}, with a column in its table at once.", preview["note"]
+        )
+        result = self.confirm("create_document", CUSTOMISER, doctype="Custom Field", values=values)
+        fieldname = frappe.db.get_value("Custom Field", result["name"], "fieldname")
+        self.assertEqual(fieldname, "custom_mcp_region")
+        self.assertTrue(frappe.db.has_column(ORDER, fieldname))
+
+        preview, _undone = self.undo(result, CUSTOMISER)
+        self.assertIn(f"Its column and data stay in the {ORDER} table", preview["note"])
+        self.assertFalse(frappe.db.exists("Custom Field", result["name"]))
+        self.assertTrue(frappe.db.has_column(ORDER, fieldname))
+
+    def test_a_custom_field_is_named_from_its_label(self):
+        values = {"dt": ORDER, "label": "MCP PO Date", "fieldtype": "Date"}
+        # Its form fills the fieldname in, so one it wouldn't get is refused, not left out.
+        self.refused(
+            "create_document",
+            "The ERP names this field custom_mcp_po_date, from its label, not mcp_po_date: leave out fieldname",
+            as_user=CUSTOMISER,
+            doctype="Custom Field",
+            values={**values, "fieldname": "mcp_po_date"},
+        )
+        values["fieldname"] = "custom_mcp_po_date"
+        preview = self.ask("create_document", CUSTOMISER, doctype="Custom Field", values=values)["preview"]
+        self.assertNotIn("Left out", preview["note"])
+        result = self.confirm("create_document", CUSTOMISER, doctype="Custom Field", values=values)
+        self.assertEqual(result["name"], f"{ORDER}-custom_mcp_po_date")
+
+    def test_only_administrator_deletes_a_custom_field_it_added(self):
+        # As a Workflow adds its state field.
+        field = frappe.get_doc(
+            {"doctype": "Custom Field", "dt": ORDER, "label": "MCP Admin Field", "fieldtype": "Data"}
+        )
+        name = field.insert(ignore_permissions=True).name
+        frappe.db.commit()  # nosemgrep
+        self.refused(
+            "delete_document",
+            f"Custom Field {name} was added by Administrator, so only Administrator can delete it.",
+            as_user=CUSTOMISER,
+            doctype="Custom Field",
+            name=name,
+        )
+        self.assertIn(
+            "Its column and data stay",
+            self.ask("delete_document", "Administrator", doctype="Custom Field", name=name)["preview"]["note"],
+        )
+
+    def test_a_workflow_says_the_field_it_adds_stays(self):
+        workflow = frappe.get_doc(
+            {"doctype": "Workflow", "document_type": ORDER, "workflow_state_field": "workflow_state"}
+        )
+        self.assertEqual(
+            created_note(workflow),
+            f"It adds a hidden workflow_state field to {ORDER}, which stays if the Workflow is undone.",
+        )
+        self.assertEqual(removed_note(workflow), f"The workflow_state field of {ORDER} stays.")
+        workflow.workflow_state_field = "status"  # a field the DocType has already
+        self.assertIsNone(created_note(workflow))
+
+    def test_a_property_setter_never_replaces_one_set_already(self):
+        values = {
+            "doctype_or_field": "DocField",
+            "doc_type": ORDER,
+            "field_name": "remarks",
+            "property": "bold",
+            "property_type": "Check",
+            "value": "1",
+        }
+        result = self.confirm("create_document", CUSTOMISER, doctype="Property Setter", values=values)
+        self.refused(
+            "create_document",
+            f"Property Setter {result['name']} already sets this property: change it with update_document instead.",
+            as_user=CUSTOMISER,
+            doctype="Property Setter",
+            values={**values, "value": "0"},
+        )
+        self.assertEqual(frappe.db.get_value("Property Setter", result["name"], "value"), "1")
 
     def test_settings_pages_are_changed_but_never_created_or_deleted(self):
         preview = self.ask("update_document", doctype=SETTINGS, values={"max_orders": 5})["preview"]
@@ -487,6 +745,31 @@ class TestDocumentTools(IntegrationTestCase):
         # Nothing else is kept from it in code: the user's own permissions decide.
         with mcp_lists():
             self.ask("update_document", **update)
+
+    def test_only_planners_have_the_ai_write_the_planner_only_doctypes(self):
+        update = {"doctype": ORDER, "name": self.mine, "values": {"amount": 992}}
+        with mcp_lists(planner_only_doctypes=[{"document_type": ORDER}]):
+            for tool, arguments in (
+                ("create_document", {"doctype": ORDER, "values": {"customer_name": "Kept"}}),
+                ("update_document", update),
+                ("delete_document", {"doctype": ORDER, "name": self.mine}),
+            ):
+                self.refused(tool, f"{ORDER} can't be changed through the AI assistant.", **arguments)
+            # They are still read.
+            self.ask("get_document", doctype=ORDER, name=self.mine)
+            # Planners may, only where the planner is on.
+            with planner_on(False):
+                self.refused("update_document", f"{ORDER} can't be changed", as_user=PLANNER, **update)
+            with planner_on(True):
+                self.refused("update_document", f"{ORDER} can't be changed", **update)
+                self.ask("update_document", as_user=PLANNER, **update)
+        self.assertNotEqual(frappe.db.get_value(ORDER, self.mine, "amount"), 992)
+
+        # Sites start with the scripts, which a System Manager could otherwise have the AI write.
+        script = {"doctype": "Client Script", "name": "MCP Docs Script", "values": {"dt": ORDER, "script": "1;"}}
+        with mcp_lists(planner_only_doctypes=SETTINGS_LIST_DEFAULTS["planner_only_doctypes"]):
+            self.refused("create_document", "Client Script can't be changed", as_user=CUSTOMISER, **script)
+        self.assertFalse(frappe.db.exists("Client Script", "MCP Docs Script"))
 
     def test_hidden_fields_and_tables_are_neither_shown_nor_set(self):
         name = make_order("Hidden", items=[("Bolt", 2)], remarks="Fragile")
@@ -563,6 +846,9 @@ class TestDocumentTools(IntegrationTestCase):
 def delete_test_records() -> None:
     """Delete the test DocTypes, their records and the users, which tool calls have committed."""
     frappe.set_user("Administrator")
+    # Customisations of the order, which deleting the DocType leaves.
+    frappe.db.delete("Custom Field", {"dt": ORDER})
+    frappe.db.delete("Property Setter", {"doc_type": ORDER})
     for doctype in (ORDER, ORDER_ITEM):
         frappe.db.delete("Version", {"ref_doctype": doctype})
         frappe.db.delete("Deleted Document", {"deleted_doctype": doctype})
@@ -578,6 +864,11 @@ def delete_test_records() -> None:
     frappe.db.delete("Singles", {"doctype": SETTINGS})
     if frappe.db.exists("DocType", SETTINGS):
         frappe.delete_doc("DocType", SETTINGS, force=True, ignore_permissions=True)
+    frappe.db.delete("Deleted Document", {"deleted_doctype": TEMPLATE})
+    if frappe.db.table_exists(TEMPLATE):
+        frappe.db.delete(TEMPLATE)
+    if frappe.db.exists("DocType", TEMPLATE):
+        frappe.delete_doc("DocType", TEMPLATE, force=True, ignore_permissions=True)
     for email in USERS:
         if frappe.db.exists("User", email):
             frappe.delete_doc("User", email, force=True, ignore_permissions=True)
@@ -599,6 +890,22 @@ def make_doctypes() -> None:
                 {"fieldname": "item", "label": "Item", "fieldtype": "Data", "reqd": 1, "in_list_view": 1},
                 {"fieldname": "qty", "label": "Qty", "fieldtype": "Int", "in_list_view": 1},
                 {"fieldname": "lock_code", "label": "Lock Code", "fieldtype": "Password"},
+                # A Dynamic Link whose DocType the form's script fills in, as Accounting Dimension's
+                # Dimension Defaults rows' is.
+                {
+                    "fieldname": "ref_doctype",
+                    "label": "Reference Type",
+                    "fieldtype": "Link",
+                    "options": "DocType",
+                    "hidden": 1,
+                    "read_only": 1,
+                },
+                {
+                    "fieldname": "ref_name",
+                    "label": "Reference Name",
+                    "fieldtype": "Dynamic Link",
+                    "options": "ref_doctype",
+                },
             ],
         }
     ).insert(ignore_permissions=True)
@@ -670,6 +977,20 @@ def make_doctypes() -> None:
             "fields": [{"fieldname": "max_orders", "label": "Max Orders", "fieldtype": "Int"}],
             "permissions": [
                 {"role": "System Manager", "read": 1, "write": 1, "create": 1},
+                {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "delete": 1},
+            ],
+        }
+    ).insert(ignore_permissions=True)
+    frappe.get_doc(
+        {
+            "doctype": "DocType",
+            "name": TEMPLATE,
+            "module": "Contacts",
+            "custom": 1,
+            "autoname": "Prompt",
+            "fields": [{"fieldname": "subject", "label": "Subject", "fieldtype": "Data"}],
+            "permissions": [
+                {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1},
                 {"role": CLERK_ROLE, "read": 1, "write": 1, "create": 1, "delete": 1},
             ],
         }

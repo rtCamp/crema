@@ -2,6 +2,9 @@
 Document tools: the DocTypes the user can read, what fields they have, and the records in them,
 and the tools that create, update, submit, cancel and delete those records.
 
+import_documents creates or updates many records of one DocType at once, for the planner (see
+rtcamp_mcp/mcp/imports.py).
+
 Every tool runs as the authenticated user, so results are limited to what their roles, user
 permissions, shared documents and field permission levels allow. Each is an MCPTool class
 (see rtcamp_mcp/mcp/tool.py), run as `rtcamp_mcp.mcp.access` describes. The tools that change
@@ -14,7 +17,7 @@ import json
 import frappe
 from frappe import _
 from frappe.model import table_fields
-from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
+from frappe.model.delete_doc import get_dynamic_linked_docs, get_linked_docs, raise_link_exists_exception
 from frappe.model.document import Document
 from frappe.model.workflow import get_workflow_name
 from frappe.query_builder.functions import Count
@@ -23,16 +26,32 @@ from frappe.utils import get_url_to_form, get_url_to_list
 from rtcamp_mcp.mcp.changes import (
     changed_document,
     check_planned_values,
+    checked_fieldname,
+    created_note,
     form_filled,
     get_writable_meta,
     left_out_note,
+    named_by_hand,
     new_document,
+    new_name,
     record_name,
     record_version,
+    removed_note,
+    set_form_filled_note,
     update_undone,
     values_preview,
     writable_document,
 )
+from rtcamp_mcp.mcp.imports import (
+    check_rows,
+    import_preview,
+    import_rows,
+    records_version,
+    run_import,
+    undo_import,
+    undo_preview,
+)
+from rtcamp_mcp.mcp.plans import removed_before
 from rtcamp_mcp.mcp.preview import make_preview, new_record_subject, record_details, record_of, record_tables
 from rtcamp_mcp.mcp.query import (
     get_listable_meta,
@@ -130,6 +149,8 @@ class DescribeDoctype(MCPTool):
             "description": meta.description,
             "is_single": bool(meta.issingle),
             "is_submittable": bool(meta.is_submittable),
+            # create_document then takes the new record's name.
+            "named_by_hand": named_by_hand(meta),
             "title_field": meta.title_field,
             "search_fields": [f for f in meta.get_search_fields() if f in readable],
             "standard_fields": [f for f in meta.default_fields if f in readable],
@@ -270,35 +291,60 @@ class CreateDocument(MCPTool):
 
     name = "create_document"
     kind = "write"
+    permission_type = "create"
 
-    def execute(self, doctype: str, values: dict) -> dict:
+    def execute(
+        self, doctype: str, values: dict, name: str | None = None, set_form_filled: list[str] | None = None
+    ) -> dict:
         """
         Args:
             doctype: The DocType, e.g. "Task".
             values: Fields by fieldname, e.g. {"subject": "Fix the build"}. A Link takes the record's ID,
                 a table a list of rows.
+            name: The new record's name, only for a DocType describe_doctype marks named_by_hand, such
+                as "Client Script": a short one that says what it is, e.g. "Sales Invoice - Require PO".
+            set_form_filled: Fields the form fills in itself (read-only, hidden or fetched), in the record
+                or its rows, whose values given are set rather than left out: only those the save needs,
+                as the form's script would set them, e.g. ["reference_document"].
         """
-        doc = new_document(doctype, values)
-        doc.insert()
+        doc = new_document(doctype, values, name, set_form_filled)
+        # A record named by hand gets the name new_document() checked; any other, the ERP's.
+        doc.insert(set_name=doc.name if named_by_hand(doc.meta) else None)
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return _result(doc)
 
-    def check_planned(self, doctype: str | None = None, values: dict | None = None) -> None:
+    def check_planned(
+        self,
+        doctype: str | None = None,
+        values: dict | None = None,
+        name: str | None = None,
+        set_form_filled: list[str] | None = None,
+    ) -> None:
         if doctype:
-            check_planned_values(doctype, values or {}, create=True)
+            check_planned_values(doctype, values or {}, create=True, set_form_filled=set_form_filled)
+            # A name from an earlier step's result is given as None, and checked when the step runs.
+            if name is not None:
+                new_name(get_meta_for_mcp(doctype), name)
 
-    def preview(self, doctype: str, values: dict) -> dict:
-        doc = new_document(doctype, values)
-        values, left_out = form_filled(doc.meta, values)
+    def preview(
+        self, doctype: str, values: dict, name: str | None = None, set_form_filled: list[str] | None = None
+    ) -> dict:
+        doc = new_document(doctype, values, name, set_form_filled)
+        values, left_out = form_filled(doc.meta, checked_fieldname(doc.meta, values), set_form_filled)
         details, tables = values_preview(doc.meta, values)
         draft = _("It is saved as a Draft, to be submitted later.") if doc.meta.is_submittable else None
-        note = _notes(draft, left_out_note(left_out))
-        subject = new_record_subject(doc.meta, values)
+        named = set_form_filled_note(doc.meta, values, set_form_filled)
+        note = _notes(named, draft, created_note(doc), left_out_note(left_out))
+        subject = doc.name if named_by_hand(doc.meta) else new_record_subject(doc.meta, values)
         return make_preview(_("Create {0}").format(_(doctype)), None, details, note, tables, subject)
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _created_draft(doctype, name, modified)
-        return _record_preview(_("Delete {0}").format(_(doctype)), doc, _("This undoes creating it."))
+        note = _notes(_("This undoes creating it."), removed_note(doc))
+        return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
+
+    def undo_removal(self, doctype: str, name: str, **undo) -> tuple[str, str, str]:
+        return doctype, name, "Delete"
 
     def undo(self, doctype: str, name: str, modified: str) -> dict:
         doc = _created_draft(doctype, name, modified)
@@ -317,7 +363,12 @@ class UpdateDocument(MCPTool):
     kind = "write"
 
     def execute(
-        self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
+        self,
+        doctype: str,
+        values: dict,
+        name: str | None = None,
+        remove_rows: dict[str, list[str]] | None = None,
+        set_form_filled: list[str] | None = None,
     ) -> dict:
         """
         Args:
@@ -326,25 +377,36 @@ class UpdateDocument(MCPTool):
                 name changes that row, and one without is added.
             name: The record's ID. Left out for a settings page.
             remove_rows: Rows to delete, by table fieldname, e.g. {"items": ["a1b2c3"]}.
+            set_form_filled: Fields the form fills in itself (read-only, hidden or fetched), in the record
+                or its rows, whose values given are set rather than left out: only those the save needs,
+                as the form's script would set them, e.g. ["reference_document"].
         """
         name = record_name(doctype, name)
         before = frappe.get_doc(doctype, name)
-        values = form_filled(before.meta, values)[0]
-        doc = changed_document(doctype, name, values, remove_rows)[0]
+        values = form_filled(before.meta, values, set_form_filled)[0]
+        doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
         remember_undo(
             doctype=doc.doctype,
             name=doc.name,
             modified=record_version(doc.doctype, doc.name),
-            **update_undone(before, doc, values, remove_rows),
+            **update_undone(before, doc, values, remove_rows, set_form_filled),
         )
         return _result(doc)
 
     def preview(
-        self, doctype: str, values: dict, name: str | None = None, remove_rows: dict[str, list[str]] | None = None
+        self,
+        doctype: str,
+        values: dict,
+        name: str | None = None,
+        remove_rows: dict[str, list[str]] | None = None,
+        set_form_filled: list[str] | None = None,
     ) -> dict:
-        doc, details, tables = changed_document(doctype, record_name(doctype, name), values, remove_rows)
-        note = left_out_note(form_filled(doc.meta, values)[1])
+        doc, details, tables = changed_document(
+            doctype, record_name(doctype, name), values, remove_rows, set_form_filled
+        )
+        kept, left_out = form_filled(doc.meta, values, set_form_filled)
+        note = _notes(set_form_filled_note(doc.meta, kept, set_form_filled), left_out_note(left_out))
         return make_preview(_("Update {0}").format(_(doctype)), record_of(doc), details, note, tables)
 
     def version(self, doctype: str, name: str | None = None, **arguments) -> str:
@@ -356,22 +418,41 @@ class UpdateDocument(MCPTool):
         values: dict | None = None,
         name: str | None = None,
         remove_rows: dict[str, list[str]] | None = None,
+        set_form_filled: list[str] | None = None,
     ) -> None:
         if not doctype:
             return
         # A settings page has no name; any other record's may be one an earlier step makes.
         single = get_meta_for_mcp(doctype).issingle
-        check_planned_values(doctype, values or {}, doctype if single else name, remove_rows)
+        check_planned_values(
+            doctype, values or {}, doctype if single else name, remove_rows, set_form_filled=set_form_filled
+        )
 
-    def undo_preview(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
+    def undo_preview(
+        self,
+        doctype: str,
+        name: str,
+        modified: str,
+        values: dict,
+        remove_rows: dict | None,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
         check_unchanged(doctype, name, modified)
-        doc, details, tables = changed_document(doctype, name, values, remove_rows)
+        doc, details, tables = changed_document(doctype, name, values, remove_rows, set_form_filled)
         note = _("This undoes the update: it puts back the values it had before.")
         return make_preview(_("Restore {0}").format(_(doctype)), record_of(doc), details, note, tables)
 
-    def undo(self, doctype: str, name: str, modified: str, values: dict, remove_rows: dict | None) -> dict:
+    def undo(
+        self,
+        doctype: str,
+        name: str,
+        modified: str,
+        values: dict,
+        remove_rows: dict | None,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
         check_unchanged(doctype, name, modified)
-        doc = changed_document(doctype, name, values, remove_rows)[0]
+        doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
         return _result(doc)
 
@@ -385,6 +466,7 @@ class SubmitDocument(MCPTool):
 
     name = "submit_document"
     kind = "irreversible"
+    permission_type = "submit"
 
     def execute(self, doctype: str, name: str) -> dict:
         """
@@ -404,6 +486,9 @@ class SubmitDocument(MCPTool):
 
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
+
+    def undo_removal(self, doctype: str, name: str, **undo) -> tuple[str, str, str]:
+        return doctype, name, "Cancel"
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _submitted_to_cancel(doctype, name, modified)
@@ -425,6 +510,7 @@ class CancelDocument(MCPTool):
 
     name = "cancel_document"
     kind = "destructive"
+    permission_type = "cancel"
 
     def execute(self, doctype: str, name: str) -> dict:
         """
@@ -439,12 +525,15 @@ class CancelDocument(MCPTool):
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _lifecycle_document(doctype, name, "cancel")
-        doc.check_no_back_links_exist()
+        _check_not_linked(doc, "Cancel")
         note = _("The record stays, marked Cancelled. Undoing it amends it into a new Draft copy.")
         return _record_preview(_("Cancel {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
+
+    def planned_removal(self, doctype: str, name: str) -> tuple[str, str, str]:
+        return doctype, name, "Cancel"
 
     def undo_preview(self, doctype: str, name: str, modified: str) -> dict:
         doc = _cancelled_to_amend(doctype, name, modified)
@@ -469,6 +558,7 @@ class DeleteDocument(MCPTool):
 
     name = "delete_document"
     kind = "destructive"
+    permission_type = "delete"
 
     def execute(self, doctype: str, name: str) -> dict:
         """
@@ -491,13 +581,15 @@ class DeleteDocument(MCPTool):
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _draft_document(doctype, name)
-        check_if_doc_is_linked(doc)
-        check_if_doc_is_dynamically_linked(doc)
-        note = _("A copy is kept in Deleted Documents, which undoing it restores.")
+        _check_not_linked(doc, "Delete")
+        note = _notes(_("A copy is kept in Deleted Documents, which undoing it restores."), removed_note(doc))
         return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
 
     def version(self, doctype: str, name: str) -> str:
         return record_version(doctype, name)
+
+    def planned_removal(self, doctype: str, name: str) -> tuple[str, str, str]:
+        return doctype, name, "Delete"
 
     def undo_preview(self, doctype: str, name: str, deleted_document: str) -> dict:
         doc = _deleted_draft(doctype, name, deleted_document)
@@ -519,6 +611,76 @@ class DeleteDocument(MCPTool):
         return _result(doc)
 
 
+@register
+class ImportDocuments(MCPTool):
+    """Create or update many records of one DocType at once, such as the rows of a spreadsheet the
+    user shares, each mapped to the DocType's fields. The rows are saved together, or none is."""
+
+    name = "import_documents"
+    kind = "write"
+    planner = True
+    permission_type = "create"
+
+    def execute(
+        self,
+        doctype: str,
+        rows: list[dict],
+        match_on: str | None = None,
+        first_row: int = 1,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
+        """
+        Args:
+            doctype: The DocType, e.g. "Customer".
+            rows: The records, in the file's order, each its fields by fieldname as create_document's
+                values, e.g. [{"customer_name": "Acme", "customer_group": "Retail"}]. name only for a
+                DocType named by hand.
+            match_on: A field whose value tells an existing record, e.g. "email_id", or "name": a row
+                whose value one record has updates it, and any other creates one. Left out, every row
+                creates one.
+            first_row: The file's row number of the first row, so problems name the file's rows, e.g.
+                2 below a row of headers.
+            set_form_filled: Fields the form fills in itself whose values given are set rather than
+                left out, as create_document's.
+        """
+        checked = import_rows(doctype, rows, match_on, first_row)
+        result, undo = run_import(doctype, checked, set_form_filled)
+        remember_undo(**undo)
+        return result
+
+    def preview(
+        self,
+        doctype: str,
+        rows: list[dict],
+        match_on: str | None = None,
+        first_row: int = 1,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
+        checked = check_rows(doctype, import_rows(doctype, rows, match_on, first_row), set_form_filled)
+        return import_preview(doctype, checked, set_form_filled)
+
+    def version(
+        self, doctype: str, rows: list[dict], match_on: str | None = None, first_row: int = 1, **arguments
+    ) -> str:
+        """The versions of the records the rows update: a confirmation is refused once one has changed."""
+        rows = import_rows(doctype, rows, match_on, first_row)
+        return records_version(doctype, [row.name for row in rows if row.updates])
+
+    def permissions_needed(self, **arguments) -> list[tuple[str, str]]:
+        """Create, and write too when rows may update records (match_on)."""
+        needed = super().permissions_needed(**arguments)
+        return needed + [(doctype, "write") for doctype, _ptype in needed if arguments.get("match_on")]
+
+    def undo_preview(self, doctype: str, created: list[dict], updated: list[dict]) -> dict:
+        return undo_preview(doctype, created, updated)
+
+    def undo(self, doctype: str, created: list[dict], updated: list[dict]) -> dict:
+        return undo_import(doctype, created, updated)
+
+    def undo_version(self, doctype: str, created: list[dict], updated: list[dict]) -> str:
+        return records_version(doctype, [record["name"] for record in [*created, *updated]])
+
+
 def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
     """The record to submit or cancel, once the user may and it is in the state to be."""
     if not get_writable_meta(doctype).is_submittable:
@@ -535,6 +697,20 @@ def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
     return doc
 
 
+def _check_not_linked(doc: Document, method: str) -> None:
+    """Raise, as Frappe does, if a record that links to `doc` stops deleting it or cancelling it
+    (`method` "Delete" or "Cancel"). While a plan is checked before approval, a record a step before
+    this one deletes doesn't count, nor, for cancelling, one it cancels (see plans.removed_before).
+    A cancelled record still stops deleting the record it links to."""
+    for link in get_linked_docs(doc, method) + get_dynamic_linked_docs(doc, method):
+        removed = removed_before(link["reference_doctype"], link["reference_docname"])
+        if removed == "Delete" or (removed == "Cancel" and method == "Cancel"):
+            continue
+        raise_link_exists_exception(
+            doc, link["reference_doctype"], link["reference_docname"], link.get("at_position", "")
+        )
+
+
 def _draft_document(doctype: str, name: str) -> Document:
     if get_writable_meta(doctype).issingle:
         frappe.throw(_("A settings page can't be deleted."))
@@ -548,8 +724,7 @@ def _created_draft(doctype: str, name: str, modified: str) -> Document:
     """The record the AI created, to delete it, once nothing has changed it or links to it since."""
     check_unchanged(doctype, name, modified)
     doc = _draft_document(doctype, name)
-    check_if_doc_is_linked(doc)
-    check_if_doc_is_dynamically_linked(doc)
+    _check_not_linked(doc, "Delete")
     return doc
 
 
@@ -557,7 +732,7 @@ def _submitted_to_cancel(doctype: str, name: str, modified: str) -> Document:
     """The record the AI submitted, to cancel it, once nothing has changed it since."""
     check_unchanged(doctype, name, modified)
     doc = _lifecycle_document(doctype, name, "cancel")
-    doc.check_no_back_links_exist()
+    _check_not_linked(doc, "Cancel")
     return doc
 
 

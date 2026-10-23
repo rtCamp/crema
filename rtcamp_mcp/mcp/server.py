@@ -27,6 +27,7 @@ import frappe
 from werkzeug.wrappers import Request, Response
 
 from rtcamp_mcp import __version__
+from rtcamp_mcp.utils.contants import VIEW_ONLY
 
 # Newest first. A client asking for another version is offered the newest, as the spec says.
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -301,14 +302,16 @@ class MCPServer:
 
 def tool_result(output: Any) -> dict:
     """A tools/call result: the output as text for the model and, for an object, as structured
-    content too."""
+    content too. What an object holds under VIEW_ONLY is only in the structured content, which MCP
+    Apps clients give the tool's view but not the model."""
     if isinstance(output, str):
         text = output
     else:
+        shown = {k: v for k, v in output.items() if k != VIEW_ONLY} if isinstance(output, dict) else output
         try:
-            text = json.dumps(output)
+            text = json.dumps(shown)
         except (TypeError, ValueError):
-            text = str(output)
+            text = str(shown)
     result = {"content": [{"type": "text", "text": text}], "isError": False}
     if isinstance(output, dict):
         result["structuredContent"] = output

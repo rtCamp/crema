@@ -75,6 +75,11 @@ class MCPTool:
     # calls over and over to refresh what it shows turns this off; calls that are refused or fail
     # are logged whatever it says.
     log_success: ClassVar[bool] = True
+    # Whether the tool is one of the planner's, which plan and apply a site's setup: served only to
+    # users who may use the planner, on sites where it is on (see access.may_use_planner).
+    planner: ClassVar[bool] = False
+    # The permission a call needs on the DocType it names, e.g. "submit" (see permissions_needed).
+    permission_type: ClassVar[str] = "write"
 
     def execute(self, **arguments: Any) -> Any:
         """Do what the tool does, as the session user, and return a JSON-able result."""
@@ -108,6 +113,25 @@ class MCPTool:
         wrong, if the call can't work whatever those results are, so the user isn't asked to approve
         a plan that would stop at it. A value that comes from an earlier step is given as None. The
         step's own preview checks it in full when it runs."""
+
+    def planned_removal(self, **arguments: Any) -> tuple[str, str, str] | None:
+        """For a call that deletes or cancels a record: its DocType, its name and "Delete" or
+        "Cancel", so the steps after it in a plan are checked before approval as they will be once
+        it is done: a record it deletes or cancels no longer stops them (see plans.removed_before)."""
+        return None
+
+    def permissions_needed(self, **arguments: Any) -> list[tuple[str, str]]:
+        """For a tool that changes data, the permissions a call needs, as (DocType, permission type),
+        e.g. [("Sales Invoice", "submit")]: a setup plan lists the roles that give them among what
+        the user needs before its sections are applied (setup_runs.plan_prerequisites). By default,
+        permission_type on the DocType the call names, if it names one."""
+        doctype = arguments.get("doctype")
+        return [(doctype, self.permission_type)] if isinstance(doctype, str) and doctype else []
+
+    def undo_removal(self, **undo: Any) -> tuple[str, str, str] | None:
+        """For a tool whose undo deletes or cancels a record, as planned_removal() says it of the undo
+        (see undo_change)."""
+        return None
 
     def asks_again_in_plan(self, **arguments: Any) -> bool:
         """Whether this call, as a step of a plan the user approved, still asks them to confirm it
