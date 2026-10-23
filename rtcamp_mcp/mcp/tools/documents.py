@@ -2,6 +2,9 @@
 Document tools: the DocTypes the user can read, what fields they have, and the records in them,
 and the tools that create, update, submit, cancel and delete those records.
 
+import_documents creates or updates many records of one DocType at once, for the planner (see
+rtcamp_mcp/mcp/imports.py).
+
 Every tool runs as the authenticated user, so results are limited to what their roles, user
 permissions, shared documents and field permission levels allow. Each is an MCPTool class
 (see rtcamp_mcp/mcp/tool.py), run as `rtcamp_mcp.mcp.access` describes. The tools that change
@@ -38,6 +41,15 @@ from rtcamp_mcp.mcp.changes import (
     update_undone,
     values_preview,
     writable_document,
+)
+from rtcamp_mcp.mcp.imports import (
+    check_rows,
+    import_preview,
+    import_rows,
+    records_version,
+    run_import,
+    undo_import,
+    undo_preview,
 )
 from rtcamp_mcp.mcp.plans import removed_before
 from rtcamp_mcp.mcp.preview import make_preview, new_record_subject, record_details, record_of, record_tables
@@ -593,6 +605,70 @@ class DeleteDocument(MCPTool):
         doc.add_comment("Edit", _("restored {0} as {1}").format(name, doc.name))
         frappe.db.set_value("Deleted Document", deleted_document, {"restored": 1, "new_name": doc.name})
         return _result(doc)
+
+
+@register
+class ImportDocuments(MCPTool):
+    """Create or update many records of one DocType at once, such as the rows of a spreadsheet the
+    user shares, each mapped to the DocType's fields. The rows are saved together, or none is."""
+
+    name = "import_documents"
+    kind = "write"
+    planner = True
+
+    def execute(
+        self,
+        doctype: str,
+        rows: list[dict],
+        match_on: str | None = None,
+        first_row: int = 1,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
+        """
+        Args:
+            doctype: The DocType, e.g. "Customer".
+            rows: The records, in the file's order, each its fields by fieldname as create_document's
+                values, e.g. [{"customer_name": "Acme", "customer_group": "Retail"}]. name only for a
+                DocType named by hand.
+            match_on: A field whose value tells an existing record, e.g. "email_id", or "name": a row
+                whose value one record has updates it, and any other creates one. Left out, every row
+                creates one.
+            first_row: The file's row number of the first row, so problems name the file's rows, e.g.
+                2 below a row of headers.
+            set_form_filled: Fields the form fills in itself whose values given are set rather than
+                left out, as create_document's.
+        """
+        checked = import_rows(doctype, rows, match_on, first_row)
+        result, undo = run_import(doctype, checked, set_form_filled)
+        remember_undo(**undo)
+        return result
+
+    def preview(
+        self,
+        doctype: str,
+        rows: list[dict],
+        match_on: str | None = None,
+        first_row: int = 1,
+        set_form_filled: list[str] | None = None,
+    ) -> dict:
+        checked = check_rows(doctype, import_rows(doctype, rows, match_on, first_row), set_form_filled)
+        return import_preview(doctype, checked, set_form_filled)
+
+    def version(
+        self, doctype: str, rows: list[dict], match_on: str | None = None, first_row: int = 1, **arguments
+    ) -> str:
+        """The versions of the records the rows update: a confirmation is refused once one has changed."""
+        rows = import_rows(doctype, rows, match_on, first_row)
+        return records_version(doctype, [row.name for row in rows if row.updates])
+
+    def undo_preview(self, doctype: str, created: list[dict], updated: list[dict]) -> dict:
+        return undo_preview(doctype, created, updated)
+
+    def undo(self, doctype: str, created: list[dict], updated: list[dict]) -> dict:
+        return undo_import(doctype, created, updated)
+
+    def undo_version(self, doctype: str, created: list[dict], updated: list[dict]) -> str:
+        return records_version(doctype, [record["name"] for record in [*created, *updated]])
 
 
 def _lifecycle_document(doctype: str, name: str, action: str) -> Document:

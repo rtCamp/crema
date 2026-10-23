@@ -17,6 +17,7 @@ LIMITS = (
     "max_plan_steps",
     "plan_idle_minutes",
     "max_section_changes",
+    "max_import_rows",
 )
 # A plan is for two or more changes: a single change is confirmed on its own.
 MIN_PLAN_STEPS = 2
@@ -41,6 +42,7 @@ class MCPSettings(Document):
         hidden_fields: DF.Table[MCPSettingsField]
         keep_form_filled_fields: DF.Check
         max_client_registrations_per_hour: DF.Int
+        max_import_rows: DF.Int
         max_page_length: DF.Int
         max_plan_steps: DF.Int
         max_report_rows: DF.Int

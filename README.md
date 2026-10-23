@@ -130,6 +130,14 @@ For consultants setting up a Frappe site, whichever apps it runs, such as ERPNex
 5. **Do the steps left by hand.** Steps the assistant can't do, such as role permissions, naming series or data imports, come last, each as a numbered step-by-step guide, with a link to the page where it's done. Work that needs a developer comes last too, as a short spec.
 6. **Revert a step** with **Revert** if you need to, later steps before earlier ones. A custom field's column and its data stay in the database until an admin runs `bench trim-tables`.
 
+### Importing records from a file (the planner)
+
+Share a spreadsheet or CSV in the chat, such as the client's customers or items, and ask the assistant to import it. It tells you which DocType the rows are and how it maps each column to a field, asking about anything unclear, then shows a preview: how many records it creates, how many it updates, and every problem by the file's row number, before anything is saved.
+
+- Rows that match an existing record, by a field such as an email or item code, update that record; the others create new ones.
+- The rows are saved together: if one fails, none is. A long file is imported in parts of up to 500 rows, each confirmed on its own.
+- Undo deletes the records the import created and puts back the values of those it updated.
+
 The plan view's overview shows how many requirements are covered and changes applied, the steps left by hand, and anything that needs attention. Its tabs show the plan by section, by requirement or by the steps left by hand, with search and filters. Clients without the plan view get the same as text.
 
 ## Tools
@@ -139,7 +147,7 @@ The plan view's overview shows how many requirements are covered and changes app
 | Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
 | Changing data (MCP Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
 | Plans (MCP Write User) | `start_plan`, `run_plan` |
-| The planner (MCP Planner) | `show_setup_plan`, and with MCP Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step` |
+| The planner (MCP Planner) | `show_setup_plan`, and with MCP Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
 | The approval card only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run) |
 
 ## What the assistant can and can't change
@@ -172,6 +180,7 @@ System Managers set these in **MCP Settings**. Changes apply from the next call.
 | Hidden Fields | User: reset_password_key | Never returned, filtered or sorted on |
 | Enable Planner | Off | Serves the planner to users with the MCP Planner role. Only for demo and staging sites |
 | Max Changes per Section | 200 | Most changes one section of a setup plan applies on one approval |
+| Max Rows per Import | 500 | Most rows one import creates or updates; a longer file is imported in parts |
 
 ## Action log
 

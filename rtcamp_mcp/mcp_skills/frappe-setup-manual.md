@@ -9,7 +9,7 @@ A Manual step is work the consultant does on the site by following its instructi
 
 ## What is Manual
 
-- Only what the tools can't do: role permissions (Role Permissions Manager), naming series (Document Naming Settings), uploading files such as a letter head's logo, data imports, installing apps, and what an app does in tools of its own, such as ERPNext's opening balances. A record create_document or update_document can make is a Change step, whichever app it is in.
+- Only what the tools can't do: role permissions (Role Permissions Manager), naming series (Document Naming Settings), uploading files such as a letter head's logo, importing data the user hasn't shared in the chat (data they share is imported with import_documents, as the guide import-records says), installing apps, and what an app does in tools of its own, such as ERPNext's opening balances. A record create_document or update_document can make is a Change step, whichever app it is in.
 - When a change's values are the client's to give, such as a tax rate or a store's hours, ask the user for them. Only if they want to go on without them, make it a Manual step that says what to get from the client.
 - A requirement the site's apps meet as they are, with nothing to set up, is a Manual step that says where the feature is and how to try it.
 

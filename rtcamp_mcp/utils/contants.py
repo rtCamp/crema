@@ -110,8 +110,10 @@ CONFIRMATION_SECONDS = 300
 # once no step has run (see rtcamp_mcp/mcp/plans.py).
 MAX_PLAN_STEPS = 20
 PLAN_IDLE_MINUTES = 30
-# The planner: most changes one section of a setup plan may apply on one approval.
+# The planner: most changes one section of a setup plan may apply on one approval, and most rows
+# one import may create or update (see rtcamp_mcp/mcp/imports.py).
 MAX_SECTION_CHANGES = 200
+MAX_IMPORT_ROWS = 500
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -122,6 +124,7 @@ SETTINGS_DEFAULTS = {
     "max_plan_steps": MAX_PLAN_STEPS,
     "plan_idle_minutes": PLAN_IDLE_MINUTES,
     "max_section_changes": MAX_SECTION_CHANGES,
+    "max_import_rows": MAX_IMPORT_ROWS,
 }
 
 # How long one call applying a section of a setup plan runs before it stops, to be called again

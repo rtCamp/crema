@@ -205,7 +205,9 @@ what it shows (`get_plan_progress`); never set it on a tool the AI calls.
   insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
   validations and workflows apply. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
-  someone else has changed it.
+  someone else has changed it. `import_documents` (`mcp/imports.py`) does the same for many records
+  of one DocType at once, each row through these same functions, all rows in the call's one
+  transaction; keep it so when you change how one record is checked or saved.
 - **Every change a tool makes should be undoable.** In `execute()`, once the change is made, call
   `remember_undo(...)` (`mcp/undo.py`) with what reverting it needs, such as the record's
   `modified` and its old values, and implement `undo_preview()` and `undo()`, which take those
@@ -401,6 +403,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `rtcamp_mcp/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `rtcamp_mcp/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
 | `rtcamp_mcp/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
+| `rtcamp_mcp/mcp/imports.py` | Importing many records of one DocType at once (`import_documents`, a planner's tool): matching rows to records, checking every row, saving them together, and undoing it |
 | `rtcamp_mcp/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
 | `rtcamp_mcp/mcp/card.py`, `ui/approval_card.html` | The approval card, the MCP Apps view in which the user confirms or declines a change |
 | `rtcamp_mcp/mcp/plan_view.py`, `ui/setup_plan.html` | The plan view, in which a consultant reviews a setup plan and applies, skips and reverts it |
