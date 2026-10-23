@@ -8,7 +8,7 @@ const RESULT_COLOURS = {
   Error: "red",
 };
 
-frappe.listview_settings["MCP Action Log"] = {
+frappe.listview_settings["Crema Action Log"] = {
   get_indicator(doc) {
     return [
       __(doc.result),

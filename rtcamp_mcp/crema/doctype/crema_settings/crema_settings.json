@@ -147,18 +147,18 @@
    "label": "Keep Fields the Form Fills In from the AI"
   },
   {
-   "description": "The AI may read these but never create, change, submit, cancel or delete their records. Settings pages (Single DocTypes) may be listed too, to keep the AI from changing them. MCP Settings itself is always read-only.",
+   "description": "The AI may read these but never create, change, submit, cancel or delete their records. Settings pages (Single DocTypes) may be listed too, to keep the AI from changing them. Crema Settings itself is always read-only.",
    "fieldname": "read_only_doctypes",
    "fieldtype": "Table MultiSelect",
    "label": "Read-only DocTypes",
-   "options": "MCP Settings DocType"
+   "options": "Crema Settings DocType"
   },
   {
    "description": "Only users who may use the planner (with the MCP Planner role, where Enable Planner is on) may have the AI create, change, submit, cancel or delete these records. For anyone else, it may only read them. New sites start with Client Script and Server Script, whose code runs in users' browsers and on the server.",
    "fieldname": "planner_only_doctypes",
    "fieldtype": "Table MultiSelect",
    "label": "Planner-only DocTypes",
-   "options": "MCP Settings DocType"
+   "options": "Crema Settings DocType"
   },
   {
    "fieldname": "hidden_tab",
@@ -170,14 +170,14 @@
    "fieldname": "hidden_doctypes",
    "fieldtype": "Table MultiSelect",
    "label": "Hidden DocTypes",
-   "options": "MCP Settings DocType"
+   "options": "Crema Settings DocType"
   },
   {
    "description": "No tool returns these fields, or filters or sorts on them, even for users who may read them. New sites start with User's reset_password_key.",
    "fieldname": "hidden_fields",
    "fieldtype": "Table",
    "label": "Hidden Fields",
-   "options": "MCP Settings Field"
+   "options": "Crema Settings Field"
   },
   {
    "fieldname": "planner_tab",
@@ -217,7 +217,7 @@
  "modified": "2026-10-23 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
- "name": "MCP Settings",
+ "name": "Crema Settings",
  "owner": "Administrator",
  "permissions": [
   {

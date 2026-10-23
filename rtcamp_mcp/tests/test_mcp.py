@@ -132,7 +132,7 @@ def confirmed_call(tool: str, server: MCPServer | None = None, **arguments) -> d
 
 
 def last_call_log(user: str = "Administrator") -> dict:
-    """The newest MCP Action Log row of `user`'s calls."""
+    """The newest Crema Action Log row of `user`'s calls."""
     return frappe.get_all(
         ACTION_LOG_DOCTYPE,
         filters={"user": user},
@@ -154,7 +154,7 @@ def last_call_log(user: str = "Administrator") -> dict:
 
 
 def delete_call_logs(since: str, users: tuple[str, ...]) -> None:
-    """Delete the MCP Action Log rows of `users`' calls since `since`: tool calls commit them."""
+    """Delete the Crema Action Log rows of `users`' calls since `since`: tool calls commit them."""
     frappe.db.delete(ACTION_LOG_DOCTYPE, {"creation": (">=", since), "user": ("in", users)})
     frappe.db.commit()  # nosemgrep
 
@@ -790,12 +790,12 @@ def background_report(stored):
 
 
 def mcp_settings(**values):
-    """Temporarily use these MCP Settings values (without saving them)."""
+    """Temporarily use these Crema Settings values (without saving them)."""
     return patch("rtcamp_mcp.mcp.settings.stored_settings", return_value=values)
 
 
 def mcp_lists(**lists: list[dict]):
-    """Temporarily use these lists in MCP Settings, as rows by field, and leave the others empty."""
+    """Temporarily use these lists in Crema Settings, as rows by field, and leave the others empty."""
     return patch(
         "rtcamp_mcp.mcp.settings.listed",
         side_effect=lambda fieldname: [frappe._dict(row) for row in lists.get(fieldname, ())],

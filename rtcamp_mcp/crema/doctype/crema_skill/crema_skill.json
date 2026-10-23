@@ -79,8 +79,8 @@
    "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "Part of",
-   "link_filters": "[[\"MCP Skill\",\"skill_type\",\"=\",\"Resource\"],[\"MCP Skill\",\"part_of\",\"is\",\"not set\"]]",
-   "options": "MCP Skill"
+   "link_filters": "[[\"Crema Skill\",\"skill_type\",\"=\",\"Resource\"],[\"Crema Skill\",\"part_of\",\"is\",\"not set\"]]",
+   "options": "Crema Skill"
   },
   {
    "fieldname": "content_section",
@@ -99,7 +99,7 @@
    "fieldname": "arguments",
    "fieldtype": "Table",
    "label": "Arguments",
-   "options": "MCP Skill Argument"
+   "options": "Crema Skill Argument"
   },
   {
    "fieldname": "audience_section",
@@ -162,7 +162,7 @@
  "modified": "2026-10-21 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
- "name": "MCP Skill",
+ "name": "Crema Skill",
  "naming_rule": "Random",
  "owner": "Administrator",
  "permissions": [

@@ -25,7 +25,7 @@ MCP_WRITE_ROLE = "MCP Write User"
 # Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
 MCP_MANAGER_ROLE = "MCP Manager"
 # And this one, with MCP User, for the planner's tools, which plan and apply a site's setup. They
-# are served only on sites where an admin has turned the planner on in MCP Settings.
+# are served only on sites where an admin has turned the planner on in Crema Settings.
 MCP_PLANNER_ROLE = "MCP Planner"
 
 # The MCP endpoint: served at MCP_ROUTE, which rtcamp_mcp/mcp/endpoint.py hands to MCP_METHOD. The
@@ -42,10 +42,10 @@ APP_TOOLS_HOOK = "rtcamp_mcp_tools"
 APP_WRITE_TOOLS_HOOK = "rtcamp_mcp_write_tools"
 
 # Skills: what the AI is told, served as server instructions, resources and prompts (mcp/skills.py).
-SKILL_DOCTYPE = "MCP Skill"
+SKILL_DOCTYPE = "Crema Skill"
 SKILL_TYPES = ("Server Instructions", "Resource", "Prompt")
 # The hook in which apps list folders of standard skills, as .md files, by path from the app's
-# folder, e.g. rtcamp_mcp_skills = ["my_app/mcp_skills"]. Migrate syncs them to MCP Skill.
+# folder, e.g. rtcamp_mcp_skills = ["my_app/mcp_skills"]. Migrate syncs them to Crema Skill.
 APP_SKILLS_HOOK = "rtcamp_mcp_skills"
 # A resource is served at SKILL_URI_PREFIX + its slug.
 SKILL_URI_PREFIX = "erp://rtcamp/skills/"
@@ -56,9 +56,9 @@ MAX_SKILL_BYTES = 32 * 1024
 MAX_SKILL_DESCRIPTION = 300
 MAX_INSTRUCTIONS_BYTES = 8 * 1024
 
-# The MCP Action Log: one row per tool call (rtcamp_mcp/mcp/log.py). Log Settings deletes rows older
+# The Crema Action Log: one row per tool call (rtcamp_mcp/mcp/log.py). Log Settings deletes rows older
 # than ACTION_LOG_RETENTION_DAYS, unless a System Manager sets other days there.
-ACTION_LOG_DOCTYPE = "MCP Action Log"
+ACTION_LOG_DOCTYPE = "Crema Action Log"
 ACTION_LOG_RETENTION_DAYS = 90
 
 # The planner's setup plans (rtcamp_mcp/mcp/setup_plans.py): a plan, with its sections and
@@ -85,10 +85,10 @@ VIEW_ONLY = "view_only"
 # (see rtcamp_mcp/mcp/undo.py).
 CHANGE_ID = "change_id"
 
-# MCP Settings, the Single DocType holding the limits and lists below; see rtcamp_mcp/mcp/settings.py.
-SETTINGS_DOCTYPE = "MCP Settings"
+# Crema Settings, the Single DocType holding the limits and lists below; see rtcamp_mcp/mcp/settings.py.
+SETTINGS_DOCTYPE = "Crema Settings"
 
-# Defaults of the limits in MCP Settings, and of its fields (lower-case, e.g. max_page_length).
+# Defaults of the limits in Crema Settings, and of its fields (lower-case, e.g. max_page_length).
 # Longest a single database query may run inside a tool call before it is stopped. The web server's
 # own request timeout (120 s on a default bench) can end the whole request sooner.
 MAX_STATEMENT_SECONDS = 120
@@ -136,7 +136,7 @@ DEFAULT_HTTP_TIMEOUT = 120
 CLIENT_CALL_SECONDS = 240
 RUN_TIME_SHARE = 0.75
 
-# The lists in MCP Settings that keep data from the AI, and the rows new sites start with: install
+# The lists in Crema Settings that keep data from the AI, and the rows new sites start with: install
 # adds those the site has, once, as does a patch on sites that had the app before a list was added,
 # and admins change the lists there (see rtcamp_mcp/install.py).
 # - Read-only DocTypes: the AI never creates, changes, submits, cancels or deletes their records.

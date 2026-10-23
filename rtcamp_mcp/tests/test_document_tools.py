@@ -724,12 +724,12 @@ class TestDocumentTools(IntegrationTestCase):
         # Not even by Administrator: the AI never loosens its own limits, nor the lists kept from it.
         self.refused(
             "update_document",
-            "MCP Settings can't be changed through the AI assistant.",
+            "Crema Settings can't be changed through the AI assistant.",
             as_user="Administrator",
-            doctype="MCP Settings",
+            doctype="Crema Settings",
             values={"max_page_length": 5000},
         )
-        self.assertNotEqual(frappe.db.get_single_value("MCP Settings", "max_page_length"), 5000)
+        self.assertNotEqual(frappe.db.get_single_value("Crema Settings", "max_page_length"), 5000)
         self.refused("create_document", "is a child table", doctype=ORDER_ITEM, values={"item": "x"})
 
     def test_admins_choose_the_doctypes_kept_from_the_ai(self):

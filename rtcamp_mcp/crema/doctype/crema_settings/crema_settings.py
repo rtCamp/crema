@@ -23,7 +23,7 @@ LIMITS = (
 MIN_PLAN_STEPS = 2
 
 
-class MCPSettings(Document):
+class CremaSettings(Document):
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.
 
@@ -32,14 +32,14 @@ class MCPSettings(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from rtcamp_mcp.crema.doctype.mcp_settings_doctype.mcp_settings_doctype import MCPSettingsDocType
-        from rtcamp_mcp.crema.doctype.mcp_settings_field.mcp_settings_field import MCPSettingsField
+        from rtcamp_mcp.crema.doctype.crema_settings_doctype.crema_settings_doctype import CremaSettingsDocType
+        from rtcamp_mcp.crema.doctype.crema_settings_field.crema_settings_field import CremaSettingsField
 
         confirmation_seconds: DF.Int
         default_page_length: DF.Int
         enable_planner: DF.Check
-        hidden_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
-        hidden_fields: DF.Table[MCPSettingsField]
+        hidden_doctypes: DF.TableMultiSelect[CremaSettingsDocType]
+        hidden_fields: DF.Table[CremaSettingsField]
         keep_form_filled_fields: DF.Check
         max_client_registrations_per_hour: DF.Int
         max_import_rows: DF.Int
@@ -49,8 +49,8 @@ class MCPSettings(Document):
         max_section_changes: DF.Int
         max_statement_seconds: DF.Int
         plan_idle_minutes: DF.Int
-        planner_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
-        read_only_doctypes: DF.TableMultiSelect[MCPSettingsDocType]
+        planner_only_doctypes: DF.TableMultiSelect[CremaSettingsDocType]
+        read_only_doctypes: DF.TableMultiSelect[CremaSettingsDocType]
     # end: auto-generated types
 
     def validate(self):

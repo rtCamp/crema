@@ -33,7 +33,7 @@ from rtcamp_mcp.utils.contants import (
 VERSIONED_FIELDS = ("title", "skill_type", "description", "content", "part_of")
 
 
-class MCPSkill(Document):
+class CremaSkill(Document):
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.
 
@@ -43,10 +43,10 @@ class MCPSkill(Document):
         from frappe.core.doctype.has_role.has_role import HasRole
         from frappe.types import DF
 
-        from rtcamp_mcp.crema.doctype.mcp_skill_argument.mcp_skill_argument import MCPSkillArgument
+        from rtcamp_mcp.crema.doctype.crema_skill_argument.crema_skill_argument import CremaSkillArgument
 
         app: DF.Data | None
-        arguments: DF.Table[MCPSkillArgument]
+        arguments: DF.Table[CremaSkillArgument]
         content: DF.MarkdownEditor
         customised: DF.Check
         description: DF.SmallText | None

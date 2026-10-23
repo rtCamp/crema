@@ -1,5 +1,5 @@
 """
-Skills: what the AI is told beyond the tools' own descriptions. Each MCP Skill record is one of:
+Skills: what the AI is told beyond the tools' own descriptions. Each Crema Skill record is one of:
 
 - Server Instructions: sent to every client when it connects, in initialize's instructions.
   The enabled ones are joined, standard ones first.
@@ -33,7 +33,7 @@ server instructions are one. Each file is named <slug>.md and starts with YAML f
     ---
     The content, in Markdown.
 
-Migrate, and installing or uninstalling an app, syncs them to MCP Skill records marked standard.
+Migrate, and installing or uninstalling an app, syncs them to Crema Skill records marked standard.
 An admin may disable one or change its roles. Once they edit anything else it is marked customised
 and migrate stops updating it, until they reset it to the standard text. A standard skill whose
 file is gone is deleted, unless it was customised: then it stays, as the admin's own.
@@ -63,7 +63,7 @@ FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
 
 @dataclass(frozen=True)
 class Skill:
-    """An enabled MCP Skill, as the server serves it."""
+    """An enabled Crema Skill, as the server serves it."""
 
     slug: str
     title: str
@@ -119,7 +119,7 @@ def load_skills() -> list[Skill]:
     names = [row.name for row in rows]
     arguments, roles = {}, {}
     for row in frappe.get_all(
-        "MCP Skill Argument",
+        "Crema Skill Argument",
         filters={"parenttype": SKILL_DOCTYPE, "parent": ["in", names]},
         fields=["parent", "argument_name", "description", "required"],
         order_by="idx asc",
@@ -243,7 +243,7 @@ def parse_skill_file(app: str, path: Path) -> StandardSkill:
 
 
 def sync_standard_skills(folders: list[tuple[str, Path]] | None = None) -> None:
-    """Bring the standard MCP Skill records in line with the apps' skill files (all installed
+    """Bring the standard Crema Skill records in line with the apps' skill files (all installed
     apps' when `folders` is None). Runs as Administrator, on install, migrate and app changes."""
     standard = read_standard_skills(skill_folders() if folders is None else folders)
     existing = {
@@ -284,7 +284,7 @@ def after_app_change(app_name: str) -> None:
 
 
 def apply_standard_skill(doc, skill: StandardSkill) -> None:
-    """Set the fields of an MCP Skill record that its file decides. Whether it is enabled, and its
+    """Set the fields of a Crema Skill record that its file decides. Whether it is enabled, and its
     roles once it exists, are the admin's to change, so they are only set on a new record."""
     doc.flags.from_standard_file = True
     doc.update(

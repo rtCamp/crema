@@ -26,7 +26,7 @@ The app needs only Frappe. On a site with ERPNext or Frappe HR, the assistant al
 | --- | --- |
 | **MCP User** | Connect and use the assistant to read. Needed by everyone, System Managers included (not Administrator). |
 | **MCP Write User** | Also have the assistant change data, with MCP User. |
-| **MCP Planner** | Also use the planner, with MCP User, on a site where **Enable Planner** is on in MCP Settings. Saving and applying setup plans also needs MCP Write User. |
+| **MCP Planner** | Also use the planner, with MCP User, on a site where **Enable Planner** is on in Crema Settings. Saving and applying setup plans also needs MCP Write User. |
 | **MCP Manager** | Edit the assistant's [skills](#skills) in Desk. |
 
 The roles grant no data access by themselves: a user's own permissions in the ERP decide what the assistant can see and change for them.
@@ -121,7 +121,7 @@ If a step fails, the plan stops there: the steps already done stay done, and the
 
 ### Setup plans (the planner)
 
-For consultants setting up a Frappe site, whichever apps it runs, such as ERPNext, Frappe HR, CRM or the client's own. The planner turns a client's requirements into the settings, masters, custom fields, property setters, scripts, workflows, notifications and print formats a consultant would set up in the ERP. A change in a plan can use any tool that changes data, so a plan can also import the client's records from a file you share, submit records such as opening entries, or delete and tag records. Admins turn it on with **Enable Planner** in MCP Settings, on demo and staging sites only, and give consultants the MCP Planner role.
+For consultants setting up a Frappe site, whichever apps it runs, such as ERPNext, Frappe HR, CRM or the client's own. The planner turns a client's requirements into the settings, masters, custom fields, property setters, scripts, workflows, notifications and print formats a consultant would set up in the ERP. A change in a plan can use any tool that changes data, so a plan can also import the client's records from a file you share, submit records such as opening entries, or delete and tag records. Admins turn it on with **Enable Planner** in Crema Settings, on demo and staging sites only, and give consultants the MCP Planner role.
 
 1. **Share the requirements** in the chat and ask for a setup plan. The document stays in the chat: the ERP never receives it. If it isn't clear whether you want a setup plan or a quick change, the assistant asks.
 2. **Review the draft.** The plan view in Claude shows each requirement in the client's words, the sections in the order they will be applied, and every change with what it would do on this site: make something new, change something, or nothing because it's there already. Problems are listed before anything is saved. On each step, **Drop** leaves it out, and **Change…** and **Ask…** send your note about it to the assistant. A requirement that no step covers has **Ask to cover…**.
@@ -154,7 +154,7 @@ The plan view's overview shows how many requirements are covered and changes app
 ## What the assistant can and can't change
 
 - Only what the user could change in the ERP themselves, through the ERP's own permission checks, validations and workflows.
-- Never the **Read-only DocTypes** (to start with: Salary Slip, Payroll Entry and Journal Entry), and never MCP Settings.
+- Never the **Read-only DocTypes** (to start with: Salary Slip, Payroll Entry and Journal Entry), and never Crema Settings.
 - **Planner-only DocTypes** (to start with: Client Script and Server Script) only for users who may use the planner.
 - No tool reads the **Hidden DocTypes** and **Hidden Fields**, such as OAuth tokens and password reset keys, even for users who could read them.
 - Settings pages can be changed, but not created or deleted.
@@ -162,7 +162,7 @@ The plan view's overview shows how many requirements are covered and changes app
 
 ## Settings
 
-System Managers set these in **MCP Settings**. Changes apply from the next call.
+System Managers set these in **Crema Settings**. Changes apply from the next call.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -185,11 +185,11 @@ System Managers set these in **MCP Settings**. Changes apply from the next call.
 
 ## Action log
 
-Every call the assistant makes is recorded in the **MCP Action Log**, which only System Managers can read: who made it, from which client, which tool and record, and what happened (done, previewed, refused, or failed with its error). Passwords, secrets and tokens are masked. Rows are deleted after 90 days, which **Log Settings** can change.
+Every call the assistant makes is recorded in the **Crema Action Log**, which only System Managers can read: who made it, from which client, which tool and record, and what happened (done, previewed, refused, or failed with its error). Passwords, secrets and tokens are masked. Rows are deleted after 90 days, which **Log Settings** can change.
 
 ## Skills
 
-Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **MCP Skill** records (MCP Manager or System Manager), and changes reach clients on their next request.
+Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **Crema Skill** records (MCP Manager or System Manager), and changes reach clients on their next request.
 
 | Type | How the assistant gets it |
 | --- | --- |

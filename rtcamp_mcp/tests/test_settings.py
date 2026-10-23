@@ -1,4 +1,4 @@
-"""MCP Settings: the limits saved there, else their defaults, and the lists that keep data from the AI."""
+"""Crema Settings: the limits saved there, else their defaults, and the lists that keep data from the AI."""
 
 from unittest.mock import patch
 

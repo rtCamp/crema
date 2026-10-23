@@ -1,4 +1,4 @@
-"""Skills (mcp/skills.py): standard skill files and their sync to MCP Skill records, and how skills
+"""Skills (mcp/skills.py): standard skill files and their sync to Crema Skill records, and how skills
 reach each user as server instructions, resources and prompts.
 
 Nothing here commits: each test runs inside a savepoint that is rolled back after it.
@@ -375,7 +375,7 @@ class TestServingSkills(SkillTestCase):
 
     def test_saving_a_skill_has_every_worker_load_the_skills_again(self):
         frappe.db.after_commit.reset()  # what earlier tests left, as a savepoint rollback keeps it
-        with patch("rtcamp_mcp.crema.doctype.mcp_skill.mcp_skill.bump_registry_version") as bump:
+        with patch("rtcamp_mcp.crema.doctype.crema_skill.crema_skill.bump_registry_version") as bump:
             skill = make_skill(title="Guide", slug="test-bump", skill_type=RESOURCE)
             skill.delete()
             bump.assert_not_called()  # only once the change is committed

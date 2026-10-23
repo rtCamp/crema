@@ -97,7 +97,7 @@ def get_server() -> MCPServer:
     """The MCP server for this site and the session user. Only users who may write (can_write) get
     the tools that change data, and only users who may use the planner (may_use_planner) get its
     tools, so no one is offered a tool they may not call, and each user gets only the skills meant
-    for their roles. The planner's switch is read on each request, so turning it off or on in MCP
+    for their roles. The planner's switch is read on each request, so turning it off or on in Crema
     Settings takes effect from the next one, without loading the tools again."""
     return get_registry().server(can_write(), set(frappe.get_roles()), may_use_planner())
 

@@ -1,5 +1,5 @@
 """
-The MCP Action Log: one row per tool call, whatever came of it (see as_server_tool in access.py),
+The Crema Action Log: one row per tool call, whatever came of it (see as_server_tool in access.py),
 but for the successful calls of a tool that turns off MCPTool.log_success, which the approval card
 calls over and over to show a plan's progress.
 

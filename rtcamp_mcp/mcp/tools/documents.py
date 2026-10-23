@@ -809,6 +809,6 @@ def _describe_field(df) -> dict:
 
 
 def _drop_hidden(doctype: str, data: dict) -> None:
-    """Take the Hidden Fields of `doctype` in MCP Settings out of a record's or a row's data."""
+    """Take the Hidden Fields of `doctype` in Crema Settings out of a record's or a row's data."""
     for fieldname in hidden_fields(doctype):
         data.pop(fieldname, None)

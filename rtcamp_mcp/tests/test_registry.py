@@ -56,7 +56,7 @@ PLANNER_TOOLS = {"planned_todos", "plan_todo"}
 
 
 def planner_on(on: bool = True):
-    """Have the planner's switch read as `on`, as if an admin had set it so in MCP Settings."""
+    """Have the planner's switch read as `on`, as if an admin had set it so in Crema Settings."""
     return patch("rtcamp_mcp.mcp.access.planner_enabled", return_value=on)
 
 

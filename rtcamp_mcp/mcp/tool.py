@@ -71,7 +71,7 @@ class MCPTool:
     # The tool's MCP _meta, e.g. {"ui": {"resourceUri": "ui://..."}} for the MCP Apps view that shows
     # its results. A tool that changes data is shown in the approval card unless it names its own.
     meta: ClassVar[dict[str, Any] | None] = None
-    # Whether a call that succeeds is logged in the MCP Action Log. Only a tool the approval card
+    # Whether a call that succeeds is logged in the Crema Action Log. Only a tool the approval card
     # calls over and over to refresh what it shows turns this off; calls that are refused or fail
     # are logged whatever it says.
     log_success: ClassVar[bool] = True

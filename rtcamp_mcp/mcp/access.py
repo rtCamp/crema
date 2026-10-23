@@ -7,7 +7,7 @@ of any other kind, which only users who may write get (see `can_write`), runs in
 its own, rolled back if the tool fails, and only once the user has confirmed its preview (see
 confirm.py). Both stop any single query that runs longer than the max_statement_seconds setting.
 The planner's tools are served only to users who may use the planner (see `may_use_planner`).
-Each call, whatever came of it, is logged in the MCP Action Log (see log.py).
+Each call, whatever came of it, is logged in the Crema Action Log (see log.py).
 """
 
 import functools
@@ -89,7 +89,7 @@ def not_allowed_to_write() -> str:
 
 def may_use_planner(user: str | None = None) -> bool:
     """Whether `user` may use the planner's tools (MCPTool.planner), which plan and apply a site's
-    setup: only on a site where an admin has turned the planner on in MCP Settings, and only with
+    setup: only on a site where an admin has turned the planner on in Crema Settings, and only with
     the MCP User and MCP Planner roles. Administrator needs neither role, but the switch still
     applies. The planner's tools that change data also need what `can_write` does.
     """
@@ -197,7 +197,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
 
     Each call is re-authorised (for a tool that changes data, `can_write` as well, and for one of
     the planner's, `may_use_planner`), validated
-    against the input schema, which allows no other arguments, and logged in the MCP Action Log,
+    against the input schema, which allows no other arguments, and logged in the Crema Action Log,
     with the gate that refused it if one did (but for the successful calls of a tool that turns
     off MCPTool.log_success). A read tool runs inside `read_only_transaction`, on
     the read replica when one is configured.

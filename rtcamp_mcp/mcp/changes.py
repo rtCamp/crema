@@ -6,9 +6,9 @@ These only narrow what Frappe allows. The tools then insert, save, submit, cance
 Frappe, as the user, so its permission checks, validations and workflows all apply. The AI never
 writes:
 
-- the Read-only DocTypes in MCP Settings, nor its Hidden DocTypes and Fields, which no tool reads;
+- the Read-only DocTypes in Crema Settings, nor its Hidden DocTypes and Fields, which no tool reads;
 - its Planner-only DocTypes, such as Client Script, unless the user may use the planner;
-- MCP Settings itself, which holds those lists and the AI's limits. Other settings pages (Single
+- Crema Settings itself, which holds those lists and the AI's limits. Other settings pages (Single
   DocTypes, such as Stock Settings) are changed like any record, but never created or deleted;
 - a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
   permission level they can't write, or a password. On a saved record, nor a field set only once;
@@ -27,8 +27,8 @@ refused, saying why.
 The AI may still set such a field where a change needs it, by naming it in set_form_filled: a value
 a form's script would fill in, which the tools don't run, such as the DocType a Dynamic Link names.
 That is the AI's call, for each change, not a rule here. The preview shows those values apart, for
-the user to approve (set_form_filled_note), and an admin can keep them from the AI in MCP Settings
-(settings.form_filled_allowed). Never a password, a field MCP Settings hides, a table, or a field at a
+the user to approve (set_form_filled_note), and an admin can keep them from the AI in Crema Settings
+(settings.form_filled_allowed). Never a password, a field Crema Settings hides, a table, or a field at a
 permission level the user can't write. A Dynamic Link given without its DocType is refused, saying to
 give it (_links_without_doctype).
 
@@ -81,7 +81,7 @@ class NothingToChange(frappe.ValidationError):
 def get_writable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the AI may write its records."""
     meta = get_meta_for_mcp(doctype)
-    # MCP Settings: the AI never loosens its own limits, nor the lists that keep data from it.
+    # Crema Settings: the AI never loosens its own limits, nor the lists that keep data from it.
     read_only = meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes()
     if read_only or (meta.name in planner_only_doctypes() and not may_use_planner()):
         frappe.throw(_("{0} can't be changed through the AI assistant.").format(_(doctype)), frappe.PermissionError)
@@ -319,7 +319,7 @@ def _sorted_values(meta: Meta, values: dict, named: set[str]) -> tuple[dict, lis
 
 def _filled_by_form(meta: Meta, df) -> bool:
     """Whether the form fills the field in itself: one with a value, read-only, fetched or hidden
-    there. Never a password, nor a field MCP Settings hides, which are refused as ever."""
+    there. Never a password, nor a field Crema Settings hides, which are refused as ever."""
     return bool(
         df
         and df.fieldtype not in table_fields
@@ -351,7 +351,7 @@ def _set_form_filled_problems(meta: Meta, set_form_filled: list[str] | None) -> 
 
 
 def _fieldnames(meta: Meta) -> set[str]:
-    """The fieldnames of `meta`, but those MCP Settings hides."""
+    """The fieldnames of `meta`, but those Crema Settings hides."""
     return {df.fieldname for df in meta.fields} - set(hidden_fields(meta.name))
 
 
@@ -458,7 +458,7 @@ def record_version(doctype: str, name: str) -> str:
 
 def settable_fields(meta: Meta, parenttype: str | None = None, set_form_filled: list[str] | None = None) -> dict:
     """The fields of `meta` the user could fill in on the form, child tables included, by fieldname.
-    None that MCP Settings hides, nor tables of hidden DocTypes. With `set_form_filled`, also the
+    None that Crema Settings hides, nor tables of hidden DocTypes. With `set_form_filled`, also the
     fields it names that the form fills in itself, read-only, hidden or fetched there, but a table."""
     permlevels = meta.get_permlevel_access("write", parenttype=parenttype)
     hidden, hidden_tables = hidden_fields(meta.name), hidden_doctypes()
@@ -730,7 +730,7 @@ def _cant_set(meta: Meta, fieldname: str, parenttype: str | None = None) -> str:
         (df and (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)) or fieldname in default_fields
     ):
         return _("{0} has no field {1}.").format(meta.name, fieldname)
-    # Standard fields, passwords and the fields MCP Settings hides: never set, and nothing more said.
+    # Standard fields, passwords and the fields Crema Settings hides: never set, and nothing more said.
     if not df or df.fieldtype == "Password" or fieldname in hidden_fields(meta.name):
         return _("{0} can't be set through the AI assistant.").format(fieldname)
     if df.permlevel not in meta.get_permlevel_access("write", parenttype=parenttype):

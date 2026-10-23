@@ -1,8 +1,8 @@
 """
 Limits of the MCP server, the lists that keep data from the AI, and whether the planner is on, set
-in MCP Settings (/app/mcp-settings).
+in Crema Settings (/app/crema-settings).
 
-A limit falls back to its default in `rtcamp_mcp.utils.contants` when MCP Settings has no valid
+A limit falls back to its default in `rtcamp_mcp.utils.contants` when Crema Settings has no valid
 value for it, for example on a site not yet migrated since the DocType was added. A list has no
 fallback: what it starts with is added once, on install, so an admin may clear it.
 Values come from the document cache, which Frappe clears when the settings are saved, so a change
@@ -24,7 +24,7 @@ DEFAULTS = SETTINGS_DEFAULTS
 
 
 def get_setting(name: str):
-    """Return the value of setting `name` from MCP Settings, or its default."""
+    """Return the value of setting `name` from Crema Settings, or its default."""
     default = DEFAULTS[name]
     value = stored_settings().get(name)
 
@@ -79,7 +79,7 @@ def planner_enabled() -> bool:
 
 def form_filled_allowed() -> bool:
     """Whether the AI may set a field the form fills in itself where it names it, as a change needs
-    (see changes.py): unless an admin keeps such fields from it in MCP Settings. Allowed until they do,
+    (see changes.py): unless an admin keeps such fields from it in Crema Settings. Allowed until they do,
     and on a site not yet migrated since the switch was added."""
     try:
         settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
@@ -89,7 +89,7 @@ def form_filled_allowed() -> bool:
 
 
 def listed(fieldname: str) -> list:
-    """The rows of the list `fieldname` in MCP Settings, or none if the DocType is not installed yet."""
+    """The rows of the list `fieldname` in Crema Settings, or none if the DocType is not installed yet."""
     try:
         settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
     except frappe.DoesNotExistError:
@@ -98,7 +98,7 @@ def listed(fieldname: str) -> list:
 
 
 def stored_settings() -> dict:
-    """The values saved in MCP Settings, or none if the DocType is not installed yet."""
+    """The values saved in Crema Settings, or none if the DocType is not installed yet."""
     try:
         settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
     except frappe.DoesNotExistError:

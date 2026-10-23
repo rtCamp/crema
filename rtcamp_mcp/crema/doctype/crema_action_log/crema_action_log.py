@@ -15,7 +15,7 @@ from frappe.query_builder.functions import Now
 from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, ACTION_LOG_RETENTION_DAYS
 
 
-class MCPActionLog(Document):
+class CremaActionLog(Document):
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.
 

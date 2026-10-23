@@ -11,7 +11,7 @@ def settings(**values):
     return frappe.get_doc({"doctype": SETTINGS_DOCTYPE, **SETTINGS_DEFAULTS, **values})
 
 
-class TestMCPSettings(UnitTestCase):
+class TestCremaSettings(UnitTestCase):
     def test_the_defaults_are_valid(self):
         settings().validate()
 

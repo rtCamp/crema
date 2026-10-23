@@ -70,7 +70,7 @@
    "read_only": 1
   },
   {
-   "description": "Undone by it, as any change the AI makes (MCP Action Log).",
+   "description": "Undone by it, as any change the AI makes (Crema Action Log).",
    "fieldname": "change_id",
    "fieldtype": "Data",
    "label": "Change ID",

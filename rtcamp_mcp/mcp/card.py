@@ -103,7 +103,7 @@ def card_labels() -> dict[str, str]:
         "more_rows": _("{0} more rows"),
         "open_record": _("Open {0} in {1}"),
         "open_list": _("Open in {0}"),
-        "logged": _("logged in MCP Action Log"),
+        "logged": _("logged in Crema Action Log"),
         "link_failed": _("Couldn't open the link. Open {0} yourself."),
         # What the AI is told once the user has used the card.
         "told_done": _(

@@ -7,7 +7,7 @@ const slugify = (text) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-frappe.ui.form.on("MCP Skill", {
+frappe.ui.form.on("Crema Skill", {
   refresh(frm) {
     if (!frm.doc.is_standard) return;
 

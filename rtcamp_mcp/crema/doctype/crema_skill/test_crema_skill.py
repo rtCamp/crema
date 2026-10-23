@@ -1,7 +1,7 @@
 # Copyright (c) 2026, rtCamp and Contributors
 # See license.txt
 
-"""MCP Skill records: what may be saved, versions, standard skills, and who may edit them in Desk.
+"""Crema Skill records: what may be saved, versions, standard skills, and who may edit them in Desk.
 
 Each test runs inside a savepoint that is rolled back after it.
 """
@@ -39,7 +39,7 @@ def skill(**values):
     )
 
 
-class TestMCPSkill(IntegrationTestCase):
+class TestCremaSkill(IntegrationTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

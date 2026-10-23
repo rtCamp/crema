@@ -45,7 +45,7 @@ def create_mcp_roles():
 
 
 def create_mcp_settings():
-    """Save MCP Settings with its defaults, filling in any field that has no value yet.
+    """Save Crema Settings with its defaults, filling in any field that has no value yet.
 
     Frappe shows a Single DocType's defaults only until it is first saved, so they are stored.
     Values already set are kept. Runs on install, and on every migrate, so a setting added since a
@@ -63,7 +63,7 @@ def create_mcp_settings():
 
 
 def set_settings_lists_default(*fieldnames: str):
-    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in MCP Settings, those the site has: to
+    """Add the rows in SETTINGS_LIST_DEFAULTS to the lists in Crema Settings, those the site has: to
     the lists named, or to all of them.
 
     Runs once, on install, and for a list added since, once in a patch on sites that had the app

@@ -11,7 +11,7 @@ its mapping, or ask the user, before anything is confirmed. Once confirmed, the 
 order, in the call's one transaction: if one fails, none is saved. Undoing the import deletes the
 records it created, last first, and puts back the old values of those it updated.
 
-A call takes at most max_import_rows rows (MCP Settings): a longer file is imported in parts, each
+A call takes at most max_import_rows rows (Crema Settings): a longer file is imported in parts, each
 confirmed on its own, whose first_row makes problems name the file's rows.
 """
 

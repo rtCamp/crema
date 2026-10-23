@@ -1,7 +1,7 @@
 # Copyright (c) 2026, rtCamp and Contributors
 # See license.txt
 
-"""MCP Action Log rows: who may read them, that Log Settings clears old ones, and that they never stop
+"""Crema Action Log rows: who may read them, that Log Settings clears old ones, and that they never stop
 a user or a record from being deleted.
 
 Each test runs inside a savepoint that is rolled back after it.
@@ -12,7 +12,7 @@ from frappe.query_builder import Interval
 from frappe.query_builder.functions import Now
 from frappe.tests import IntegrationTestCase
 
-from rtcamp_mcp.crema.doctype.mcp_action_log.mcp_action_log import MCPActionLog
+from rtcamp_mcp.crema.doctype.crema_action_log.crema_action_log import CremaActionLog
 from rtcamp_mcp.install import create_mcp_roles
 from rtcamp_mcp.tests.test_mcp import make_user
 from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_MANAGER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
@@ -26,7 +26,7 @@ CALLER = "mcp-action-log-caller@example.com"
 MANAGER = "mcp-action-log-manager@example.com"
 
 
-def log_row(**values) -> MCPActionLog:
+def log_row(**values) -> CremaActionLog:
     return frappe.get_doc(
         {
             "doctype": ACTION_LOG_DOCTYPE,
@@ -39,7 +39,7 @@ def log_row(**values) -> MCPActionLog:
     ).insert(ignore_permissions=True, ignore_links=True)
 
 
-class TestMCPActionLog(IntegrationTestCase):
+class TestCremaActionLog(IntegrationTestCase):
     def setUp(self):
         create_mcp_roles()
         for user, roles in ((CALLER, [MCP_USER_ROLE, MCP_WRITE_ROLE, MCP_MANAGER_ROLE]), (MANAGER, ["System Manager"])):
@@ -71,7 +71,7 @@ class TestMCPActionLog(IntegrationTestCase):
         table = frappe.qb.DocType(ACTION_LOG_DOCTYPE)
         frappe.qb.update(table).set(table.creation, Now() - Interval(days=91)).where(table.name == old.name).run()
 
-        MCPActionLog.clear_old_logs(days=90)
+        CremaActionLog.clear_old_logs(days=90)
         self.assertFalse(frappe.db.exists(ACTION_LOG_DOCTYPE, old.name))
         self.assertTrue(frappe.db.exists(ACTION_LOG_DOCTYPE, recent.name))
         self.assertIn(ACTION_LOG_DOCTYPE, frappe.get_hooks("default_log_clearing_doctypes"))

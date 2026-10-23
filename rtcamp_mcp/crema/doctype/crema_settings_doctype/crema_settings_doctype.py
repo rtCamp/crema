@@ -4,5 +4,5 @@
 from frappe.model.document import Document
 
 
-class MCPSettingsDocType(Document):
+class CremaSettingsDocType(Document):
     pass

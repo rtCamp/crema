@@ -1,4 +1,4 @@
-"""What a tool call's MCP Action Log row records: its result and gate, the record it was about, the
+"""What a tool call's Crema Action Log row records: its result and gate, the record it was about, the
 client that made it, and its arguments with secrets masked. How rows are written for real calls is
 tested through the server in test_mcp.py and test_write_tools.py.
 """

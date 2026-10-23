@@ -100,7 +100,7 @@ def view_labels() -> dict:
         "to_apply": _("{0} to apply"),
         "open_plan": _("Open the plan in {0}"),
         "open_record": _("Open {0} in {1}"),
-        "logged": _("every change is logged in MCP Action Log"),
+        "logged": _("every change is logged in Crema Action Log"),
         "link_failed": _("Couldn't open the link. Open {0} yourself."),
         "prerequisites": _("Before any section is applied"),
         "role_needed": _("To {0} {1}, one of these roles: {2}."),
