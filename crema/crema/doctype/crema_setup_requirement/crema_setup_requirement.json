@@ -1,0 +1,59 @@
+{
+ "actions": [],
+ "creation": "2026-10-20 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "requirement_id",
+  "requirement",
+  "quote",
+  "page"
+ ],
+ "fields": [
+  {
+   "columns": 1,
+   "description": "Unique in the plan, e.g. R-03. Steps name the requirements they meet by it.",
+   "fieldname": "requirement_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "ID",
+   "reqd": 1
+  },
+  {
+   "columns": 4,
+   "fieldname": "requirement",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Requirement",
+   "reqd": 1
+  },
+  {
+   "columns": 4,
+   "description": "The client's own words it comes from.",
+   "fieldname": "quote",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Quote"
+  },
+  {
+   "columns": 1,
+   "fieldname": "page",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Page"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-10-20 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Crema",
+ "name": "Crema Setup Requirement",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

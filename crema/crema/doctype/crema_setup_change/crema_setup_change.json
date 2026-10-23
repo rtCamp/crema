@@ -1,0 +1,114 @@
+{
+ "actions": [],
+ "creation": "2026-10-20 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "requirement_id",
+  "tool",
+  "arguments",
+  "site_state",
+  "status",
+  "result_name",
+  "change_id",
+  "error",
+  "proposed_arguments",
+  "edited"
+ ],
+ "fields": [
+  {
+   "columns": 1,
+   "fieldname": "requirement_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Requirement"
+  },
+  {
+   "columns": 2,
+   "description": "A tool that changes data, e.g. create_document, update_document, submit_document or import_documents.",
+   "fieldname": "tool",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tool",
+   "reqd": 1
+  },
+  {
+   "description": "The tool's arguments, e.g. {\"doctype\": \"Custom Field\", \"values\": {...}}.",
+   "fieldname": "arguments",
+   "fieldtype": "Code",
+   "label": "Arguments",
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "columns": 1,
+   "description": "What it would do to the site as it stood when the plan was saved: make something New, Change it, or nothing, as it Exists already.",
+   "fieldname": "site_state",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "On the Site",
+   "options": "\nNew\nChange\nExists",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "default": "Proposed",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Proposed\nApplied\nFailed\nReverted\nSkipped",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "description": "The record it made or changed.",
+   "fieldname": "result_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Record",
+   "read_only": 1
+  },
+  {
+   "description": "Undone by it, as any change the AI makes (Crema Action Log).",
+   "fieldname": "change_id",
+   "fieldtype": "Data",
+   "label": "Change ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  },
+  {
+   "description": "The arguments as the AI first proposed them.",
+   "fieldname": "proposed_arguments",
+   "fieldtype": "Code",
+   "label": "Proposed Arguments",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "The arguments differ from those the AI first proposed.",
+   "fieldname": "edited",
+   "fieldtype": "Check",
+   "label": "Edited",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-10-23 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Crema",
+ "name": "Crema Setup Change",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
