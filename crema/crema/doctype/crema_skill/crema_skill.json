@@ -34,7 +34,7 @@
    "reqd": 1
   },
   {
-   "description": "Lowercase letters, digits and hyphens. A resource is served at erp://rtcamp/skills/&lt;slug&gt;, and a prompt is named after it.",
+   "description": "Lowercase letters, digits and hyphens. A resource is served at erp://crema/skills/&lt;slug&gt;, and a prompt is named after it.",
    "fieldname": "slug",
    "fieldtype": "Data",
    "in_list_view": 1,

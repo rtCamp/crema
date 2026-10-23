@@ -35,7 +35,7 @@ from crema.utils.contants import CHANGE_ID, VIEW_ONLY
 
 TOKEN_ARGUMENT = "confirmation_token"
 AWAITING_CONFIRMATION = "awaiting_confirmation"
-KEY_PREFIX = "rtcamp_mcp:confirmation:"
+KEY_PREFIX = "crema:confirmation:"
 # Under KEY_PREFIX + LATEST + a change's scope: the token of its newest preview.
 LATEST = "latest:"
 # What a replaced token's key holds until it would have expired.

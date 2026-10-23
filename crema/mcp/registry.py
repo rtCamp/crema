@@ -4,17 +4,17 @@ The tools the MCP server offers on a site, and the server each user gets.
 Tools come from this app's own modules (OWN_TOOL_MODULES), then from what installed apps list in
 their hooks.py:
 
-    rtcamp_mcp_tools = [
+    crema_tools = [
         "my_app.mcp.tools",            # a module: the MCPTool classes in it marked with @register
         "my_app.mcp.tools.OpenTodos",  # one MCPTool subclass
         "my_app.mcp.open_todos",       # a plain function: a tool that only reads
     ]
-    rtcamp_mcp_write_tools = [
+    crema_write_tools = [
         "my_app.mcp.add_todo",         # a plain function that changes data (kind destructive)
     ]
 
 A class says itself what kind of tool it is (see tool.py), whichever hook lists it. A plain
-function in rtcamp_mcp_write_tools can't describe its changes, so the user confirms its arguments
+function in crema_write_tools can't describe its changes, so the user confirms its arguments
 as they are (the default preview). A tool whose
 name is already taken, or that can't be served, is left out and recorded in the Error Log, so one
 app's mistake can't break the server; this app's own tools come first, so no app can replace them.
@@ -46,7 +46,7 @@ from crema.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills,
 from crema.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
 from crema.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, MCP_PLANNER_ROLE, SKILL_URI_PREFIX
 
-SERVER_NAME = "rtcamp-mcp"
+SERVER_NAME = "crema"
 OWN_TOOL_MODULES = (
     "crema.mcp.tools.user",
     "crema.mcp.tools.documents",
@@ -60,9 +60,9 @@ OWN_TOOL_MODULES = (
     "crema.mcp.tools.plans",
     "crema.mcp.tools.setup",
 )
-# The kind of a plain function listed in rtcamp_mcp_write_tools: it may change or delete anything.
+# The kind of a plain function listed in crema_write_tools: it may change or delete anything.
 WRITE_FUNCTION_KIND = "destructive"
-REGISTRY_VERSION_KEY = "rtcamp_mcp:registry_version"
+REGISTRY_VERSION_KEY = "crema:registry_version"
 
 
 @dataclass
@@ -118,7 +118,7 @@ def bump_registry_version() -> None:
 
 
 def hook_entries() -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """What the site's apps list in rtcamp_mcp_tools and rtcamp_mcp_write_tools."""
+    """What the site's apps list in crema_tools and crema_write_tools."""
     return tuple(dict.fromkeys(frappe.get_hooks(APP_TOOLS_HOOK))), tuple(
         dict.fromkeys(frappe.get_hooks(APP_WRITE_TOOLS_HOOK))
     )

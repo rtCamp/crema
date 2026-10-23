@@ -224,7 +224,7 @@ class TestConfirmation(IntegrationTestCase):
         self.assertEqual(self.comments("Declined"), 0)
 
     def test_a_tool_without_its_own_preview_shows_its_arguments(self):
-        # A plain function another app lists in rtcamp_mcp_write_tools: it may change or delete anything.
+        # A plain function another app lists in crema_write_tools: it may change or delete anything.
         with hooked_tools(write=("add_todo",)):
             frappe.set_user(WRITER)
             server = get_server()

@@ -38,7 +38,7 @@ The address is `https://<site>/mcp`.
 **Sign in with your ERP account (OAuth).** Once per site, an admin ticks **Show Auth Server Metadata**, **Show Protected Resource Metadata** and **Enable Dynamic Client Registration** in **OAuth Settings**. Then give your client only the address, and it opens the ERP's login page:
 
 - **Claude (claude.ai and Claude Desktop):** Settings → Connectors → **Add custom connector**, and paste the address. The site must be reachable from the internet.
-- **Claude Code:** `claude mcp add --transport http rtcamp-erp https://<site>/mcp`, then run `/mcp`, pick `rtcamp-erp` and choose **Authenticate**.
+- **Claude Code:** `claude mcp add --transport http crema-erp https://<site>/mcp`, then run `/mcp`, pick `crema-erp` and choose **Authenticate**.
 - **VS Code, Cursor:** `{"type": "http", "url": "https://<site>/mcp"}`
 
 To cut a client off, set its **OAuth Bearer Token** to Revoked, or delete its **OAuth Client**.
@@ -48,7 +48,7 @@ To cut a client off, set its **OAuth Bearer Token** to Revoked, or delete its **
 ```json
 {
   "mcpServers": {
-    "rtcamp-erp": {
+    "crema-erp": {
       "type": "http",
       "url": "https://<site>/mcp",
       "headers": { "X-API-Key": "<api_key>", "X-API-Secret": "<api_secret>" }
@@ -64,13 +64,13 @@ In VS Code, use `"servers"` in place of `"mcpServers"`.
 ```json
 {
   "mcpServers": {
-    "rtcamp-erp": {
+    "crema-erp": {
       "command": "uv",
-      "args": ["run", "https://<site>/assets/crema/client/rtcamp_erp_mcp.py"],
+      "args": ["run", "https://<site>/assets/crema/client/crema_erp_mcp.py"],
       "env": {
-        "RTCAMP_ERP_URL": "https://<site>",
-        "RTCAMP_ERP_API_KEY": "<api_key>",
-        "RTCAMP_ERP_API_SECRET": "<api_secret>"
+        "CREMA_ERP_URL": "https://<site>",
+        "CREMA_ERP_API_KEY": "<api_key>",
+        "CREMA_ERP_API_SECRET": "<api_secret>"
       }
     }
   }
@@ -207,7 +207,7 @@ An app adds tools by listing their module in its `hooks.py`:
 
 ```python
 # my_app/hooks.py
-rtcamp_mcp_tools = ["my_app.mcp"]
+crema_tools = ["my_app.mcp"]
 ```
 
 ```python
@@ -246,7 +246,7 @@ class CompleteTask(MCPTool):
 - `kind` is `read` (the default), `write`, `irreversible` or `destructive`. Any kind but `read` is offered only to Crema Write Users, and runs only once the user confirms its `preview()`.
 - Work as the user: `frappe.get_list`, `doc.check_permission`, `doc.save()`, never `ignore_permissions`.
 - Start tool names with the app's name, and run `migrate` after adding or changing a tool.
-- A plain function works too: list it in `rtcamp_mcp_tools` to read, or `rtcamp_mcp_write_tools` to change data.
+- A plain function works too: list it in `crema_tools` to read, or `crema_write_tools` to change data.
 
 ### Skills from other apps
 
@@ -254,7 +254,7 @@ Apps ship skills as `.md` files in folders listed in their `hooks.py`, and migra
 
 ```python
 # my_app/hooks.py
-rtcamp_mcp_skills = ["my_app/mcp_skills"]
+crema_skills = ["my_app/mcp_skills"]
 ```
 
 ```markdown

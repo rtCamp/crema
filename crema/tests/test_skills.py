@@ -261,7 +261,7 @@ class TestServingSkills(SkillTestCase):
         self.assertIn("- test-timesheet-guide: How to log time.", instructions)
 
         [resource] = [r for r in rpc(server, "resources/list")["result"]["resources"] if r["name"].startswith("test-")]
-        self.assertEqual(resource["uri"], "erp://rtcamp/skills/test-timesheet-guide")
+        self.assertEqual(resource["uri"], "erp://crema/skills/test-timesheet-guide")
         self.assertEqual(resource["description"], "How to log time.")
         contents = rpc(server, "resources/read", {"uri": resource["uri"]})["result"]["contents"]
         self.assertEqual(contents[0]["text"], "# Timesheets\n")
@@ -303,7 +303,7 @@ class TestServingSkills(SkillTestCase):
         self.assertIn("- test-guide: Use when testing.", instructions)
         self.assertNotIn("test-guide-fields", instructions)
         uris = [r["uri"] for r in rpc(server, "resources/list")["result"]["resources"]]
-        self.assertIn("erp://rtcamp/skills/test-guide-fields", uris)
+        self.assertIn("erp://crema/skills/test-guide-fields", uris)
 
         # Called directly: a call through the server commits, and this test's records must not be.
         with patch.dict("crema.mcp.registry._registries", clear=True):
@@ -320,7 +320,7 @@ class TestServingSkills(SkillTestCase):
         guide.enabled = 0
         guide.save()
         self.assertNotIn(
-            "erp://rtcamp/skills/test-guide-fields",
+            "erp://crema/skills/test-guide-fields",
             [r["uri"] for r in rpc(server_as(READER), "resources/list")["result"]["resources"]],
         )
         with patch.dict("crema.mcp.registry._registries", clear=True):
@@ -360,11 +360,11 @@ class TestServingSkills(SkillTestCase):
     def test_disabled_skills_are_not_served(self):
         make_skill(title="Guide", slug="test-off", skill_type=RESOURCE, enabled=0)
         uris = [r["uri"] for r in rpc(server_as(READER), "resources/list")["result"]["resources"]]
-        self.assertNotIn("erp://rtcamp/skills/test-off", uris)
+        self.assertNotIn("erp://crema/skills/test-off", uris)
 
     def test_a_skill_with_roles_goes_only_to_users_with_them(self):
         make_skill(title="Writers", slug="test-writers", skill_type=RESOURCE, roles=[{"role": MCP_WRITE_ROLE}])
-        uri = "erp://rtcamp/skills/test-writers"
+        uri = "erp://crema/skills/test-writers"
 
         reader = server_as(READER)
         self.assertNotIn(uri, [r["uri"] for r in rpc(reader, "resources/list")["result"]["resources"]])

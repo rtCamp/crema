@@ -50,7 +50,7 @@ from crema.mcp.settings import get_setting
 from crema.mcp.tool import MCPTool
 from crema.utils.contants import CHANGE_ID
 
-KEY_PREFIX = "rtcamp_mcp:plan:"
+KEY_PREFIX = "crema:plan:"
 # Under KEY_PREFIX + ACTIVE + a user: the ID of the plan they approved last.
 ACTIVE = "active:"
 # Under KEY_PREFIX + CLAIMED + a plan's ID and a step's number: set by the call that runs the step.

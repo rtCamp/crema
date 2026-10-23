@@ -101,7 +101,7 @@ class TestApprovalCard(IntegrationTestCase):
         for uri in (APPROVAL_CARD_URI, f"{APPROVAL_CARD_URI}/0123456789ab"):
             [older] = self.read_card(uri=uri)["result"]["contents"]
             self.assertEqual((older["uri"], older["text"]), (uri, card["text"]))
-        self.assertEqual(self.read_card(uri="ui://rtcamp/other")["error"]["code"], RESOURCE_NOT_FOUND)
+        self.assertEqual(self.read_card(uri="ui://crema/other")["error"]["code"], RESOURCE_NOT_FOUND)
 
     def test_no_text_can_close_the_cards_script(self):
         with patch("crema.mcp.card._", lambda text: "</script><img src=x onerror=alert(1)>"):

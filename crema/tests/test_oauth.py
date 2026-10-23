@@ -26,7 +26,7 @@ CLIENT_IP = "192.0.2.10"
 def claude_code(**metadata) -> dict:
     """Registration metadata like the one Claude Code sends."""
     return {
-        "client_name": "Claude Code (rtcamp-erp)",
+        "client_name": "Claude Code (crema-erp)",
         "redirect_uris": [CALLBACK],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],

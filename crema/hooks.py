@@ -96,9 +96,9 @@ after_migrate = "crema.migrate.after_migrate"
 
 # Redis keys that hold state, not cache, so frappe.clear_cache() (bench clear-cache) keeps them:
 # previews waiting for the user's confirmation (mcp/confirm.py) and approved plans (mcp/plans.py).
-# rtcamp_mcp:registry_version is left out on purpose: clearing it has every worker load the tools
+# crema:registry_version is left out on purpose: clearing it has every worker load the tools
 # again (mcp/registry.py).
-persistent_cache_keys = ["rtcamp_mcp:confirmation:*", "rtcamp_mcp:plan:*"]
+persistent_cache_keys = ["crema:confirmation:*", "crema:plan:*"]
 
 # Uninstallation
 # ------------
@@ -112,7 +112,7 @@ persistent_cache_keys = ["rtcamp_mcp:confirmation:*", "rtcamp_mcp:plan:*"]
 # Name of the app being installed is passed as an argument
 
 # before_app_install = "crema.utils.before_app_install"
-# Another app's standard skills (rtcamp_mcp_skills) are synced when it is installed.
+# Another app's standard skills (crema_skills) are synced when it is installed.
 after_app_install = "crema.mcp.skills.after_app_change"
 
 # Integration Cleanup
@@ -264,11 +264,11 @@ ignore_links_on_delete = ["Crema Action Log"]
 # ---------
 
 # This app's own tools are MCPTool classes in the modules OWN_TOOL_MODULES lists (mcp/registry.py).
-# Other apps list theirs in rtcamp_mcp_tools and rtcamp_mcp_write_tools.
+# Other apps list theirs in crema_tools and crema_write_tools.
 
 # MCP skills
 # ----------
 
 # Folders of standard skills, as .md files: the server instructions this app ships. Other apps can
 # list theirs too. See mcp/skills.py.
-rtcamp_mcp_skills = ["crema/mcp_skills"]
+crema_skills = ["crema/mcp_skills"]

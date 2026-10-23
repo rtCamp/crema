@@ -4,7 +4,7 @@ Skills: what the AI is told beyond the tools' own descriptions. Each Crema Skill
 - Server Instructions: sent to every client when it connects, in initialize's instructions.
   The enabled ones are joined, standard ones first.
 - Resource: listed by resources/list, and read by resources/read as Markdown at
-  erp://rtcamp/skills/<slug>. The AI reads one when it needs it.
+  erp://crema/skills/<slug>. The AI reads one when it needs it.
 - Prompt: listed by prompts/list. prompts/get replaces each {{argument}} in the content with what
   the user gave: plain text replacement, so no template code ever runs.
 
@@ -17,7 +17,7 @@ needs what it covers. A part is served only with its guide. Each part is a skill
 its own size limit, and an admin can add one in Desk, such as a guide to one business domain.
 
 Admins (Crema Manager or System Manager) add skills in Desk. Apps ship standard ones as .md files in
-the folders their rtcamp_mcp_skills hook lists, by path from the app's folder; this app's own
+the folders their crema_skills hook lists, by path from the app's folder; this app's own
 server instructions are one. Each file is named <slug>.md and starts with YAML front matter:
 
     ---
@@ -167,7 +167,7 @@ def placeholders(content: str) -> set[str]:
 
 
 def skill_folders() -> list[tuple[str, Path]]:
-    """Each installed app's standard skill folders, from its rtcamp_mcp_skills hook."""
+    """Each installed app's standard skill folders, from its crema_skills hook."""
     folders = []
     for app in frappe.get_installed_apps():
         app_folder = Path(frappe.get_app_source_path(app)).resolve()

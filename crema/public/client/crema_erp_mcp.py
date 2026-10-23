@@ -9,19 +9,19 @@ Connect an MCP client that launches local commands (Claude Desktop, Cursor, ...)
 The ERP serves MCP over HTTP at <site>/mcp. This script is the local
 command such clients start: it reads JSON-RPC messages from stdin, posts each one to the ERP with
 the user's API key, and writes the ERP's replies to stdout. It needs only the Python standard
-library, and the ERP serves it at /assets/crema/client/rtcamp_erp_mcp.py:
+library, and the ERP serves it at /assets/crema/client/crema_erp_mcp.py:
 
-    "rtcamp-erp": {
+    "crema-erp": {
         "command": "uv",
-        "args": ["run", "https://erp.example.com/assets/crema/client/rtcamp_erp_mcp.py"],
+        "args": ["run", "https://erp.example.com/assets/crema/client/crema_erp_mcp.py"],
         "env": {
-            "RTCAMP_ERP_URL": "https://erp.example.com",
-            "RTCAMP_ERP_API_KEY": "your-api-key",
-            "RTCAMP_ERP_API_SECRET": "your-api-secret"
+            "CREMA_ERP_URL": "https://erp.example.com",
+            "CREMA_ERP_API_KEY": "your-api-key",
+            "CREMA_ERP_API_SECRET": "your-api-secret"
         }
     }
 
-RTCAMP_ERP_URL is the site's address (or the full endpoint URL). RTCAMP_ERP_TIMEOUT optionally
+CREMA_ERP_URL is the site's address (or the full endpoint URL). CREMA_ERP_TIMEOUT optionally
 sets how many seconds to wait for a reply.
 """
 
@@ -42,7 +42,7 @@ ENDPOINT = "/mcp"
 DEFAULT_TIMEOUT = 130  # a little longer than the ERP's own 120 s limit, so its error arrives first
 MAX_PARALLEL = 4  # replies are written as they arrive, so a slow report does not hold up the rest
 SERVER_ERROR = -32000  # JSON-RPC code for "the ERP could not be reached or refused the request"
-REQUIRED = ("RTCAMP_ERP_URL", "RTCAMP_ERP_API_KEY", "RTCAMP_ERP_API_SECRET")
+REQUIRED = ("CREMA_ERP_URL", "CREMA_ERP_API_KEY", "CREMA_ERP_API_SECRET")
 
 _write_lock = threading.Lock()
 
@@ -51,7 +51,7 @@ def main() -> None:
     try:
         settings = read_settings(os.environ)
     except ValueError as e:
-        sys.exit(f"rtcamp-erp-mcp: {e}")
+        sys.exit(f"crema-erp-mcp: {e}")
 
     try:
         with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as pool:
@@ -68,18 +68,18 @@ def read_settings(env) -> dict:
     if missing:
         raise ValueError(f"set {', '.join(missing)} in the MCP server's env")
 
-    url = env["RTCAMP_ERP_URL"].strip().rstrip("/")
+    url = env["CREMA_ERP_URL"].strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
-        raise ValueError("RTCAMP_ERP_URL must start with https:// (or http:// for a local site)")
+        raise ValueError("CREMA_ERP_URL must start with https:// (or http:// for a local site)")
     if not urllib.parse.urlsplit(url).path:
         url += ENDPOINT  # the site's address was given, not the endpoint's
 
     try:
-        timeout = float(env.get("RTCAMP_ERP_TIMEOUT") or DEFAULT_TIMEOUT)
+        timeout = float(env.get("CREMA_ERP_TIMEOUT") or DEFAULT_TIMEOUT)
     except ValueError:
-        raise ValueError("RTCAMP_ERP_TIMEOUT must be a number of seconds") from None
+        raise ValueError("CREMA_ERP_TIMEOUT must be a number of seconds") from None
 
-    key, secret = env["RTCAMP_ERP_API_KEY"].strip(), env["RTCAMP_ERP_API_SECRET"].strip()
+    key, secret = env["CREMA_ERP_API_KEY"].strip(), env["CREMA_ERP_API_SECRET"].strip()
     return {"url": url, "authorization": f"token {key}:{secret}", "timeout": timeout}
 
 
@@ -113,7 +113,7 @@ def forward(message, settings: dict) -> dict | None:
             "Authorization": settings["authorization"],
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": f"rtcamp-erp-mcp/{VERSION}",
+            "User-Agent": f"crema-erp-mcp/{VERSION}",
         },
     )
     try:
@@ -131,7 +131,7 @@ def forward(message, settings: dict) -> dict | None:
             return None  # a notification, accepted with an empty HTTP 202
         if (reply := json_rpc_reply(body)) is not None:
             return reply
-        problem = f"{settings['url']} did not answer with MCP. Check RTCAMP_ERP_URL."
+        problem = f"{settings['url']} did not answer with MCP. Check CREMA_ERP_URL."
 
     log(problem)
     if request_id is None:
@@ -150,11 +150,11 @@ def json_rpc_reply(body: bytes) -> dict | None:
 def describe_http_error(status: int, body: bytes) -> str:
     """Explain a Frappe error reply, with a hint for the usual set-up mistakes."""
     if status == 401:
-        detail = "Check RTCAMP_ERP_API_KEY and RTCAMP_ERP_API_SECRET."
+        detail = "Check CREMA_ERP_API_KEY and CREMA_ERP_API_SECRET."
     elif status == 403:
         detail = server_message(body) or "Your user needs the Crema User role."
     elif status == 404 or (status == 417 and "Failed to get method" in server_message(body)):
-        detail = "Check RTCAMP_ERP_URL, and that the crema app is installed on that site."
+        detail = "Check CREMA_ERP_URL, and that the crema app is installed on that site."
     else:
         detail = server_message(body)
     return f"The ERP refused the request (HTTP {status}). {detail}".strip()
@@ -179,7 +179,7 @@ def write(message) -> None:
 
 
 def log(text: str) -> None:
-    print(f"rtcamp-erp-mcp: {text}", file=sys.stderr, flush=True)
+    print(f"crema-erp-mcp: {text}", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

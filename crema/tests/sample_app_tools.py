@@ -1,6 +1,6 @@
 """Stands in for another app's MCP tools, which that app would list in its hooks.py: plain functions,
-e.g. rtcamp_mcp_tools = ["crema.tests.sample_app_tools.open_todos", ...] for tools that only
-read and rtcamp_mcp_write_tools for tools that change data, and MCPTool classes, listed by module or
+e.g. crema_tools = ["crema.tests.sample_app_tools.open_todos", ...] for tools that only
+read and crema_write_tools for tools that change data, and MCPTool classes, listed by module or
 by class. See test_mcp.py and test_registry.py.
 """
 
@@ -73,7 +73,7 @@ def undocumented() -> dict:
     return {}
 
 
-# Tools as MCPTool classes. Listing this module in rtcamp_mcp_tools serves the classes marked with
+# Tools as MCPTool classes. Listing this module in crema_tools serves the classes marked with
 # @register; listing a class's own path serves that class, marked or not.
 
 

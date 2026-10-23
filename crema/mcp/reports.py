@@ -254,7 +254,7 @@ def _latest_run(report_name: str, filters: dict | None):
 def _prepare_job_id(report_name: str, filters: dict | None) -> str:
     """The same id for the same user, report and filters, so the job is queued only once."""
     key = "\n".join([frappe.session.user, report_name, process_filters_for_prepared_report(filters)])
-    return f"rtcamp_mcp_prepare_report_{hashlib.sha256(key.encode()).hexdigest()[:32]}"
+    return f"crema_prepare_report_{hashlib.sha256(key.encode()).hexdigest()[:32]}"
 
 
 def get_report_filters(report_name: str) -> tuple[list[dict], bool]:

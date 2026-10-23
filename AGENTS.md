@@ -268,14 +268,14 @@ the AI calls.
   tool does and what each argument takes, in a line or two; put how and when to use it in the
   guide for its topic (`crema/mcp_skills/`). Leave out what the server checks and explains
   when it refuses a call, such as permissions, limits and caps.
-- **Other apps' tools** come from their `rtcamp_mcp_tools` and `rtcamp_mcp_write_tools` hooks:
+- **Other apps' tools** come from their `crema_tools` and `crema_write_tools` hooks:
   modules, single classes, or plain functions (which apps such as next_pms use, so they need not
   import this app). Keep all three working. This app's own tools load first, so no app can replace
   one.
 - **Redis keys that hold state, not cache, must survive `bench clear-cache`.** `frappe.clear_cache()`
   deletes every key of the site except those matching `persistent_cache_keys` in `hooks.py`. Keep
-  such keys under a prefix listed there, as pending confirmations (`rtcamp_mcp:confirmation:`) and
-  plans (`rtcamp_mcp:plan:`) are. Leave real caches out, such as `rtcamp_mcp:registry_version`,
+  such keys under a prefix listed there, as pending confirmations (`crema:confirmation:`) and
+  plans (`crema:plan:`) are. Leave real caches out, such as `crema:registry_version`,
   whose clearing makes every worker load the tools again.
 - **The registry is cached per site in each worker**, and reloaded when the site's hooks change or
   when `bump_registry_version()` changes the version in Redis. Call it whenever something that
@@ -315,11 +315,11 @@ the AI calls.
 ## Rules for skills
 
 - **Skills are data, edited in Desk** (`Crema Skill`, `mcp/skills.py`). Standard ones are `.md` files
-  in the folders apps list in `rtcamp_mcp_skills`; the sync never overwrites a customised skill,
+  in the folders apps list in `crema_skills`; the sync never overwrites a customised skill,
   and never changes whether an existing one is enabled or who gets it.
 - **Standard skills stay generic:** how to use the tools, for any DocType, short, and adding what
   the tool descriptions don't already say. Rules for particular DocTypes or business processes
-  belong in Desk, or in the app that owns them (through its own `rtcamp_mcp_skills` folder).
+  belong in Desk, or in the app that owns them (through its own `crema_skills` folder).
   A guide's description says when to use it ("Use when..."): it is all the AI sees until it calls
   `get_skill`.
 - **Split a long guide into parts rather than growing it.** A part is a Resource skill whose

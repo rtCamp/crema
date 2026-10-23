@@ -36,19 +36,19 @@ API_KEY_HEADER = "X-API-Key"
 API_SECRET_HEADER = "X-API-Secret"
 
 # The hooks in which other apps list their MCP tools, by dotted path: modules of MCPTool classes,
-# single classes, or plain functions, e.g. rtcamp_mcp_tools = ["my_app.mcp.tools"] in their
+# single classes, or plain functions, e.g. crema_tools = ["my_app.mcp.tools"] in their
 # hooks.py. Plain functions in the second one change data. See mcp/registry.py.
-APP_TOOLS_HOOK = "rtcamp_mcp_tools"
-APP_WRITE_TOOLS_HOOK = "rtcamp_mcp_write_tools"
+APP_TOOLS_HOOK = "crema_tools"
+APP_WRITE_TOOLS_HOOK = "crema_write_tools"
 
 # Skills: what the AI is told, served as server instructions, resources and prompts (mcp/skills.py).
 SKILL_DOCTYPE = "Crema Skill"
 SKILL_TYPES = ("Server Instructions", "Resource", "Prompt")
 # The hook in which apps list folders of standard skills, as .md files, by path from the app's
-# folder, e.g. rtcamp_mcp_skills = ["my_app/mcp_skills"]. Migrate syncs them to Crema Skill.
-APP_SKILLS_HOOK = "rtcamp_mcp_skills"
+# folder, e.g. crema_skills = ["my_app/mcp_skills"]. Migrate syncs them to Crema Skill.
+APP_SKILLS_HOOK = "crema_skills"
 # A resource is served at SKILL_URI_PREFIX + its slug.
-SKILL_URI_PREFIX = "erp://rtcamp/skills/"
+SKILL_URI_PREFIX = "erp://crema/skills/"
 # Most a skill's content may hold, and all enabled server instructions together, in bytes.
 MAX_SKILL_BYTES = 32 * 1024
 # Most a resource's or prompt's description may hold, in characters: the server instructions list
@@ -71,10 +71,10 @@ SETUP_SECTION_DOCTYPE = "Crema Setup Section"
 
 # The approval card: the MCP Apps view in which the user confirms a change in the chat, which the
 # tools that change data name (see crema/mcp/card.py).
-APPROVAL_CARD_URI = "ui://rtcamp/record-approval"
+APPROVAL_CARD_URI = "ui://crema/record-approval"
 # The plan view: the MCP Apps view in which a consultant reviews and applies a setup plan, which the
 # planner's tools name (see crema/mcp/plan_view.py).
-SETUP_PLAN_VIEW_URI = "ui://rtcamp/setup-plan"
+SETUP_PLAN_VIEW_URI = "ui://crema/setup-plan"
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
 # The key of what a tool returns only for its view: it goes in the result's structured content,
 # which MCP Apps clients give the view but not the model, and is left out of the text the model reads

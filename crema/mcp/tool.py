@@ -1,6 +1,6 @@
 """
 MCP tools as classes: subclass MCPTool, mark the class with @register, and list its module in the
-rtcamp_mcp_tools hook (see registry.py).
+crema_tools hook (see registry.py).
 
     @register
     class OpenTodos(MCPTool):
@@ -173,7 +173,7 @@ class MCPTool:
 def register(cls: type[MCPTool]) -> type[MCPTool]:
     """Mark an MCPTool subclass as a tool of the module that defines it.
 
-    The registry takes the marked classes of each module listed in the rtcamp_mcp_tools hook, so
+    The registry takes the marked classes of each module listed in the crema_tools hook, so
     helper classes in the same module are never served. Registering a class again, as a module
     reload does, replaces it.
     """

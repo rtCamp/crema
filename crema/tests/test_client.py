@@ -1,4 +1,4 @@
-"""The local launcher (public/client/rtcamp_erp_mcp.py), run against a stub of the ERP endpoint."""
+"""The local launcher (public/client/crema_erp_mcp.py), run against a stub of the ERP endpoint."""
 
 import importlib.util
 import json
@@ -15,8 +15,8 @@ from frappe.tests import UnitTestCase
 
 import crema
 
-CLIENT = Path(crema.__file__).parent / "public" / "client" / "rtcamp_erp_mcp.py"
-_spec = importlib.util.spec_from_file_location("rtcamp_erp_mcp", CLIENT)
+CLIENT = Path(crema.__file__).parent / "public" / "client" / "crema_erp_mcp.py"
+_spec = importlib.util.spec_from_file_location("crema_erp_mcp", CLIENT)
 client = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(client)
 
@@ -59,9 +59,9 @@ class TestClient(UnitTestCase):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), StubERP)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.env = {
-            "RTCAMP_ERP_URL": f"http://127.0.0.1:{cls.server.server_port}/",
-            "RTCAMP_ERP_API_KEY": "key",
-            "RTCAMP_ERP_API_SECRET": "secret",
+            "CREMA_ERP_URL": f"http://127.0.0.1:{cls.server.server_port}/",
+            "CREMA_ERP_API_KEY": "key",
+            "CREMA_ERP_API_SECRET": "secret",
         }
         cls.settings = client.read_settings(cls.env)
 
@@ -80,23 +80,23 @@ class TestClient(UnitTestCase):
             return client.forward(message, settings or self.settings)
 
     def test_settings_come_from_the_environment(self):
-        self.assertEqual(self.settings["url"], f"{self.env['RTCAMP_ERP_URL'].rstrip('/')}{client.ENDPOINT}")
+        self.assertEqual(self.settings["url"], f"{self.env['CREMA_ERP_URL'].rstrip('/')}{client.ENDPOINT}")
         self.assertEqual(self.settings["authorization"], "token key:secret")
         self.assertEqual(self.settings["timeout"], client.DEFAULT_TIMEOUT)
 
         endpoint = f"https://erp.example.com{client.ENDPOINT}"
-        settings = client.read_settings({**self.env, "RTCAMP_ERP_URL": endpoint, "RTCAMP_ERP_TIMEOUT": "30"})
+        settings = client.read_settings({**self.env, "CREMA_ERP_URL": endpoint, "CREMA_ERP_TIMEOUT": "30"})
         self.assertEqual(settings["url"], endpoint)
         self.assertEqual(settings["timeout"], 30)
         method_url = "https://erp.example.com/api/method/crema.mcp.handle_mcp"
-        self.assertEqual(client.read_settings({**self.env, "RTCAMP_ERP_URL": method_url})["url"], method_url)
+        self.assertEqual(client.read_settings({**self.env, "CREMA_ERP_URL": method_url})["url"], method_url)
 
-        with self.assertRaisesRegex(ValueError, "RTCAMP_ERP_API_KEY, RTCAMP_ERP_API_SECRET"):
-            client.read_settings({"RTCAMP_ERP_URL": "https://erp.example.com", "RTCAMP_ERP_API_KEY": " "})
+        with self.assertRaisesRegex(ValueError, "CREMA_ERP_API_KEY, CREMA_ERP_API_SECRET"):
+            client.read_settings({"CREMA_ERP_URL": "https://erp.example.com", "CREMA_ERP_API_KEY": " "})
         with self.assertRaisesRegex(ValueError, "https://"):
-            client.read_settings({**self.env, "RTCAMP_ERP_URL": "erp.example.com"})
-        with self.assertRaisesRegex(ValueError, "RTCAMP_ERP_TIMEOUT"):
-            client.read_settings({**self.env, "RTCAMP_ERP_TIMEOUT": "soon"})
+            client.read_settings({**self.env, "CREMA_ERP_URL": "erp.example.com"})
+        with self.assertRaisesRegex(ValueError, "CREMA_ERP_TIMEOUT"):
+            client.read_settings({**self.env, "CREMA_ERP_TIMEOUT": "soon"})
 
     def test_requests_are_posted_with_the_api_key(self):
         reply = self.forward({"jsonrpc": "2.0", "id": 7, "method": "tools/list"})
@@ -121,9 +121,9 @@ class TestClient(UnitTestCase):
 
     def test_refusals_become_errors_that_say_what_to_fix(self):
         for status, body, expected in (
-            (401, json.dumps({"exc_type": "AuthenticationError"}), "Check RTCAMP_ERP_API_KEY"),
+            (401, json.dumps({"exc_type": "AuthenticationError"}), "Check CREMA_ERP_API_KEY"),
             (403, frappe_error("The 'Crema User' role is <b>required</b>."), "The 'Crema User' role is required."),
-            (417, frappe_error("Failed to get method for command x"), "Check RTCAMP_ERP_URL"),
+            (417, frappe_error("Failed to get method for command x"), "Check CREMA_ERP_URL"),
             (502, "<html>Bad Gateway</html>", "HTTP 502"),
         ):
             StubERP.reply = (status, body)
@@ -139,7 +139,7 @@ class TestClient(UnitTestCase):
         self.assertIn("did not answer with MCP", reply["error"]["message"])
 
     def test_an_unreachable_erp_is_reported(self):
-        closed = client.read_settings({**self.env, "RTCAMP_ERP_URL": "http://127.0.0.1:9"})
+        closed = client.read_settings({**self.env, "CREMA_ERP_URL": "http://127.0.0.1:9"})
         reply = self.forward({"jsonrpc": "2.0", "id": 4, "method": "ping"}, closed)
         self.assertIn("Could not reach the ERP at http://127.0.0.1:9", reply["error"]["message"])
         self.assertIsNone(self.forward({"jsonrpc": "2.0", "method": "notifications/initialized"}, closed))
@@ -169,7 +169,7 @@ class TestClient(UnitTestCase):
         self.assertEqual(sorted(str(reply["id"]) for reply in batch), ["2", "b"])
 
     def test_the_script_stops_when_settings_are_missing(self):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("RTCAMP_ERP_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CREMA_ERP_")}
         run = subprocess.run([sys.executable, str(CLIENT)], input="", capture_output=True, text=True, env=env)
         self.assertEqual(run.returncode, 1)
-        self.assertIn("set RTCAMP_ERP_URL, RTCAMP_ERP_API_KEY, RTCAMP_ERP_API_SECRET", run.stderr)
+        self.assertIn("set CREMA_ERP_URL, CREMA_ERP_API_KEY, CREMA_ERP_API_SECRET", run.stderr)

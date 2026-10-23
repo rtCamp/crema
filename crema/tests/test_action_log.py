@@ -82,7 +82,7 @@ class TestActionLogClient(IntegrationTestCase):
         frappe.get_doc(
             {
                 "doctype": "OAuth Bearer Token",
-                "access_token": "rtcamp-mcp-test-token",
+                "access_token": "crema-test-token",
                 "client": client.name,
                 "user": "Administrator",
                 "scopes": "all",
@@ -91,7 +91,7 @@ class TestActionLogClient(IntegrationTestCase):
             }
         ).insert(ignore_permissions=True)
 
-        with request_headers({"Authorization": "Bearer rtcamp-mcp-test-token"}):
+        with request_headers({"Authorization": "Bearer crema-test-token"}):
             self.assertEqual(call_client(), ("crema test client", client.name))
         with request_headers({"Authorization": "Bearer unknown"}):
             self.assertEqual(call_client(), ("OAuth", None))

@@ -166,7 +166,7 @@ def tool_names(server: MCPServer) -> set[str]:
 @contextmanager
 def hooked_tools(*names: str, write: tuple[str, ...] = ()):
     """Have get_server load the tools afresh, as if the site's apps listed these paths in
-    sample_app_tools in their rtcamp_mcp_tools hook, and those in `write` in rtcamp_mcp_write_tools.
+    sample_app_tools in their crema_tools hook, and those in `write` in crema_write_tools.
     An empty name stands for the module itself."""
     paths = {
         APP_TOOLS_HOOK: [f"{SAMPLE_APP_TOOLS}.{name}".rstrip(".") for name in names],
