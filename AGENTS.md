@@ -1,4 +1,4 @@
-Development guidelines for crema, for people and for coding agents (Claude Code, Codex,
+Development guidelines for Crema, for people and for coding agents (Claude Code, Codex,
 Cursor). The first part is rtCamp's Core Development Standards; the second covers what is specific
 to this app. [README.md](README.md) covers what the app does and how to set it up.
 
@@ -128,9 +128,9 @@ to this app. [README.md](README.md) covers what the app does and how to set it u
   2. **Unauthenticated user:** Verify that unauthenticated users cannot access or modify protected data.
   3. **User permissions:** Verify that when user-level permissions are configured, the user cannot access data beyond the scope defined by those permissions.
 
-# rtCamp MCP
+# Crema
 
-crema exposes the rtCamp ERP to AI clients over MCP, as the signed-in user, with that user's
+Crema exposes the ERP to AI clients over MCP, as the signed-in user, with that user's
 permissions. It implements the MCP server itself (`crema/mcp/server.py`); it does not use
 frappe-mcp or any MCP SDK, and must not start to.
 

@@ -1,4 +1,4 @@
-"""crema's own write tools: only users with the Crema Write User role get or may call them, and
+"""Crema's own write tools: only users with the Crema Write User role get or may call them, and
 Frappe's own permission checks then apply, as on the desk.
 
 Each call commits, so the fixtures are committed in setUpClass and deleted by a class cleanup.

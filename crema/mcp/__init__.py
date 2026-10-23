@@ -1,5 +1,5 @@
 """
-rtCamp MCP server.
+Crema MCP server.
 
 Endpoint: /api/method/crema.mcp.handle_mcp, also served at /mcp (see endpoint.py)
 

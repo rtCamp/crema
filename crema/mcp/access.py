@@ -48,7 +48,7 @@ def check_mcp_access(user: str | None = None) -> None:
     if user == "Guest":
         # 401 rather than 403, so MCP clients start OAuth sign-in. When OAuth Settings publish the
         # protected-resource metadata, Frappe adds the header that tells them where to sign in.
-        frappe.throw(_("Login is required to use the rtCamp MCP server."), frappe.AuthenticationError)
+        frappe.throw(_("Login is required to use the Crema MCP server."), frappe.AuthenticationError)
 
     # Exempt explicitly, as `frappe.only_for` does, rather than relying on Administrator's
     # cached role list, which predates the Crema User role on sites that installed the app later.
@@ -60,7 +60,7 @@ def check_mcp_access(user: str | None = None) -> None:
 
     if MCP_USER_ROLE not in frappe.get_roles(user):
         frappe.throw(
-            _("The '{0}' role is required to use the rtCamp MCP server.").format(MCP_USER_ROLE),
+            _("The '{0}' role is required to use the Crema MCP server.").format(MCP_USER_ROLE),
             frappe.PermissionError,
         )
 
@@ -145,7 +145,7 @@ def read_only_transaction() -> Iterator[None]:
             yield
     except frappe.InReadOnlyMode:
         frappe.throw(
-            _("The rtCamp MCP server is read-only; this request tried to modify data."),
+            _("The Crema MCP server is read-only; this request tried to modify data."),
             frappe.PermissionError,
         )
     finally:

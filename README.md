@@ -1,4 +1,4 @@
-# rtCamp MCP
+# Crema
 
 Lets an AI assistant in Claude, VS Code, Cursor or another [MCP](https://modelcontextprotocol.io) client work with the ERP. The assistant works as you: it sees only what you can see in the ERP, and does only what you could do there yourself.
 

@@ -1,7 +1,7 @@
 app_name = "crema"
-app_title = "rtCamp MCP"
+app_title = "Crema"
 app_publisher = "rtCamp"
-app_description = "rtCamp MCP app for Frappe."
+app_description = "Crema MCP app for Frappe."
 app_email = "frappe@rtcamp.com"
 app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 
@@ -16,7 +16,7 @@ required_apps = []
 # 	{
 # 		"name": "crema",
 # 		"logo": "/assets/crema/logo.png",
-# 		"title": "rtCamp MCP",
+# 		"title": "Crema",
 # 		"route": "/crema",
 # 		"has_permission": "crema.api.permission.has_app_permission"
 # 	}

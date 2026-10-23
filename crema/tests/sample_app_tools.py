@@ -65,7 +65,7 @@ class AddTodoThenFail(AddTodo):
 
 
 def get_document(doctype: str, name: str) -> dict:
-    """Has the name of one of crema's own tools, so it must not replace it."""
+    """Has the name of one of Crema's own tools, so it must not replace it."""
     return {"doctype": doctype, "name": name}
 
 
