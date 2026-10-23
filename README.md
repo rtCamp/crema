@@ -15,7 +15,7 @@ Admins decide who may use it and what the assistant may read or change, and ever
 
 ```bash
 bench get-app <repository-url>
-bench --site <site> install-app rtcamp_mcp
+bench --site <site> install-app crema
 ```
 
 The app needs only Frappe. On a site with ERPNext or Frappe HR, the assistant also knows each user's company, currency, fiscal year and employee.
@@ -66,7 +66,7 @@ In VS Code, use `"servers"` in place of `"mcpServers"`.
   "mcpServers": {
     "rtcamp-erp": {
       "command": "uv",
-      "args": ["run", "https://<site>/assets/rtcamp_mcp/client/rtcamp_erp_mcp.py"],
+      "args": ["run", "https://<site>/assets/crema/client/rtcamp_erp_mcp.py"],
       "env": {
         "RTCAMP_ERP_URL": "https://<site>",
         "RTCAMP_ERP_API_KEY": "<api_key>",
@@ -84,7 +84,7 @@ In VS Code, use `"servers"` in place of `"mcpServers"`.
 | 401 "Login is required" | Send the key and secret with the header names above, or run `migrate` after deploying the app |
 | 401, another message | The key, secret or sign-in is wrong or has expired, or the user is disabled |
 | 403 "The 'Crema User' role is required" | Give the user the Crema User role |
-| 403 "Access not allowed for this URL" | The site blocks endpoints for Helpdesk: add `rtcamp_mcp.mcp.handle_mcp` to `allowed_custom_endpoints` |
+| 403 "Access not allowed for this URL" | The site blocks endpoints for Helpdesk: add `crema.mcp.handle_mcp` to `allowed_custom_endpoints` |
 | 404 or 417 | Check the address, that the app is installed on the site, and run `migrate` |
 
 ## Using it
@@ -216,8 +216,8 @@ import frappe
 from frappe import _
 from frappe.utils import get_url_to_form
 
-from rtcamp_mcp.mcp.preview import make_preview, record_preview
-from rtcamp_mcp.mcp.tool import MCPTool, register
+from crema.mcp.preview import make_preview, record_preview
+from crema.mcp.tool import MCPTool, register
 
 
 @register
@@ -271,7 +271,7 @@ Log time daily, against the project's tasks.
 ### Working on this app
 
 ```bash
-bench --site <site> run-tests --app rtcamp_mcp
+bench --site <site> run-tests --app crema
 ```
 
 Lint with ruff, using the settings in `pyproject.toml`. How the app is built, and the rules for changing it, are in [AGENTS.md](AGENTS.md).

@@ -1,5 +1,5 @@
 [project]
-name = "rtcamp_mcp"
+name = "crema"
 authors = [{ name = "rtCamp", email = "frappe@rtcamp.com" }]
 description = "rtCamp MCP app for Frappe."
 requires-python = ">=3.14"
@@ -31,7 +31,7 @@ line-length = 120
 # `except (A, B):` (3.14-only syntax), which pre-commit's check-ast fails on when it runs on 3.13.
 target-version = "py313"
 # The launcher runs on users' machines, not in the bench, so it must stay Python 3.9 compatible.
-per-file-target-version = { "rtcamp_mcp/public/client/*.py" = "py39" }
+per-file-target-version = { "crema/public/client/*.py" = "py39" }
 
 exclude = [
     "**/doctype/*/boilerplate/*.py", # boilerplate are template strings, not valid python
