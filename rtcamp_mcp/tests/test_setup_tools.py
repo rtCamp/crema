@@ -312,11 +312,30 @@ class TestSetupTools(IntegrationTestCase):
             step("S-01", "Orders", "Custom Field", field("Setup PO Date", insert_after="remarks")),
             step("S-02", "Templates", "Client Script", script(right)),
             step("S-03", "Templates", "Property Setter", setter("custom_setup_po_date")),
+            # A field may fetch one of the linked DocType's standard fields.
+            step(
+                "S-04",
+                "Follow-ups",
+                "Custom Field",
+                create(
+                    "Custom Field",
+                    dt=ORDER,
+                    label="Setup Previous Order",
+                    fieldtype="Data",
+                    fetch_from="previous_order.name",
+                ),
+            ),
         ]
         plan["title"] = f"{PLAN_TITLE} fields"
         preview = self.ask("save_setup_plan", **plan, steps=steps)
         [added] = [table for table in preview["preview"]["tables"] if table["label"] == "Fields it adds"]
-        self.assertEqual(added["rows"], [["S-01", ORDER, "custom_setup_po_date", "Setup PO Date"]])
+        self.assertEqual(
+            added["rows"],
+            [
+                ["S-01", ORDER, "custom_setup_po_date", "Setup PO Date"],
+                ["S-04", ORDER, "custom_setup_previous_order", "Setup Previous Order"],
+            ],
+        )
         # The plan view shows it with the change.
         [change] = preview["view_only"]["draft"]["sections"][0]["steps"][0]["changes"]
         self.assertEqual(change["fieldname"], "custom_setup_po_date")

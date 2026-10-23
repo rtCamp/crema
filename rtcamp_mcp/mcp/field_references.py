@@ -161,9 +161,10 @@ def field_problems(tool: str, arguments: dict, fields: PlanFields) -> list[str]:
         for name in _named_by_properties(doctype, values):
             if name not in own_fields and name not in problems:
                 problems[name] = _unknown(name, about, own_fields, fields)
-        for name, target in _fetched(about, values, fields):
-            if name not in field_names(target, fields) and name not in problems:
-                problems[name] = _unknown(name, [target], field_names(target, fields), fields)
+        for name, target, standard in _fetched(about, values):
+            known = field_names(target, fields) | (set(default_fields) if standard else set())
+            if name not in known and name not in problems:
+                problems[name] = _unknown(name, [target], known, fields)
         for name in _named_in_code(texts):
             if name not in all_fields and name not in problems:
                 problems[name] = _unknown(name, about, all_fields, fields)
@@ -226,19 +227,21 @@ def _named_by_properties(doctype: str, values: dict) -> list[str]:
     return [name for name in names if isinstance(name, str) and name]
 
 
-def _fetched(doctypes: list[str], values: dict, fields: PlanFields) -> list[tuple[str, str]]:
-    """The fields fetch_from names, link_field.field, each with the DocType it must be of: the
-    link field of the change's DocTypes, and the field of the DocType it links to, when known."""
+def _fetched(doctypes: list[str], values: dict) -> list[tuple[str, str, bool]]:
+    """The fields fetch_from names, link_field.field, each with the DocType it must be of and
+    whether it may be one of that DocType's standard fields, such as name or owner: the link field
+    of the change's DocTypes, which may not, and the field of the DocType it links to, when known,
+    which may."""
     fetch_from = values.get("fetch_from")
     if values.get("property") == "fetch_from":
         fetch_from = values.get("value")
     if not isinstance(fetch_from, str) or "." not in fetch_from:
         return []
     link, fetched = (part.strip() for part in fetch_from.split(".", 1))
-    names = [(link, doctype) for doctype in doctypes[:1]]
+    names = [(link, doctype, False) for doctype in doctypes[:1]]
     df = frappe.get_meta(doctypes[0]).get_field(link) if doctypes else None
     if df and df.fieldtype == "Link" and df.options:
-        names.append((fetched, df.options))
+        names.append((fetched, df.options, True))
     return names
 
 
