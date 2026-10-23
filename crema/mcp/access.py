@@ -6,7 +6,8 @@ runs inside `read_only_transaction`, so the database rejects any write the tool 
 of any other kind, which only users who may write get (see `can_write`), runs in a transaction of
 its own, rolled back if the tool fails, and only once the user has confirmed its preview (see
 confirm.py). Both stop any single query that runs longer than the max_statement_seconds setting.
-The planner's tools are served only to users who may use the planner (see `may_use_planner`).
+The planner's tools are served only to users who may use the planner (see `may_use_planner`), and
+a tool an admin has switched off in Crema Settings to no one (see `check_tool_enabled`).
 Each call, whatever came of it, is logged in the Crema Action Log (see log.py).
 """
 
@@ -17,6 +18,7 @@ from contextlib import contextmanager
 
 import frappe
 from frappe import _
+from frappe.permissions import get_role_permissions
 from frappe.utils import strip_html
 from jsonschema import ValidationError as SchemaValidationError
 from jsonschema import validate
@@ -29,9 +31,19 @@ from crema.mcp.confirm import (
     request_confirmation,
     token_schema,
 )
-from crema.mcp.log import CONFIRMATION, FRAPPE_PERMISSION, PLANNER, SUCCESS, WRITE_ACCESS, Call, log_call
+from crema.mcp.log import (
+    CONFIRMATION,
+    FRAPPE_PERMISSION,
+    PLANNER,
+    SUCCESS,
+    TOOL,
+    WRITE_ACCESS,
+    Call,
+    current_call,
+    log_call,
+)
 from crema.mcp.server import Tool
-from crema.mcp.settings import get_setting, planner_enabled
+from crema.mcp.settings import disabled_tools, get_setting, planner_enabled, writes_paused
 from crema.mcp.tool import MCPTool
 from crema.utils.contants import CHANGE_ID, MCP_PLANNER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
 
@@ -77,9 +89,10 @@ def can_write(user: str | None = None) -> bool:
     User role. Administrator needs neither.
 
     Users with just the Crema User role can only read, and the Crema Write User role alone grants
-    nothing. Either way, the user's own permissions decide what they may create or change.
+    nothing. Either way, the user's own permissions decide what they may create or change. While an
+    admin has paused writes in Crema Settings, no one may, Administrator included.
     """
-    return has_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, user=user)
+    return not writes_paused() and has_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, user=user)
 
 
 def not_allowed_to_write() -> str:
@@ -101,6 +114,23 @@ def not_allowed_to_plan() -> str:
     return _("You are not allowed to use the planner through the AI assistant.")
 
 
+def tool_enabled(name: str) -> bool:
+    """Whether the tool `name` is served: unless an admin has switched it off in Crema Settings."""
+    return name not in disabled_tools()
+
+
+def check_tool_enabled(tool: MCPTool) -> None:
+    """Refuse `tool` if an admin has switched it off: a call of it, or a step of a plan that calls
+    it. The call being run is logged as Denied at the Tool gate."""
+    if tool_enabled(tool.name):
+        return
+    if call := current_call():
+        call.gate = TOOL
+    frappe.throw(
+        _("You are not allowed to use {0} through the AI assistant.").format(tool.name), frappe.PermissionError
+    )
+
+
 def whitelist_for_roles(*roles: str, methods: list[str] | None = None) -> Callable:
     """`frappe.whitelist` for an HTTP endpoint that only users with every one of `roles` may call.
 
@@ -118,6 +148,47 @@ def whitelist_for_roles(*roles: str, methods: list[str] | None = None) -> Callab
 
         endpoint = frappe.whitelist(methods=methods)(gated)
         endpoint.required_roles = roles
+        return endpoint
+
+    return decorator
+
+
+def has_permissions(*permissions: tuple[str, str], user: str | None = None) -> bool:
+    """Whether `user` has every one of `permissions`, as (DocType, permission type) pairs, on the
+    DocType as a whole (see has_doctype_permission)."""
+    return all(has_doctype_permission(doctype, ptype, user=user) for doctype, ptype in permissions)
+
+
+def has_doctype_permission(doctype: str, ptype: str, user: str | None = None) -> bool:
+    """Whether `user`'s roles give them `ptype` on `doctype` as a whole, as the Role Permission
+    Manager sets it. Unlike frappe.has_permission without a record, records shared with the user
+    don't count, since every user's own User record is shared with them, and neither does a
+    permission only on the records they own (If Owner)."""
+    permissions = get_role_permissions(doctype, user=user)
+    return bool(permissions.get(ptype)) and ptype not in (permissions.get("if_owner") or {})
+
+
+def whitelist_for_permission(*permissions: tuple[str, str], methods: list[str] | None = None) -> Callable:
+    """`frappe.whitelist` for an HTTP endpoint that only users with every one of `permissions`, as
+    (DocType, permission type) pairs such as ("Crema Settings", "write"), may call: the admin
+    console's (crema/api/console/), which follow the DocTypes they show rather than Crema's roles.
+    The permissions are on the DocType as a whole (see has_doctype_permission); what the endpoint
+    reads is then limited to the records the user may read.
+
+    Anyone else gets HTTP 403 before the endpoint runs, and guests are refused by frappe.whitelist
+    itself. The endpoint keeps the permissions as `required_permissions`, so a test can check that
+    every endpoint of the app is gated.
+    """
+
+    def decorator(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def gated(*args, **kwargs):
+            if not has_permissions(*permissions):
+                frappe.throw(_("You are not allowed to do this."), frappe.PermissionError)
+            return fn(*args, **kwargs)
+
+        endpoint = frappe.whitelist(methods=methods)(gated)
+        endpoint.required_permissions = permissions
         return endpoint
 
     return decorator
@@ -196,7 +267,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
     """`tool` as the server offers it, with every call guarded.
 
     Each call is re-authorised (for a tool that changes data, `can_write` as well, and for one of
-    the planner's, `may_use_planner`), validated
+    the planner's, `may_use_planner`), refused if an admin has switched the tool off, validated
     against the input schema, which allows no other arguments, and logged in the Crema Action Log,
     with the gate that refused it if one did (but for the successful calls of a tool that turns
     off MCPTool.log_success). A read tool runs inside `read_only_transaction`, on
@@ -223,6 +294,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
         outer_call, frappe.flags.mcp_call = frappe.flags.get("mcp_call"), call
         try:
             check_mcp_access()
+            check_tool_enabled(tool)
             if tool.writes:
                 call.gate = WRITE_ACCESS
                 if not can_write():

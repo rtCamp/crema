@@ -14,7 +14,7 @@ from frappe.utils import now
 
 from crema.install import create_mcp_roles
 from crema.mcp import tool as tool_module
-from crema.mcp.access import may_use_planner
+from crema.mcp.access import can_write, may_use_planner
 from crema.mcp.plans import step_tools
 from crema.mcp.registry import REGISTRY_VERSION_KEY, bump_registry_version, get_server
 from crema.mcp.tool import KINDS, MCPTool, check_tool, function_tool, register, registered_in
@@ -30,8 +30,10 @@ from crema.tests.test_mcp import (
     hooked_tools,
     last_call_log,
     make_user,
+    mcp_settings,
     rpc,
     tool_names,
+    tools_switched_off,
 )
 from crema.utils.contants import (
     APP_TOOLS_HOOK,
@@ -376,3 +378,47 @@ class TestRegistry(IntegrationTestCase):
         finally:
             frappe.db.rollback()
             frappe.clear_document_cache(SETTINGS_DOCTYPE, SETTINGS_DOCTYPE)
+
+    # Pausing writes and switching tools off
+
+    def test_while_writes_are_paused_no_one_gets_the_tools_that_change_data(self):
+        with hooked_tools(), planner_on(False):  # this app's tools alone, the planner's left out
+            for user in (WRITER, "Administrator"):
+                frappe.set_user(user)
+                self.assertTrue(can_write())
+                self.assertLessEqual(WRITE_TOOLS, tool_names(get_server()))
+                with mcp_settings(pause_writes=1):
+                    self.assertFalse(can_write())
+                    self.assertEqual(tool_names(get_server()), TOOLS)
+
+    def test_a_write_call_is_refused_while_writes_are_paused(self):
+        frappe.set_user(WRITER)
+        server = get_server()  # served before the pause
+        with mcp_settings(pause_writes=1):
+            refused = call_tool("create_document", server=server, doctype="ToDo", values={"description": "paused"})
+        self.assertIn("not allowed to create or change records", refused["content"][0]["text"])
+        logged = last_call_log(WRITER)
+        self.assertEqual(
+            (logged["tool"], logged["result"], logged["gate"]), ("create_document", "Denied", "Write access")
+        )
+        # Reads go on as before.
+        with mcp_settings(pause_writes=1):
+            self.assertFalse(call_tool("get_current_user", server=server).get("isError"))
+
+    def test_a_tool_switched_off_is_served_to_no_one(self):
+        for user in (READER, WRITER, "Administrator"):
+            frappe.set_user(user)
+            with tools_switched_off("get_current_user", "create_document"):
+                served = tool_names(get_server())
+            self.assertFalse({"get_current_user", "create_document"} & served, user)
+            self.assertIn("get_current_user", tool_names(get_server()))
+
+    def test_a_call_to_a_tool_switched_off_is_refused(self):
+        frappe.set_user(WRITER)
+        server = get_server()  # served before it was switched off
+        with tools_switched_off("get_current_user"):
+            refused = call_tool("get_current_user", server=server)
+        self.assertIn("not allowed to use get_current_user", refused["content"][0]["text"])
+        logged = last_call_log(WRITER)
+        self.assertEqual((logged["tool"], logged["result"], logged["gate"]), ("get_current_user", "Denied", "Tool"))
+        self.assertFalse(call_tool("get_current_user", server=server).get("isError"))

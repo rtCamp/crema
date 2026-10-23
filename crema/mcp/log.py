@@ -33,9 +33,11 @@ from crema.utils.contants import ACTION_LOG_DOCTYPE, API_KEY_HEADER
 
 SUCCESS, PREVIEW, DENIED, ERROR = "Success", "Preview", "Denied", "Error"
 # The gates a call passes, in order. A call refused at one is logged as Denied, with its name. Only
-# the planner's tools pass the Planner gate (see access.may_use_planner).
-MCP_ACCESS, WRITE_ACCESS, PLANNER, CONFIRMATION, FRAPPE_PERMISSION = (
+# the planner's tools pass the Planner gate (see access.may_use_planner). The Tool gate refuses a tool
+# an admin has switched off in Crema Settings (see access.check_tool_enabled).
+MCP_ACCESS, TOOL, WRITE_ACCESS, PLANNER, CONFIRMATION, FRAPPE_PERMISSION = (
     "MCP access",
+    "Tool",
     "Write access",
     "Planner",
     "Confirmation",

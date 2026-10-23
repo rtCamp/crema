@@ -21,7 +21,13 @@ from werkzeug.wrappers import Request, Response
 import crema
 from crema.install import create_mcp_roles
 from crema.mcp import handle_mcp
-from crema.mcp.access import check_mcp_access, read_only_transaction, whitelist_for_roles
+from crema.mcp import settings as settings_module
+from crema.mcp.access import (
+    check_mcp_access,
+    read_only_transaction,
+    whitelist_for_permission,
+    whitelist_for_roles,
+)
 from crema.mcp.registry import build_server, get_server, load_tools
 from crema.mcp.server import MCPServer
 from crema.mcp.skills import load_skills
@@ -336,6 +342,8 @@ class TestMCP(IntegrationTestCase):
         self.assertIn("permission", self.tool_error("get_document", doctype="ToDo", name=self.admin_todo))
 
     def test_every_endpoint_of_the_app_is_gated_by_role(self):
+        # Gated by Crema's roles (whitelist_for_roles), or, for the admin console's, by permissions on
+        # the DocTypes it shows (whitelist_for_permission).
         # The two endpoints that can't require a role, because they answer before anyone signs in.
         open_endpoints = {
             # OAuth clients register before sign-in; it is rate-limited (crema/mcp/oauth.py).
@@ -348,7 +356,8 @@ class TestMCP(IntegrationTestCase):
         self.assertTrue(open_endpoints <= set(endpoints), set(endpoints))
         for path, fn in endpoints.items():
             if path not in open_endpoints:
-                self.assertTrue(getattr(fn, "required_roles", None), f"{path} is not gated by role")
+                gated = getattr(fn, "required_roles", None) or getattr(fn, "required_permissions", None)
+                self.assertTrue(gated, f"{path} is not gated by role or permission")
 
     def test_an_endpoint_for_roles_refuses_everyone_else(self):
         @whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, methods=["POST"])
@@ -360,6 +369,19 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(WRITER)
         self.assertEqual(endpoint(), "ran")
         frappe.set_user(READER)  # Crema User alone: refused before the endpoint runs
+        self.assertRaises(frappe.PermissionError, endpoint)
+
+    def test_an_endpoint_for_permissions_refuses_everyone_else(self):
+        permissions = (("ToDo", "read"), ("Crema Settings", "write"))
+
+        @whitelist_for_permission(*permissions, methods=["POST"])
+        def endpoint() -> str:
+            return "ran"
+
+        self.assertIn(endpoint, frappe.whitelisted)
+        self.assertEqual(endpoint.required_permissions, permissions)
+        self.assertEqual(endpoint(), "ran")
+        frappe.set_user(WRITER)  # every permission is needed: refused before the endpoint runs
         self.assertRaises(frappe.PermissionError, endpoint)
 
     def test_clients_are_told_how_to_read(self):
@@ -799,6 +821,17 @@ def mcp_lists(**lists: list[dict]):
     return patch(
         "crema.mcp.settings.listed",
         side_effect=lambda fieldname: [frappe._dict(row) for row in lists.get(fieldname, ())],
+    )
+
+
+def tools_switched_off(*tools: str):
+    """Temporarily have these tools listed in Crema Settings' Disabled Tools (without saving them)."""
+    listed = settings_module.listed
+    return patch(
+        "crema.mcp.settings.listed",
+        side_effect=lambda fieldname: (
+            [frappe._dict(tool=tool) for tool in tools] if fieldname == "disabled_tools" else listed(fieldname)
+        ),
     )
 
 

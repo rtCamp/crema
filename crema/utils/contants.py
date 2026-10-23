@@ -114,6 +114,9 @@ PLAN_IDLE_MINUTES = 30
 # one import may create or update (see crema/mcp/imports.py).
 MAX_SECTION_CHANGES = 200
 MAX_IMPORT_ROWS = 500
+# Whether the AI may create or change data at all: an admin pauses it in Crema Settings, or in the
+# admin console, for every user at once (see access.can_write). Off until they do.
+PAUSE_WRITES = 0
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -125,6 +128,7 @@ SETTINGS_DEFAULTS = {
     "plan_idle_minutes": PLAN_IDLE_MINUTES,
     "max_section_changes": MAX_SECTION_CHANGES,
     "max_import_rows": MAX_IMPORT_ROWS,
+    "pause_writes": PAUSE_WRITES,
 }
 
 # How long one call applying a section of a setup plan runs before it stops, to be called again
@@ -154,6 +158,17 @@ SETTINGS_LIST_DEFAULTS = {
     ],
     "hidden_fields": [{"document_type": "User", "fieldname": "reset_password_key"}],
 }
+
+# The admin console: the page at CONSOLE_ROUTE (crema/www/crema.py) and its endpoints
+# (crema/api/console/). The overview covers up to CONSOLE_MAX_DAYS days, as many as the action log
+# keeps by default, and lists the CONSOLE_TOP_TOOLS most-called tools and the CONSOLE_RECENT_DENIALS
+# latest refusals. The tools screen counts each tool's calls over the last CONSOLE_TOOL_STATS_DAYS.
+CONSOLE_ROUTE = "/crema"
+CONSOLE_MAX_DAYS = ACTION_LOG_RETENTION_DAYS
+CONSOLE_DEFAULT_DAYS = 7
+CONSOLE_TOP_TOOLS = 5
+CONSOLE_RECENT_DENIALS = 5
+CONSOLE_TOOL_STATS_DAYS = 7
 
 # Background (prepared) reports that one user may have queued or running at once through the MCP.
 MAX_QUEUED_REPORT_RUNS = 3

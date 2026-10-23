@@ -40,7 +40,7 @@ import frappe
 from frappe import _
 from frappe.model import table_fields
 
-from crema.mcp.access import arguments_schema, check_arguments, with_message
+from crema.mcp.access import arguments_schema, check_arguments, check_tool_enabled, with_message
 from crema.mcp.changes import form_filled, left_out_note, set_form_filled_note
 from crema.mcp.confirm import confirmation_id
 from crema.mcp.log import current_call
@@ -209,6 +209,7 @@ def _plan_step(number: int, proposed: dict, tools: dict[str, MCPTool]) -> tuple[
     tool = tools.get(proposed["tool"])
     if tool is None:
         frappe.throw(_("{0} is not a tool that changes data, as each step of a plan is.").format(proposed["tool"]))
+    check_tool_enabled(tool)
     arguments = proposed.get("arguments") or {}
     check_arguments(arguments_schema(tool), arguments)
     uses = sorted(references(arguments))
@@ -384,10 +385,12 @@ def run_step(plan: Plan, step: Step) -> None:
 
 def step_call(plan: Plan, step: Step) -> tuple[MCPTool, dict]:
     """The tool the step calls and its arguments (see step_arguments), with the call logged as the
-    tool's own, with the plan's ID and the step's number."""
+    tool's own, with the plan's ID and the step's number. Refused if an admin has switched the tool
+    off since the plan was approved."""
     tool, arguments = step_arguments(plan, step)
     if call := current_call():
         call.run_as(tool, arguments, plan.plan_id, step.number)
+    check_tool_enabled(tool)
     return tool, arguments
 
 

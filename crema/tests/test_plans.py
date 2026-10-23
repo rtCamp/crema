@@ -27,7 +27,15 @@ from crema.tests.test_document_tools import (
     make_doctypes,
     make_order,
 )
-from crema.tests.test_mcp import call_tool, delete_call_logs, make_user, mcp_settings, rpc, tool_names
+from crema.tests.test_mcp import (
+    call_tool,
+    delete_call_logs,
+    make_user,
+    mcp_settings,
+    rpc,
+    tool_names,
+    tools_switched_off,
+)
 from crema.utils.contants import ACTION_LOG_DOCTYPE, MCP_USER_ROLE, MCP_WRITE_ROLE
 
 USERS = (CLERK, NO_WRITE_ROLE, OUTSIDER)
@@ -373,6 +381,30 @@ class TestPlans(IntegrationTestCase):
         self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Never"}))
         failed = frappe.get_all(ACTION_LOG_DOCTYPE, {"plan": plan["plan_id"], "plan_step": 2}, ["tool", "result"])
         self.assertEqual(failed, [{"tool": "update_document", "result": "Error"}])
+
+    def test_a_plan_with_a_tool_switched_off_is_refused(self):
+        existing = make_order("Switched off")
+        with tools_switched_off("update_document"):
+            self.refused(
+                "start_plan",
+                "Step 2: You are not allowed to use update_document",
+                steps=[create("Before the switch"), update(existing, amount=2)],
+            )
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": "Before the switch"}))
+
+    def test_a_tool_switched_off_after_the_approval_stops_the_plan(self):
+        plan = self.approve([create("Approved before"), create("Switched off after")])
+        with tools_switched_off("create_document"):
+            stopped = self.run_plan(plan)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual([step["status"] for step in stopped["steps"]], ["failed", "pending"])
+        self.assertIn("not allowed to use create_document", stopped["steps"][0]["error"])
+        self.assertFalse(frappe.db.exists(ORDER, {"customer_name": ["in", ["Approved before", "Switched off after"]]}))
+        # Logged as a call of the step's own tool, refused at the Tool gate.
+        refused = frappe.get_all(
+            ACTION_LOG_DOCTYPE, {"plan": plan["plan_id"], "plan_step": 1}, ["tool", "result", "gate"]
+        )
+        self.assertEqual(refused, [{"tool": "create_document", "result": "Denied", "gate": "Tool"}])
 
     def test_a_record_changed_since_the_approval_stops_its_step(self):
         existing = make_order("Edited by hand")
