@@ -17,6 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import get_url_to_form, get_url_to_list
 
+from rtcamp_mcp.crema.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
 from rtcamp_mcp.mcp.access import can_write
 from rtcamp_mcp.mcp.changes import CUSTOM_FIELD, custom_fieldname
 from rtcamp_mcp.mcp.field_references import made_fieldname
@@ -63,7 +64,6 @@ from rtcamp_mcp.mcp.setup_runs import (
 )
 from rtcamp_mcp.mcp.tool import MCPTool, register
 from rtcamp_mcp.mcp.undo import remember_undo
-from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
 from rtcamp_mcp.utils.contants import SETUP_PLAN_DOCTYPE, VIEW_ONLY
 
 CHANGE_SCHEMA = {

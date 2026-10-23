@@ -24,8 +24,8 @@ class MCPSetupPlan(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_requirement.mcp_setup_requirement import MCPSetupRequirement
-        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_section.mcp_setup_section import MCPSetupSection
+        from rtcamp_mcp.crema.doctype.mcp_setup_requirement.mcp_setup_requirement import MCPSetupRequirement
+        from rtcamp_mcp.crema.doctype.mcp_setup_section.mcp_setup_section import MCPSetupSection
 
         client: DF.Data | None
         domain: DF.Data | None

@@ -43,7 +43,7 @@ class MCPSkill(Document):
         from frappe.core.doctype.has_role.has_role import HasRole
         from frappe.types import DF
 
-        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_skill_argument.mcp_skill_argument import MCPSkillArgument
+        from rtcamp_mcp.crema.doctype.mcp_skill_argument.mcp_skill_argument import MCPSkillArgument
 
         app: DF.Data | None
         arguments: DF.Table[MCPSkillArgument]

@@ -12,8 +12,8 @@ from frappe.query_builder import Interval
 from frappe.query_builder.functions import Now
 from frappe.tests import IntegrationTestCase
 
+from rtcamp_mcp.crema.doctype.mcp_action_log.mcp_action_log import MCPActionLog
 from rtcamp_mcp.install import create_mcp_roles
-from rtcamp_mcp.rtcamp_mcp.doctype.mcp_action_log.mcp_action_log import MCPActionLog
 from rtcamp_mcp.tests.test_mcp import make_user
 from rtcamp_mcp.utils.contants import ACTION_LOG_DOCTYPE, MCP_MANAGER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
 

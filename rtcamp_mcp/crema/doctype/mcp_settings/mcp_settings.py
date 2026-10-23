@@ -32,8 +32,8 @@ class MCPSettings(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_settings_doctype.mcp_settings_doctype import MCPSettingsDocType
-        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_settings_field.mcp_settings_field import MCPSettingsField
+        from rtcamp_mcp.crema.doctype.mcp_settings_doctype.mcp_settings_doctype import MCPSettingsDocType
+        from rtcamp_mcp.crema.doctype.mcp_settings_field.mcp_settings_field import MCPSettingsField
 
         confirmation_seconds: DF.Int
         default_page_length: DF.Int

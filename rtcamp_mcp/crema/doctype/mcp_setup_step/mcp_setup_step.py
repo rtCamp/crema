@@ -23,6 +23,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from rtcamp_mcp.crema.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
 from rtcamp_mcp.mcp.setup_plans import (
     APPLIED,
     CHANGE,
@@ -39,7 +40,6 @@ from rtcamp_mcp.mcp.setup_plans import (
     same_arguments,
     with_create_defaults,
 )
-from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_plan.mcp_setup_plan import applied_steps
 from rtcamp_mcp.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
 
 # A line of a guide that is one of its actions, e.g. "1. In Select Transaction, choose Sales Invoice."
@@ -55,7 +55,7 @@ class MCPSetupStep(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from rtcamp_mcp.rtcamp_mcp.doctype.mcp_setup_change.mcp_setup_change import MCPSetupChange
+        from rtcamp_mcp.crema.doctype.mcp_setup_change.mcp_setup_change import MCPSetupChange
 
         changes: DF.Table[MCPSetupChange]
         error: DF.SmallText | None
