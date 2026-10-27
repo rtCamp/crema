@@ -1,15 +1,25 @@
 <template>
   <!-- After Frappe Helpdesk's App.vue and layouts/DesktopLayout.vue / MobileLayout.vue -->
   <FrappeUIProvider>
-    <div class="flex h-screen w-screen">
+    <!--
+      One scroll area per screen: the shell never scrolls (w-full, not w-screen, which counts the
+      scrollbar's width), the header stays put, and the page below it fills what is left. A list
+      scrolls its own rows; a page without one scrolls in <main>.
+    -->
+    <div class="flex h-screen w-full overflow-hidden">
       <AppSidebar v-if="!isMobileView" />
       <MobileSidebar v-else v-model:open="drawerOpen" />
-      <div class="relative flex h-full flex-1 flex-col overflow-auto">
+      <div class="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         <AppHeader :mobile="isMobileView" @open-menu="drawerOpen = true" />
-        <NotAllowed v-if="hidden" />
-        <RouterView v-else />
+        <WritesPausedBanner />
+        <main class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <NotAllowed v-if="hidden" />
+          <RouterView v-else />
+        </main>
       </div>
     </div>
+    <PauseWritesDialog />
+    <SettingsDialog v-if="can('settings')" />
   </FrappeUIProvider>
 </template>
 
@@ -20,6 +30,9 @@ import { FrappeUIProvider, useTheme } from "frappe-ui";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import AppHeader from "./components/layout/AppHeader.vue";
 import MobileSidebar from "./components/layout/MobileSidebar.vue";
+import PauseWritesDialog from "./components/layout/PauseWritesDialog.vue";
+import WritesPausedBanner from "./components/layout/WritesPausedBanner.vue";
+import SettingsDialog from "./pages/settings/SettingsDialog.vue";
 import NotAllowed from "./components/NotAllowed.vue";
 import { useScreenSize } from "./composables/useScreenSize";
 import { can } from "./boot";

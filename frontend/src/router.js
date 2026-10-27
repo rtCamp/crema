@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
-import { visibleSections } from "./boot";
+import { can, state, visibleSections } from "./boot";
 import NotAllowed from "./components/NotAllowed.vue";
 
 const page = (name, section, path, component) => ({
@@ -14,7 +14,8 @@ const routes = [
     path: "/",
     name: "home",
     redirect: () => {
-      const first = visibleSections()[0];
+      // Settings are a dialog, not a screen to land on.
+      const first = visibleSections().find((section) => section !== "settings");
       return first ? { name: first } : { name: "not-allowed" };
     },
   },
@@ -67,12 +68,18 @@ const routes = [
     "/activity/:name",
     () => import("./pages/activity/ActivityEntry.vue"),
   ),
-  page(
-    "settings",
-    "settings",
-    "/settings",
-    () => import("./pages/settings/Settings.vue"),
-  ),
+  // Settings are a dialog over the console; this address, which
+  // older links use, opens it over the first screen.
+  {
+    path: "/settings",
+    name: "settings",
+    redirect: () => {
+      if (can("settings")) {
+        state.settings.open = true;
+      }
+      return { name: "home" };
+    },
+  },
   page(
     "planner",
     "planner",

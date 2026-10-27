@@ -12,11 +12,9 @@
         }}
       </span>
     </div>
-    <ListViewBuilder
-      class="-mx-3 sm:-mx-5"
+    <RecordTable
       :columns="columns"
       :rows="clients.data.value"
-      :show-footer="false"
       :empty-state="{
         icon: 'lucide-plug',
         title: __('None yet'),
@@ -38,7 +36,7 @@
           item
         }}</span>
       </template>
-    </ListViewBuilder>
+    </RecordTable>
   </div>
 </template>
 
@@ -47,7 +45,7 @@ import { __ } from "../../boot";
 import { getList } from "../../api/client";
 import { useLoader } from "../../composables/useLoader";
 import { timeAgo } from "../../utils";
-import ListViewBuilder from "../../components/ListViewBuilder.vue";
+import RecordTable from "../../components/RecordTable.vue";
 
 const columns = [
   { label: __("Client"), key: "app_name", width: "16rem", mobile: true },

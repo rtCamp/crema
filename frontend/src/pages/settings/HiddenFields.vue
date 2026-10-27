@@ -8,8 +8,7 @@
         __("Fields the AI never reads or writes, on the DocType given.")
       }}</span>
     </div>
-    <ListViewBuilder
-      class="-mx-3 sm:-mx-5"
+    <RecordTable
       row-key="key"
       :columns="columns"
       :rows="
@@ -19,7 +18,6 @@
           index,
         }))
       "
-      :show-footer="false"
       :empty-state="{
         icon: 'lucide-eye-off',
         title: __('No hidden fields'),
@@ -43,7 +41,7 @@
           {{ item }}
         </span>
       </template>
-    </ListViewBuilder>
+    </RecordTable>
     <div v-if="!disabled" class="flex flex-col gap-2 sm:flex-row sm:items-end">
       <div class="w-full sm:w-60">
         <LinkPicker
@@ -79,7 +77,7 @@ import { __ } from "../../boot";
 import { getDoctypeFields } from "../../api/client";
 import { useLoader } from "../../composables/useLoader";
 import LinkPicker from "../../components/LinkPicker.vue";
-import ListViewBuilder from "../../components/ListViewBuilder.vue";
+import RecordTable from "../../components/RecordTable.vue";
 import OptionPicker from "../../components/OptionPicker.vue";
 
 /** Crema Settings' Hidden Fields: rows of { document_type, fieldname }, the field picked from the DocType's own. */

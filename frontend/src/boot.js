@@ -22,6 +22,10 @@ export const state = reactive({
   writesPaused: false,
   /** Breadcrumbs below "Crema", set by the open page: [{ label, route? }]. */
   crumbs: [],
+  /** Whether the dialog that pauses or resumes writes over MCP is open. */
+  pauseDialog: false,
+  /** The settings dialog: open or not, and the tab it shows. */
+  settings: { open: false, tab: "" },
 });
 
 export const SECTIONS = [

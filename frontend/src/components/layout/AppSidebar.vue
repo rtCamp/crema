@@ -38,24 +38,6 @@
       </ScrollArea>
 
       <div class="mt-auto flex flex-col gap-2">
-        <SidebarItem
-          :label="writesText"
-          :to="can('settings') ? { name: 'settings' } : undefined"
-          :active="false"
-          :class="state.writesPaused ? '!text-ink-amber-7' : ''"
-        >
-          <template #prefix>
-            <span
-              :class="
-                state.writesPaused
-                  ? 'lucide-pause text-ink-amber-6'
-                  : 'lucide-shield-check text-ink-green-6'
-              "
-              class="size-4 shrink-0"
-              aria-hidden="true"
-            />
-          </template>
-        </SidebarItem>
         <SidebarCollapseToggle v-if="!mobile" />
       </div>
     </div>
@@ -64,7 +46,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, h, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
   ScrollArea,
@@ -126,10 +108,9 @@ const GROUPS = [
       { name: "tools", label: __("Tools"), icon: "lucide-wrench" },
       {
         name: "skills",
-        label: __("Skills and guidelines"),
+        label: __("Skills"),
         icon: "lucide-book-open",
       },
-      { name: "settings", label: __("Settings"), icon: "lucide-settings" },
     ],
   },
   {
@@ -149,12 +130,6 @@ const groups = computed(() =>
     ...group,
     items: group.items.filter((item) => can(item.name)),
   })).filter((group) => group.items.length),
-);
-
-const writesText = computed(() =>
-  state.writesPaused
-    ? __("Writes over MCP: paused")
-    : __("Writes over MCP: allowed"),
 );
 
 // Other Frappe apps the user may open. Desk itself, and apps that live in it,
@@ -184,10 +159,39 @@ const menuOptions = computed(() => [
         {
           label: __("Apps"),
           icon: "lucide-layout-grid",
+          // Each app with its own logo.
           submenu: otherApps.value.map((app) => ({
             label: app.title || app.name,
+            icon: app.logo
+              ? h("img", {
+                  src: app.logo,
+                  alt: "",
+                  class: "size-4 shrink-0 rounded-sm object-contain",
+                })
+              : "lucide-app-window",
             onClick: () => window.location.assign(app.route),
           })),
+        },
+      ]
+    : []),
+  ...(can("settings")
+    ? [
+        {
+          label: __("Settings"),
+          icon: "lucide-settings",
+          onClick: openSettings,
+        },
+      ]
+    : []),
+  // Writes over MCP are paused and resumed here, and on the banner while they are paused.
+  ...(can("settings_write")
+    ? [
+        {
+          label: state.writesPaused
+            ? __("Resume writes over MCP")
+            : __("Pause writes over MCP"),
+          icon: state.writesPaused ? "lucide-play" : "lucide-pause",
+          onClick: () => (state.pauseDialog = true),
         },
       ]
     : []),
@@ -205,6 +209,11 @@ const menuOptions = computed(() => [
     ],
   },
 ]);
+
+function openSettings() {
+  state.settings.open = true;
+  emit("navigate");
+}
 
 async function copyMcpUrl() {
   if (await copyText(boot.mcp_url)) {

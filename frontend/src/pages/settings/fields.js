@@ -1,8 +1,9 @@
 import { __ } from "../../boot";
 
-/** Crema Settings' limits and switches, grouped as the settings page shows them. */
+/** Crema Settings' limits and switches, by group; the settings dialog shows each group in its tab. */
 export const GROUPS = [
   {
+    key: "writes",
     title: __("Writes"),
     description: __("How AI clients change data."),
     fields: [
@@ -36,6 +37,7 @@ export const GROUPS = [
     ],
   },
   {
+    key: "queries",
     title: __("Queries and listing"),
     description: __("Limits on what one read may cost."),
     fields: [
@@ -62,6 +64,7 @@ export const GROUPS = [
     ],
   },
   {
+    key: "registration",
     title: __("Registration"),
     description: __(
       "OAuth client registration is open to anyone, so it is rate-limited.",
@@ -75,6 +78,7 @@ export const GROUPS = [
     ],
   },
   {
+    key: "planner",
     title: __("Planner"),
     description: __(
       "Setup plans that consultants build from a client's requirements.",
