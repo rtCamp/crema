@@ -20,7 +20,8 @@ from crema.utils.contants import (
     SETTINGS_LIST_DEFAULTS,
 )
 
-# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk.
+# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk. Skills are the AI's
+# instructions for every user, admins included, so Crema Manager is admin-equivalent (see the README).
 MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANNER_ROLE: 0}
 
 

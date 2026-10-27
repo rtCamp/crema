@@ -27,7 +27,7 @@ The app needs only Frappe. On a site with ERPNext or Frappe HR, the assistant al
 | **Crema User** | Connect and use the assistant to read. Needed by everyone, System Managers included (not Administrator). |
 | **Crema Write User** | Also have the assistant change data, with Crema User. |
 | **Crema Planner** | Also use the planner, with Crema User, on a site where **Enable Planner** is on in Crema Settings. Saving and applying setup plans also needs Crema Write User. |
-| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. |
+| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. Give it only to people you trust as you trust a System Manager: see below. |
 
 The roles grant no data access by themselves: a user's own permissions in the ERP decide what the assistant can see and change for them.
 
@@ -209,6 +209,8 @@ Every call the assistant makes is recorded in the **Crema Action Log**, which on
 ## Skills
 
 Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **Crema Skill** records (Crema Manager or System Manager), and changes reach clients on their next request.
+
+**Skills are instructions every user's assistant follows, System Managers' included.** Whoever edits them steers what the assistant does for each of those users, with that user's permissions. So treat **Crema Manager** as an admin role: give it only to System Managers, or to people you trust as much. Turning on **Confirm Changes Only in the Approval Card** in Crema Settings keeps a skill from having the assistant confirm a change by itself: each user still clicks Confirm.
 
 | Type | How the assistant gets it |
 | --- | --- |

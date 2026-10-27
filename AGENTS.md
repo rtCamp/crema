@@ -322,6 +322,12 @@ the AI calls.
 - **Skills are data, edited in Desk** (`Crema Skill`, `mcp/skills.py`). Standard ones are `.md` files
   in the folders apps list in `crema_skills`; the sync never overwrites a customised skill,
   and never changes whether an existing one is enabled or who gets it.
+- **Crema Manager is admin-equivalent, by decision.** Skill text reaches every user's AI as its
+  instructions, System Managers' included, and targeting roles can't keep it from them (a System
+  Manager holds other roles too). So whoever edits skills steers what the AI does with each user's
+  permissions. This is documented for admins rather than enforced in code: the README tells them to
+  grant Crema Manager only as they would System Manager. Don't widen what Crema Manager may do
+  without revisiting that.
 - **Standard skills stay generic:** how to use the tools, for any DocType, short, and adding what
   the tool descriptions don't already say. Rules for particular DocTypes or business processes
   belong in Desk, or in the app that owns them (through its own `crema_skills` folder).
