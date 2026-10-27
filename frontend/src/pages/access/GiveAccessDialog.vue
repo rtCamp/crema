@@ -12,6 +12,7 @@
         v-model="user"
         doctype="User"
         title-field="full_name"
+        :filters="SYSTEM_USERS"
         :label="__('Person')"
         :placeholder="__('Search people')"
       />
@@ -66,6 +67,12 @@ import { getUserAccess, updateUserAccess } from "../../api/access";
 import { errorMessage, toastError } from "../../api/client";
 import { useLoader } from "../../composables/useLoader";
 import LinkPicker from "../../components/LinkPicker.vue";
+
+// Only people who work in the site, not website users such as customers: Crema's roles are for them.
+const SYSTEM_USERS = [
+  ["user_type", "=", "System User"],
+  ["enabled", "=", 1],
+];
 
 const props = defineProps({ open: { type: Boolean, default: false } });
 const emit = defineEmits(["update:open", "saved"]);

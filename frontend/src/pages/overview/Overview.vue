@@ -9,10 +9,6 @@
         />
       </template>
     </LayoutHeader>
-    <p class="text-p-sm text-ink-gray-6">
-      {{ __("Calls from AI clients over MCP, from the Crema Action Log.") }}
-    </p>
-
     <LoadState
       :loading="stats.loading.value && !stats.data.value"
       :error="stats.data.value ? null : stats.error.value"

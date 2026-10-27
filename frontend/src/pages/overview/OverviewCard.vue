@@ -1,5 +1,7 @@
 <template>
-  <section class="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+  <section
+    class="flex min-w-0 flex-col gap-3 rounded-lg border border-outline-gray-2 bg-surface-cards p-4"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-lg font-medium text-ink-gray-9">{{ title }}</h2>
       <slot name="actions" />

@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-outline-gray-1 px-4 py-3.5"
+    class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-outline-gray-2 bg-surface-cards px-4 py-3.5"
   >
     <span class="text-xs text-ink-gray-5">{{ label }}</span>
     <span class="tabular-nums text-2xl font-semibold" :class="toneClass">{{

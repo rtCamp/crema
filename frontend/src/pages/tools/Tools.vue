@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader />
     <div
       v-if="state.writesPaused"
@@ -20,7 +20,6 @@
       :error="loader.error.value"
       :total="list.total.value"
       :count="list.q.count"
-      :row-height="52"
       :empty-state="{
         icon: 'lucide-wrench',
         title: list.conditions.value.length
@@ -46,14 +45,16 @@
         />
       </template>
       <template #cell="{ column, row, item }">
-        <span v-if="column.key === 'title'" class="flex min-w-0 flex-col">
-          <span class="truncate text-base text-ink-gray-8">{{
-            row.title
-          }}</span>
-          <span class="truncate font-mono text-p-xs text-ink-gray-5">{{
-            row.name
-          }}</span>
-        </span>
+        <span
+          v-if="column.key === 'title'"
+          class="truncate text-base text-ink-gray-8"
+          >{{ row.title }}</span
+        >
+        <span
+          v-else-if="column.key === 'name'"
+          class="truncate font-mono text-sm text-ink-gray-6"
+          >{{ item }}</span
+        >
         <span v-else-if="column.key === 'kind'" class="flex gap-1">
           <Badge :theme="kindTheme(item)" :label="kindLabel(item)" />
           <Badge
@@ -110,7 +111,8 @@ import ListViewBuilder from "../../components/ListViewBuilder.vue";
 import ViewControls from "../../components/view-controls/ViewControls.vue";
 
 const columns = [
-  { label: __("Tool"), key: "title", width: "15rem", mobile: true },
+  { label: __("Tool"), key: "title", width: "12rem", mobile: true },
+  { label: __("Name"), key: "name", width: "13rem" },
   { label: __("Kind"), key: "kind", width: "9rem" },
   { label: __("Roles needed"), key: "roles", width: "minmax(12rem, 1fr)" },
   { label: __("App"), key: "source", width: "6rem" },

@@ -1,6 +1,6 @@
 <template>
   <!-- A list page shaped as Frappe Helpdesk's Contacts.vue / Tickets.vue: LayoutHeader, then ListViewBuilder -->
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader />
     <ListViewBuilder
       :columns="columns"
@@ -71,13 +71,6 @@
         }}</span>
       </template>
     </ListViewBuilder>
-    <p class="border-t px-3 py-2 text-p-xs text-ink-gray-5 sm:px-5">
-      {{
-        __(
-          "Rows are kept as Log Settings says for Crema Action Log (90 days by default).",
-        )
-      }}
-    </p>
   </div>
 </template>
 

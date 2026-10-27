@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader>
       <template #right-header>
         <Button
@@ -89,7 +89,6 @@
       :error="users.error.value"
       :total="list.total.value"
       :count="list.q.count"
-      :row-height="56"
       :row-route="
         (row) => ({ name: 'access-user', params: { user: row.user } })
       "
@@ -134,16 +133,16 @@
           v-if="column.key === 'full_name'"
           class="flex min-w-0 items-center gap-2.5"
         >
-          <Avatar :label="row.full_name || row.user" size="md" />
-          <span class="flex min-w-0 flex-col">
-            <span class="truncate text-base text-ink-gray-8">{{
-              row.full_name || row.user
-            }}</span>
-            <span class="truncate text-p-xs text-ink-gray-5">{{
-              row.user
-            }}</span>
-          </span>
+          <Avatar :label="row.full_name || row.user" size="sm" />
+          <span class="truncate text-base text-ink-gray-8">{{
+            row.full_name || row.user
+          }}</span>
         </span>
+        <span
+          v-else-if="column.key === 'user'"
+          class="truncate text-base text-ink-gray-6"
+          >{{ item }}</span
+        >
         <span
           v-else-if="column.key === 'capabilities'"
           class="flex items-center gap-1 overflow-hidden"
@@ -228,7 +227,8 @@ const tabOptions = [
 ];
 
 const columns = [
-  { label: __("Person"), key: "full_name", width: "15rem", mobile: true },
+  { label: __("Person"), key: "full_name", width: "13rem", mobile: true },
+  { label: __("Email"), key: "user", width: "minmax(12rem, 1fr)" },
   { label: __("Can"), key: "capabilities", width: "minmax(14rem, 1fr)" },
   { label: __("Connected apps"), key: "clients", width: "11rem" },
   { label: __("Last active"), key: "last_used", width: "8rem" },
