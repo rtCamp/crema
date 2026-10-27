@@ -46,7 +46,7 @@ from crema.mcp.log import (
 from crema.mcp.server import Tool
 from crema.mcp.settings import disabled_tools, get_setting, planner_enabled, writes_paused
 from crema.mcp.tool import MCPTool
-from crema.utils.contants import CHANGE_ID, MCP_PLANNER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
+from crema.utils.contants import CHANGE_ID, CONSOLE_ROLES, MCP_PLANNER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
 
 
 def check_mcp_access(user: str | None = None) -> None:
@@ -82,6 +82,14 @@ def has_roles(*roles: str, user: str | None = None) -> bool:
     """Whether `user` has every one of `roles`. Administrator needs none, as for the MCP server."""
     user = user or frappe.session.user
     return user == "Administrator" or set(roles) <= set(frappe.get_roles(user))
+
+
+def has_console_role(user: str | None = None) -> bool:
+    """Whether `user` may open the admin console at all: Administrator, Crema Managers and System
+    Managers. Each of its screens, and each change made on one, also needs the user's permissions on
+    what it shows (whitelist_for_permission)."""
+    user = user or frappe.session.user
+    return user == "Administrator" or bool(set(CONSOLE_ROLES) & set(frappe.get_roles(user)))
 
 
 def can_write(user: str | None = None) -> bool:
@@ -172,9 +180,9 @@ def has_doctype_permission(doctype: str, ptype: str, user: str | None = None) ->
 def whitelist_for_permission(*permissions: tuple[str, str], methods: list[str] | None = None) -> Callable:
     """`frappe.whitelist` for an HTTP endpoint that only users with every one of `permissions`, as
     (DocType, permission type) pairs such as ("Crema Settings", "write"), may call: the admin
-    console's (crema/api/console/), which follow the DocTypes they show rather than Crema's roles.
-    The permissions are on the DocType as a whole (see has_doctype_permission); what the endpoint
-    reads is then limited to the records the user may read.
+    console's (crema/api/console/), which follow the DocTypes they show, for users who may open the
+    console at all (has_console_role). The permissions are on the DocType as a whole (see
+    has_doctype_permission); what the endpoint reads is then limited to the records the user may read.
 
     Anyone else gets HTTP 403 before the endpoint runs, and guests are refused by frappe.whitelist
     itself. The endpoint keeps the permissions as `required_permissions`, so a test can check that
@@ -184,7 +192,7 @@ def whitelist_for_permission(*permissions: tuple[str, str], methods: list[str] |
     def decorator(fn: Callable) -> Callable:
         @functools.wraps(fn)
         def gated(*args, **kwargs):
-            if not has_permissions(*permissions):
+            if not has_console_role() or not has_permissions(*permissions):
                 frappe.throw(_("You are not allowed to do this."), frappe.PermissionError)
             return fn(*args, **kwargs)
 

@@ -24,6 +24,9 @@ MCP_USER_ROLE = "Crema User"
 MCP_WRITE_ROLE = "Crema Write User"
 # Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
 MCP_MANAGER_ROLE = "Crema Manager"
+# Who may open the admin console at all (Administrator too); its screens then follow the user's
+# permissions on what each shows (crema/api/console/permissions.py).
+CONSOLE_ROLES = (MCP_MANAGER_ROLE, "System Manager")
 # And this one, with Crema User, for the planner's tools, which plan and apply a site's setup. They
 # are served only on sites where an admin has turned the planner on in Crema Settings.
 MCP_PLANNER_ROLE = "Crema Planner"

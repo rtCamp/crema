@@ -1,13 +1,14 @@
 """
-Who may open the admin console and what they may see and change on it: every screen, and every
-change made on one, is gated by Frappe permissions on the DocType it shows (PERMISSIONS), not by
-Crema's roles, so admins grant it with the Role Permission Manager.
+Who may open the admin console and what they may see and change on it: only Administrator, Crema
+Managers and System Managers open it (access.has_console_role), and every screen, and every change
+made on one, is then gated by Frappe permissions on the DocType it shows (PERMISSIONS), which admins
+grant with the Role Permission Manager.
 """
 
 import frappe
 
 from crema.api.console.common import TOKEN_DOCTYPE
-from crema.mcp.access import has_permissions
+from crema.mcp.access import has_console_role, has_permissions
 from crema.utils.contants import (
     ACTION_LOG_DOCTYPE,
     SETTINGS_DOCTYPE,
@@ -47,8 +48,9 @@ def console_permissions() -> dict[str, bool]:
 
 def has_app_permission() -> bool:
     """Whether the session user may open the console, which the apps screen asks
-    (add_to_apps_screen in hooks.py): a signed-in user who may see at least one of its screens."""
-    if frappe.session.user == "Guest":
+    (add_to_apps_screen in hooks.py): Administrator, a Crema Manager or a System Manager
+    (has_console_role) who may see at least one of its screens."""
+    if frappe.session.user == "Guest" or not has_console_role():
         return False
     permissions = console_permissions()
     return any(permissions[section] for section in SECTIONS)

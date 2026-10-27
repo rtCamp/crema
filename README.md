@@ -190,7 +190,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 
 ## Admin console
 
-`/crema` (also on the apps screen) shows what the assistant has been doing and lets admins manage it: an overview of calls, the activity log, who has access and their connected clients, the tools, skills, settings and setup plans. Each screen follows the user's permissions on what it shows, set in the Role Permission Manager, not Crema's roles:
+`/crema` (also on the apps screen) shows what the assistant has been doing and lets admins manage it: an overview of calls, the activity log, who has access and their connected clients, the tools, skills, settings and setup plans. Only **Administrator**, **Crema Managers** and **System Managers** can open it. Each screen then follows the user's permissions on what it shows, set in the Role Permission Manager:
 
 | Screen | Shown to users who may | Changes need |
 | --- | --- | --- |
@@ -200,7 +200,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Skills | Read Crema Skill | Write, or create, Crema Skill |
 | Planner | Read Crema Setup Plan | |
 
-A screen's figures from another DocType, such as the calls on the Tools screen, are left out for users who may not read it. Guests are sent to sign in, and users who may see no screen are refused.
+A screen's figures from another DocType, such as the calls on the Tools screen, are left out for users who may not read it. Guests are sent to sign in. Other users, and admins who may see no screen, are refused: planners use the planner from their AI client instead.
 
 ## Action log
 

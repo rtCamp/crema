@@ -392,10 +392,12 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   the page of one user), with what they share in `common.py`. Put a new endpoint in its screen's
   module, and add a module only for a new screen. Keep the
   frontend in step when you change a response's shape.
-- **Every screen is gated by Frappe permissions on the DocType it shows**, never by Crema's roles,
-  so admins grant it in the Role Permission Manager. Check them on the DocType as a whole with
-  `has_permissions()` (`mcp/access.py`): `frappe.has_permission` without a record also counts records
-  shared with the user, and every user's own User record is.
+- **Only Administrator, Crema Managers and System Managers open the console**
+  (`access.has_console_role`, `CONSOLE_ROLES`), checked by the page and by
+  `whitelist_for_permission` for every endpoint. Within it, **every screen is gated by Frappe
+  permissions on the DocType it shows**, which admins grant in the Role Permission Manager. Check
+  them on the DocType as a whole with `has_permissions()` (`mcp/access.py`): `frappe.has_permission`
+  without a record also counts records shared with the user, and every user's own User record is.
 - **Use Frappe's own endpoints** (`frappe.client`) for what they already do, such as reading log rows
   or saving Crema Settings and skills, so Frappe applies the user's permissions itself. Add an endpoint
   to the console's package only for what they can't, gate it with `whitelist_for_permission`, and test it as
