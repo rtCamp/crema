@@ -17,7 +17,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { Autocomplete } from "frappe-ui";
 import { getList } from "../api/client";
 import { useLoader } from "../composables/useLoader";
@@ -36,6 +36,8 @@ const props = defineProps({
   exclude: { type: Array, default: () => [] },
   /** Options shown before any search, e.g. users with a Crema role: [{ label, value }]. */
   suggestions: { type: Array, default: () => [] },
+  /** Filters every search keeps to, e.g. [["user_type", "=", "System User"]]. */
+  filters: { type: Array, default: () => [] },
 });
 const emit = defineEmits(["update:modelValue"]);
 
@@ -45,7 +47,10 @@ const search = useLoader(
     const pattern = `%${text}%`;
     return getList(props.doctype, {
       fields: props.titleField ? ["name", props.titleField] : ["name"],
-      filters: text && !props.titleField ? [["name", "like", pattern]] : [],
+      filters: [
+        ...props.filters,
+        ...(text && !props.titleField ? [["name", "like", pattern]] : []),
+      ],
       orFilters:
         text && props.titleField
           ? [
@@ -84,8 +89,33 @@ const options = computed(() => {
   return list;
 });
 
+// The chosen record's title, read on its own: it need not be among the first results.
+const chosen = useLoader(
+  (value) =>
+    getList(props.doctype, {
+      fields: ["name", props.titleField],
+      filters: [["name", "=", value]],
+      pageLength: 1,
+    }),
+  { immediate: false, initial: [] },
+);
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (value && props.titleField) {
+      chosen.load(value);
+    }
+  },
+  { immediate: true },
+);
+
 function labelFor(value) {
-  return options.value.find((option) => option.value === value)?.label || value;
+  const found = options.value.find((option) => option.value === value);
+  if (found) {
+    return found.label;
+  }
+  const row = (chosen.data.value || []).find((item) => item.name === value);
+  return row?.[props.titleField] || value;
 }
 
 let timer = null;

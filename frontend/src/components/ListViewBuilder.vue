@@ -28,9 +28,13 @@
         "
       />
     </div>
+    <!-- Padding on the list, not margins on its header and rows, and its track as wide as the
+         list (!w-full) rather than its content (frappe-ui's w-max): margins would push it past
+         the edge, and w-max lets a 1fr column grow to its longest text, so the list scrolls
+         sideways. Fixed columns too wide for a narrow screen still can. -->
     <ListView
       v-else-if="rows.length"
-      class="flex-1"
+      class="!w-full flex-1 px-3 sm:px-5"
       :columns="visibleColumns"
       :rows="rows"
       :row-key="rowKey"
@@ -44,14 +48,14 @@
         emptyState,
       }"
     >
-      <ListHeader v-if="!hideHeader" class="mx-3 sm:mx-5">
+      <ListHeader v-if="!hideHeader">
         <ListHeaderItem
           v-for="column in visibleColumns"
           :key="column.key"
           :item="column"
         />
       </ListHeader>
-      <ListRows class="mx-3 sm:mx-5">
+      <ListRows>
         <ListRow
           v-for="row in rows"
           :key="row[rowKey]"
@@ -140,7 +144,7 @@ const props = defineProps({
   count: { type: Number, default: 20 },
   rowRoute: { type: Function, default: null },
   onRowClick: { type: Function, default: null },
-  rowHeight: { type: [Number, String], default: 40 },
+  rowHeight: { type: [Number, String], default: 36 },
   hideHeader: { type: Boolean, default: false },
   showFooter: { type: Boolean, default: true },
   emptyState: {

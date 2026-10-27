@@ -1,31 +1,53 @@
 <template>
   <!--
-    A record page laid out as Frappe Helpdesk's TicketAgent.vue: the main content (tabs) on the
-    left, and the details panel as a fixed-width sidebar on the right with a left border
-    (TicketSidebar / Resizer). On a phone, as MobileTicketAgent.vue does, the details become the
-    first tab.
+    A record page: tabs on the left under a 45px tab bar, each panel scrolling on its own, and the details panel on the right
+    (352px, a left border): the record's ID in a 45px strip lined up with the tab bar, its summary,
+    then its sections, which scroll apart from the tabs. On a phone, as MobileTicketAgent.vue does,
+    the details become the first tab.
   -->
   <div class="flex min-h-0 flex-1 overflow-hidden">
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
       <Tabs
         v-model="tabIndex"
         :tabs="allTabs"
-        class="[&_[role=tab]]:whitespace-nowrap"
+        class="flex flex-1 flex-col overflow-hidden [&_[role='tab']]:shrink-0 [&_[role='tab']]:whitespace-nowrap [&_[role='tab']]:px-0 [&_[role='tablist']::-webkit-scrollbar]:h-0 [&_[role='tablist']]:min-h-[45px] [&_[role='tablist']]:gap-7.5 [&_[role='tablist']]:px-5 [&_[role='tabpanel']:not([hidden])]:flex [&_[role='tabpanel']:not([hidden])]:min-h-0 [&_[role='tabpanel']:not([hidden])]:grow [&_[role='tabpanel']:not([hidden])]:flex-col"
       >
         <template #tab-panel="{ tab }">
-          <div v-if="tab.value === DETAILS" class="divide-y">
-            <slot name="side" />
+          <!-- A flex column, so a list in a tab (a plan's steps) fills it and scrolls its own rows. -->
+          <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div v-if="tab.value === DETAILS">
+              <slot name="summary" />
+              <div class="divide-y border-t">
+                <slot name="side" />
+              </div>
+            </div>
+            <slot v-else name="tab" :tab="tab.value" />
           </div>
-          <slot v-else name="tab" :tab="tab.value" />
         </template>
       </Tabs>
     </div>
     <aside
       v-if="!isMobileView"
-      class="flex h-full w-[352px] shrink-0 flex-col overflow-y-auto border-s"
+      class="flex h-full w-[352px] shrink-0 flex-col border-s"
     >
-      <div class="divide-y">
-        <slot name="side" />
+      <button
+        v-if="recordId"
+        type="button"
+        class="flex h-[45px] shrink-0 cursor-copy items-center gap-2 border-b px-5 text-start text-lg font-medium text-ink-gray-9"
+        :title="__('Copy')"
+        @click="copyId"
+      >
+        <span class="truncate" :class="monoId ? 'font-mono text-base' : ''">{{
+          recordId
+        }}</span>
+      </button>
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <div v-if="$slots.summary" class="border-b">
+          <slot name="summary" />
+        </div>
+        <div class="divide-y">
+          <slot name="side" />
+        </div>
       </div>
     </aside>
   </div>
@@ -33,14 +55,17 @@
 
 <script setup>
 import { computed, ref, watch } from "vue";
-import { Tabs } from "frappe-ui";
+import { Tabs, toast } from "frappe-ui";
 import { __ } from "../boot";
 import { useScreenSize } from "../composables/useScreenSize";
+import { copyText } from "../utils";
 
 /** `tabs`: [{ label, value, icon? }]; v-model is the selected tab's value. */
 const props = defineProps({
   tabs: { type: Array, required: true },
   modelValue: { type: String, default: "" },
+  recordId: { type: String, default: "" },
+  monoId: { type: Boolean, default: false },
 });
 const emit = defineEmits(["update:modelValue"]);
 
@@ -73,4 +98,10 @@ watch(tabIndex, (index) => {
     emit("update:modelValue", tab.value);
   }
 });
+
+async function copyId() {
+  if (await copyText(props.recordId)) {
+    toast.success(__("Copied"));
+  }
+}
 </script>

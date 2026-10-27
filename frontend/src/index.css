@@ -10,6 +10,8 @@ html,
 body {
   color: var(--ink-gray-9);
   background-color: var(--surface-base);
+  /* The app's own areas scroll; the page itself never does. */
+  overflow: hidden;
 }
 
 :root {
@@ -50,4 +52,35 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* An editable value in a record's side panel (Field.vue): no border or fill until it is hovered or focused, so the panel reads as details, not as a form. */
+.inline-field input,
+.inline-field textarea,
+.inline-field select,
+.inline-field button[aria-haspopup] {
+  border-color: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.inline-field input:hover:not(:disabled),
+.inline-field textarea:hover:not(:disabled),
+.inline-field select:hover:not(:disabled),
+.inline-field button[aria-haspopup]:hover:not(:disabled) {
+  background-color: var(--surface-gray-2) !important;
+}
+
+.inline-field input:focus,
+.inline-field textarea:focus,
+.inline-field select:focus,
+.inline-field button[aria-haspopup][data-state="open"] {
+  background-color: var(--surface-white) !important;
+  border-color: var(--outline-gray-3) !important;
+}
+
+.inline-field input:disabled,
+.inline-field textarea:disabled {
+  color: var(--ink-gray-8) !important;
+  cursor: default;
 }
