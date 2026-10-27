@@ -175,6 +175,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Client Registrations per IP per Hour | 20 | OAuth client sign-ups allowed from one IP |
 | Pause writes over MCP | Off | Stops the assistant creating or changing anything, for every user, until it is turned off. Reading goes on |
 | Confirmation Lifetime (Seconds) | 300 | How long you have to confirm a preview |
+| Confirm Changes Only in the Approval Card | Off | Gives each preview's confirmation only to the approval card, so the assistant can't confirm a change by itself. Changes can then be made only from AI clients that show the card |
 | Max Steps per Plan | 20 | Most changes in one plan |
 | Plan Idle Lifetime (Minutes) | 30 | When an approved plan with nothing running expires |
 | Keep Fields the Form Fills In from the AI | Off | Never lets the assistant set fields the form fills in by itself |

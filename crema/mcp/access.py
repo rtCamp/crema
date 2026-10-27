@@ -28,6 +28,7 @@ from crema.mcp.confirm import (
     TOKEN_ARGUMENT,
     check_confirmation,
     confirmation_id,
+    reply_token,
     request_confirmation,
     token_schema,
 )
@@ -324,7 +325,7 @@ def as_server_tool(tool: MCPTool) -> Tool:
                 call.gate = FRAPPE_PERMISSION
                 preview, version = _read_only(lambda **v: (tool.preview(**v), tool.version(**v)), values)
                 result = request_confirmation(tool, values, preview, version)
-                call.previewed, call.confirmation = True, confirmation_id(result[TOKEN_ARGUMENT])
+                call.previewed, call.confirmation = True, confirmation_id(reply_token(result))
             else:
                 if token is not None:
                     check_confirmation(tool, values, token)

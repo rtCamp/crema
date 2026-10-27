@@ -120,6 +120,23 @@ class TestConfirmation(IntegrationTestCase):
         logged = last_call_log(WRITER)
         self.assertEqual((logged["result"], logged["gate"]), ("Denied", "Confirmation"))
 
+    def test_only_the_approval_card_gets_the_token_when_an_admin_says_so(self):
+        with mcp_settings(confirm_in_card_only=1):
+            result = self.call("add_comment", doctype="ToDo", name=self.todo, comment="Card only")
+        self.assertFalse(result.get("isError"), result["content"][0]["text"])
+        asked = result["structuredContent"]
+        token = asked["view_only"]["confirmation_token"]
+        # Neither in what the AI reads, nor beside it.
+        self.assertNotIn("confirmation_token", asked)
+        self.assertNotIn(token, result["content"][0]["text"])
+        self.assertIn("You can't confirm it for them", asked["message"])
+        self.assertEqual(last_call_log(WRITER)["confirmation"], confirmation_id(token))
+
+        # The card's Confirm makes the change, once.
+        arguments = {"doctype": "ToDo", "name": self.todo, "comment": "Card only", "confirmation_token": token}
+        self.assertFalse(self.call("add_comment", **arguments).get("isError"))
+        self.assertEqual(self.comments("Card only"), 1)
+
     def test_clearing_the_cache_keeps_pending_confirmations(self):
         self.assertIn(KEY_PREFIX + "*", frappe.get_hooks("persistent_cache_keys"))
         token = self.ask("After a clear-cache")["confirmation_token"]

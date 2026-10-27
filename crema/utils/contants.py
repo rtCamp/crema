@@ -119,6 +119,9 @@ MAX_IMPORT_ROWS = 500
 # Whether the AI may create or change data at all: an admin pauses it in Crema Settings, or in the
 # admin console, for every user at once (see access.can_write). Off until they do.
 PAUSE_WRITES = 0
+# Whether only the approval card may confirm a change: off, the AI gets each preview's confirmation
+# token, to confirm once the user agrees in the chat; on, only the card does (see crema/mcp/confirm.py).
+CONFIRM_IN_CARD_ONLY = 0
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -131,6 +134,7 @@ SETTINGS_DEFAULTS = {
     "max_section_changes": MAX_SECTION_CHANGES,
     "max_import_rows": MAX_IMPORT_ROWS,
     "pause_writes": PAUSE_WRITES,
+    "confirm_in_card_only": CONFIRM_IN_CARD_ONLY,
 }
 
 # How long one call applying a section of a setup plan runs before it stops, to be called again

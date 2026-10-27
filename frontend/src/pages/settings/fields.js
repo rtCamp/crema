@@ -28,6 +28,14 @@ export const GROUPS = [
         help: __("How long a preview's confirmation stays valid."),
       },
       {
+        name: "confirm_in_card_only",
+        type: "check",
+        label: __("Confirm changes only in the approval card"),
+        help: __(
+          "The AI can't confirm a change itself; clients without the card can't make changes.",
+        ),
+      },
+      {
         name: "max_plan_steps",
         label: __("Most steps in a plan"),
         help: __("The most changes one plan may hold."),

@@ -194,6 +194,10 @@ the AI calls.
   refused. A tool without one, such as a plain function from another app, falls back to a preview
   of its arguments as they are. A newer preview of the same change replaces the older one.
   Its result includes the ERP link to what changed, as `form_url` for a record.
+  The model gets the token too, so it could confirm without asking: with **Confirm Changes Only in
+  the Approval Card** on (Crema Settings), `request_confirmation` puts the token under `VIEW_ONLY`
+  instead, so only the card's Confirm makes the change. Never put a token anywhere else the model
+  reads, such as a message the card sends it.
 - **The record tools** (`create_document`, `update_document`, `submit_document`,
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
   DocTypes Crema Settings keeps read-only and off Crema Settings itself, off its Planner-only DocTypes

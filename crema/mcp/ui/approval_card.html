@@ -293,7 +293,9 @@
   }
 
   function showConfirmation(data) {
-    card.confirmation = data;
+    // Where only the card may confirm, the token is in what only it gets (view_only).
+    const token = data.confirmation_token || (data.view_only && data.view_only.confirmation_token);
+    card.confirmation = { ...data, confirmation_token: token };
     card.tool = data.tool;
     card.user = data.user || card.user;
     // The earlier of the two, so a card shown again later, or on a clock that is ahead, never

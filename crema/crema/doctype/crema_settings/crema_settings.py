@@ -36,6 +36,7 @@ class CremaSettings(Document):
         from crema.crema.doctype.crema_settings_field.crema_settings_field import CremaSettingsField
         from crema.crema.doctype.crema_settings_tool.crema_settings_tool import CremaSettingsTool
 
+        confirm_in_card_only: DF.Check
         confirmation_seconds: DF.Int
         default_page_length: DF.Int
         disabled_tools: DF.Table[CremaSettingsTool]
