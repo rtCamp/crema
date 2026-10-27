@@ -386,6 +386,17 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 - **Aggregates read the Crema Action Log through `log_query()`**, which applies the user's
   permissions as `frappe.get_list` does, in one grouped query per figure, never one per day or row. A
   figure that needs another DocType's permission is null for a user without it.
+- **The console has three kinds of screen**; keep them apart:
+  - **A list page** is `LayoutHeader`, then `ListViewBuilder` with its view controls and footer.
+  - **A record page** is `RecordLayout`: tabs under a 45px bar on the left, and on the right a
+    352px panel with the record's ID, its `RecordSummary` and collapsible `Section`s of `Field`
+    rows, whose editable values are borderless until hovered. A table inside a tab is a
+    `RecordTable` (a bordered card), never a `ListViewBuilder`, unless it is a list of its own
+    to filter and page through, as a plan's steps are.
+  - **Settings are a dialog** (`pages/settings/SettingsDialog.vue`), opened from the user menu,
+    as is pausing writes over MCP; `/settings` only opens it.
+  A screen has one scroll area: the shell never scrolls, a list scrolls its rows, a record page
+  its tab and its side panel, and any other page scrolls in `<main>`.
 - **Pause writes and Disabled Tools** in Crema Settings apply to everyone, Administrator included:
   `can_write()` is false while writes are paused, and `check_tool_enabled()` refuses a tool switched
   off, at the Tool gate, in `as_server_tool` and for a plan's steps (`plans.step_call`). Both are read
