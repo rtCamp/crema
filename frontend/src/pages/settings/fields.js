@@ -1,6 +1,9 @@
 import { __ } from "../../boot";
 
-/** Crema Settings' limits and switches, by group; the settings dialog shows each group in its tab. */
+/**
+ * Crema Settings' limits and switches, by group; the settings dialog shows each group in its tab.
+ * A field with `dependsOn` is shown only while that switch is on, as its depends_on does in Desk.
+ */
 export const GROUPS = [
   {
     key: "writes",
@@ -94,11 +97,13 @@ export const GROUPS = [
       },
       {
         name: "max_section_changes",
+        dependsOn: "enable_planner",
         label: __("Most changes per section"),
         help: __("The most changes one section of a setup plan may hold."),
       },
       {
         name: "max_import_rows",
+        dependsOn: "enable_planner",
         label: __("Most import rows"),
         help: __("The most rows one import may hold."),
       },

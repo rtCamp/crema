@@ -133,7 +133,7 @@ const groups = computed(() =>
 );
 
 // Other Frappe apps the user may open. Desk itself, and apps that live in it,
-// are left out: the console never sends anyone to Desk.
+// are left out: Desk has its own menu item, for those who may open it.
 const apps = useLoader(getApps, { initial: [] });
 const otherApps = computed(() =>
   (apps.data.value || []).filter(
@@ -154,6 +154,15 @@ const menuOptions = computed(() => [
     icon: currentTheme.value === "dark" ? "lucide-sun" : "lucide-moon",
     onClick: () => toggleTheme(),
   },
+  ...(boot.desk_access
+    ? [
+        {
+          label: __("Switch to Desk"),
+          icon: "lucide-app-window",
+          onClick: () => window.location.assign("/app"),
+        },
+      ]
+    : []),
   ...(otherApps.value.length
     ? [
         {

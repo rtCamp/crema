@@ -175,11 +175,6 @@
           <Section :label="__('Plan')">
             <Field :label="__('Client')" :value="doc.client" />
             <Field :label="__('Domain')" :value="doc.domain" />
-            <Field :label="__('Summary')" top>
-              <span class="whitespace-pre-wrap text-p-sm">{{
-                doc.summary || "—"
-              }}</span>
-            </Field>
           </Section>
           <Section :label="__('Progress')">
             <Field :label="__('Steps')" :value="counts.total" />

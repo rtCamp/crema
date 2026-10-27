@@ -138,13 +138,17 @@ after_app_uninstall = ["crema.mcp.skills.after_app_change", "crema.mcp.registry.
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+# A setup plan, and its steps, are the planner's who made it, or shared with others: another planner
+# may not read them, nor plant a change for its planner to apply with their own permissions.
+permission_query_conditions = {
+    "Crema Setup Plan": "crema.crema.doctype.crema_setup_plan.crema_setup_plan.get_permission_query_conditions",
+    "Crema Setup Step": "crema.crema.doctype.crema_setup_step.crema_setup_step.get_permission_query_conditions",
+}
+
+has_permission = {
+    "Crema Setup Plan": "crema.crema.doctype.crema_setup_plan.crema_setup_plan.has_permission",
+    "Crema Setup Step": "crema.crema.doctype.crema_setup_step.crema_setup_step.has_permission",
+}
 
 # DocType Class
 # ---------------

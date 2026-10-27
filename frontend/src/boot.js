@@ -1,14 +1,16 @@
 import { reactive } from "vue";
 
 /**
- * What the server put in the page (crema/www/crema.py): the user, the MCP URL,
- * the translations and which sections this user may see and change.
+ * What the server put in the page (crema/www/crema.py): the user, whether they
+ * may open Desk, the MCP URL, the translations and which sections this user may
+ * see and change.
  *
  * Every permission is decided again by the server on each request, so these
  * only decide what the console shows.
  */
 export const boot = reactive({
   user: { name: "", full_name: "", user_image: null },
+  desk_access: false,
   site_name: "",
   mcp_url: "",
   writes_paused: false,

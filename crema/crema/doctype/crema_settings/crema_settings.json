@@ -216,6 +216,7 @@
   {
    "default": "200",
    "description": "Most changes one section of a setup plan may apply on one approval.",
+   "depends_on": "eval:doc.enable_planner",
    "fieldname": "max_section_changes",
    "fieldtype": "Int",
    "label": "Max Changes per Section"
@@ -223,6 +224,7 @@
   {
    "default": "500",
    "description": "Most rows the AI may create or update in one import, which the user confirms at once. A longer file is imported in parts.",
+   "depends_on": "eval:doc.enable_planner",
    "fieldname": "max_import_rows",
    "fieldtype": "Int",
    "label": "Max Rows per Import"
@@ -236,7 +238,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-23 18:00:00.000000",
+ "modified": "2026-10-27 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
  "name": "Crema Settings",

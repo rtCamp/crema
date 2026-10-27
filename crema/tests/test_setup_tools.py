@@ -121,6 +121,7 @@ class TestSetupTools(IntegrationTestCase):
             for doctype in (SETUP_SECTION_DOCTYPE, SETUP_REQUIREMENT_DOCTYPE):
                 frappe.db.delete(doctype, {"parent": ("in", plans_made)})
             frappe.db.delete(SETUP_PLAN_DOCTYPE, {"name": ("in", plans_made)})
+            frappe.db.delete("DocShare", {"share_doctype": SETUP_PLAN_DOCTYPE, "share_name": ("in", plans_made)})
         for email in USERS:
             if frappe.db.exists("User", email):
                 frappe.delete_doc("User", email, force=True, ignore_permissions=True)
@@ -158,6 +159,12 @@ class TestSetupTools(IntegrationTestCase):
         title = f"{PLAN_TITLE} {frappe.generate_hash(length=8)}"
         plan = {"title": title, "requirements": REQUIREMENTS, "sections": SECTIONS, "steps": list(steps)}
         return self.confirm("save_setup_plan", **plan | arguments)
+
+    def share(self, plan: str, user: str = NEWCOMER, write: int = 1) -> None:
+        """Share the plan with another planner, as its planner does."""
+        frappe.set_user(PLANNER)
+        frappe.share.add(SETUP_PLAN_DOCTYPE, plan, user, write=write)
+        frappe.db.commit()  # nosemgrep
 
     def changes(self, plan: str, step_id: str) -> list:
         return frappe.get_doc(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": step_id}).changes
@@ -658,11 +665,51 @@ class TestSetupTools(IntegrationTestCase):
             [(row.step_id, row.section) for row in saved], [("S-01", "Follow-ups"), ("S-02", "Follow-ups")]
         )
 
+    def test_a_plan_is_its_planners_unless_they_share_it(self):
+        plan = self.save(step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup mine")))["plan"]
+        step_name = frappe.db.get_value(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": "S-01"})
+        planted = step("S-02", "Orders", ORDER, create(ORDER, customer_name="Setup planted"))
+
+        # Another planner finds none of it, and may neither read nor change it.
+        frappe.set_user(NEWCOMER)
+        self.assertFalse(frappe.get_list(SETUP_PLAN_DOCTYPE, {"name": plan}))
+        self.assertFalse(frappe.get_list(SETUP_STEP_DOCTYPE, {"plan": plan}))
+        for doctype, name in ((SETUP_PLAN_DOCTYPE, plan), (SETUP_STEP_DOCTYPE, step_name)):
+            self.assertFalse(frappe.has_permission(doctype, "read", name))
+        # Nor plant a change in it, through Desk or the REST API, for its planner to apply.
+        self.assertRaises(frappe.PermissionError, frappe.get_doc(SETUP_STEP_DOCTYPE, step_name).save)
+        new_step = frappe.get_doc({"doctype": SETUP_STEP_DOCTYPE, "plan": plan})
+        self.assertFalse(frappe.has_permission(SETUP_STEP_DOCTYPE, "create", new_step))
+        # Nor through the planner's tools.
+        self.refused("show_setup_plan", as_user=NEWCOMER, plan=plan)
+        self.refused("save_setup_plan", as_user=NEWCOMER, plan=plan, steps=[planted])
+        self.refused("apply_setup_section", as_user=NEWCOMER, plan=plan, section="Orders")
+        self.refused("skip_setup_section", as_user=NEWCOMER, plan=plan, section="Orders")
+        self.refused("revert_setup_step", as_user=NEWCOMER, plan=plan, step="S-01")
+        # Nor a guest.
+        frappe.set_user("Guest")
+        self.assertFalse(frappe.has_permission(SETUP_PLAN_DOCTYPE, "read", plan))
+
+        # Shared to read, the plan and its steps are read but not changed.
+        self.share(plan, write=0)
+        frappe.set_user(NEWCOMER)
+        self.assertEqual(frappe.get_list(SETUP_STEP_DOCTYPE, {"plan": plan}, pluck="name"), [step_name])
+        self.assertFalse(frappe.has_permission(SETUP_STEP_DOCTYPE, "write", step_name))
+        self.assertEqual(self.ask("show_setup_plan", as_user=NEWCOMER, plan=plan)["plan"], plan)
+        self.refused("save_setup_plan", as_user=NEWCOMER, plan=plan, steps=[planted])
+
+        # Shared to change, the other planner works on it too.
+        self.share(plan)
+        self.confirm("save_setup_plan", as_user=NEWCOMER, plan=plan, steps=[planted])
+        self.assertEqual(len(frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": plan})), 2)
+
     def test_a_section_is_applied_on_its_approval_as_far_as_each_call_goes(self):
         names = ("Setup one", "Setup two", "Setup three")
         orders = step("S-01", "Orders", ORDER, *(create(ORDER, customer_name=name) for name in names))
         plan = self.save(orders, step("S-02", "Templates", TEMPLATE, create(TEMPLATE, "Setup tools later")))["plan"]
 
+        # A planner the plan is shared with, without the roles its changes need.
+        self.share(plan)
         self.refused(
             "apply_setup_section",
             "Set up what the plan needs first:",
@@ -821,7 +868,8 @@ class TestSetupTools(IntegrationTestCase):
             )
         plan = self.save(made, submitted, imported, deleted)["plan"]
 
-        # The permissions each change needs, by its tool.
+        # The permissions each change needs, by its tool, for a planner the plan is shared with.
+        self.share(plan)
         self.refused(
             "apply_setup_section",
             f"To submit {ORDER}, one of these roles: {CLERK_ROLE}, System Manager.",

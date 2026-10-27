@@ -7,6 +7,7 @@
           :buttons="dayOptions"
           @update:model-value="(value) => (q.days = value)"
         />
+        <Reload :loading="stats.loading.value" @click="refresh" />
       </template>
     </LayoutHeader>
     <LoadState
@@ -257,8 +258,10 @@
 import { computed, watch } from "vue";
 import { Badge, Button, TabButtons, Tooltip, dayjs } from "frappe-ui";
 import { getOverviewStats } from "../../api/overview";
+import { toastError } from "../../api/client";
 import { useQueryState } from "../../composables/useQueryState";
 import LayoutHeader from "../../components/layout/LayoutHeader.vue";
+import Reload from "../../components/view-controls/Reload.vue";
 import { useLoader } from "../../composables/useLoader";
 import { __, can } from "../../boot";
 import { display, formatDateTime } from "../../utils";
@@ -287,6 +290,14 @@ const dayOptions = [
 const stats = useLoader(() => getOverviewStats(days.value));
 
 watch(days, () => stats.load());
+
+/** Load the figures again. The page keeps showing the ones it has, so a failure is said in a toast. */
+async function refresh() {
+  await stats.load();
+  if (stats.error.value) {
+    toastError(stats.error.value, __("Could not refresh the overview"));
+  }
+}
 
 const data = computed(() => {
   const value = stats.data.value;

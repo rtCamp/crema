@@ -226,6 +226,7 @@ class TestConsole(IntegrationTestCase):
         self.assertEqual(set(boot["permissions"]), set(PERMISSIONS))
         self.assertTrue(all(boot["permissions"][section] for section in SECTIONS))
         self.assertIsInstance(boot["translations"], dict)
+        self.assertTrue(boot["desk_access"])
         with mcp_settings(pause_writes=1):
             self.assertTrue(get_console_boot()["writes_paused"])
 
@@ -234,6 +235,10 @@ class TestConsole(IntegrationTestCase):
             permissions = get_console_boot()["permissions"]
         self.assertFalse(permissions["overview"] or permissions["activity"] or permissions["revoke"])
         self.assertTrue(permissions["tools"] and permissions["settings"])
+
+    def test_only_a_system_user_is_offered_desk(self):
+        frappe.set_user(CALLER)  # Crema's own roles give no Desk access
+        self.assertFalse(get_console_boot()["desk_access"])
 
     # Overview
 

@@ -22,8 +22,9 @@ from collections import Counter, defaultdict
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.share import get_shared
 
-from crema.crema.doctype.crema_setup_plan.crema_setup_plan import applied_steps
+from crema.crema.doctype.crema_setup_plan.crema_setup_plan import applied_steps, sees_every_plan
 from crema.mcp.setup_plans import (
     APPLIED,
     CHANGE,
@@ -40,7 +41,7 @@ from crema.mcp.setup_plans import (
     same_arguments,
     with_create_defaults,
 )
-from crema.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_STEP_DOCTYPE
+from crema.utils.contants import SETUP_CHANGE_DOCTYPE, SETUP_PLAN_DOCTYPE, SETUP_STEP_DOCTYPE
 
 # A line of a guide that is one of its actions, e.g. "1. In Select Transaction, choose Sales Invoice."
 GUIDE_ACTION = re.compile(r"^\s*\d+[.)]\s+\S", re.MULTILINE)
@@ -357,6 +358,31 @@ class CremaSetupStep(Document):
             if not row.proposed_arguments:
                 row.proposed_arguments = json.dumps(values, indent=1, ensure_ascii=False)
             row.edited = int(not same_arguments(row.proposed_arguments, row.arguments))
+
+
+def get_permission_query_conditions(user: str | None = None) -> str:
+    """The steps `user` may list: those of the plans they may (see Crema Setup Plan). Steps aren't
+    shared themselves, so the plans shared with the user are named here."""
+    user = user or frappe.session.user
+    if sees_every_plan(user):
+        return ""
+    owned = (
+        f"`tab{SETUP_STEP_DOCTYPE}`.`plan` in "
+        f"(select `name` from `tab{SETUP_PLAN_DOCTYPE}` where `owner` = {frappe.db.escape(user)})"
+    )
+    if not (shared := get_shared(SETUP_PLAN_DOCTYPE, user)):
+        return owned
+    names = ", ".join(frappe.db.escape(name) for name in shared)
+    return f"({owned} or `tab{SETUP_STEP_DOCTYPE}`.`plan` in ({names}))"
+
+
+def has_permission(doc: Document, ptype: str | None, user: str) -> bool:
+    """A step goes with its plan: reading it needs read on the plan, and changing, adding or
+    removing it needs write on the plan."""
+    if not doc.plan:
+        return True
+    plan_ptype = "write" if ptype in ("write", "create", "delete") else "read"
+    return frappe.has_permission(SETUP_PLAN_DOCTYPE, plan_ptype, doc.plan, user=user)
 
 
 def on_doctype_update() -> None:
