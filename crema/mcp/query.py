@@ -88,6 +88,16 @@ def get_readable_fieldnames(meta: Meta, parenttype: str | None = None) -> list[s
     return [f for f in dict.fromkeys([*standard_fields, *permitted]) if f not in hidden]
 
 
+def get_masked_fields(meta: Meta) -> dict[str, frappe._dict]:
+    """The fields of `meta` the session user sees masked (Frappe's Mask property), by fieldname.
+
+    Frappe masks a field in a query's result only under its own name, so a tool that returns one
+    under another, such as an aggregate's alias, or from elsewhere, such as a version's data, must
+    keep it masked itself.
+    """
+    return {df.fieldname: df for df in meta.get_masked_fields()}
+
+
 def get_readable_table_fields(meta: Meta) -> list[str]:
     """Child-table fieldnames of `meta` whose permission level the session user can read, but for
     tables of hidden DocTypes."""

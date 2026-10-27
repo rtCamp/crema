@@ -296,7 +296,10 @@ the AI calls.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
   already limited to what the user may read, as `list_doctypes` and `list_reports` do. Validate
-  fields, filters and ordering from tool arguments with the helpers in `mcp/query.py`.
+  fields, filters and ordering from tool arguments with the helpers in `mcp/query.py`. Frappe masks a
+  masked field (its Mask property) only in a query's column of that name, so a tool that returns
+  one under another name, as an aggregate does, or from elsewhere, as a version's data is, refuses
+  or masks it itself (`get_masked_fields`).
 - **Refusals say only "not allowed".** When the user may not see or do something, the message says
   so and nothing more: no workaround, and no roles or people who could do it. The server
   instructions tell the AI the same.
