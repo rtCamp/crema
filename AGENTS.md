@@ -286,8 +286,9 @@ the AI calls.
   Settings (`access.may_use_planner`), even to Administrator. Anything that runs another tool's
   calls for the user, as plan steps and undo do, must not reach the planner's tools without that
   check: only a run of a setup plan's section (`plans.Plan.planner`), which a planner's tool
-  starts, calls them. Whitelisted endpoints are gated with `whitelist_for_roles`;
-  `test_every_endpoint_of_the_app_is_gated_by_role` fails for any that isn't.
+  starts, calls them. Whitelisted endpoints are gated with `whitelist_for_roles`, or the admin
+  console's with `whitelist_for_permission`; `test_every_endpoint_of_the_app_is_gated_by_role` fails
+  for any that isn't.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
   already limited to what the user may read, as `list_doctypes` and `list_reports` do. Validate
@@ -365,6 +366,42 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   on purpose, to isolate each tool call, and each step of a plan, in its own transaction (see
   their docstrings).
 
+## Admin console
+
+- **The console at `/crema`** is a Vue app in `frontend/`, served by `crema/www/crema.py` with the
+  boot from `get_console_boot()`. Its contract with the backend is the `crema/api/console/` package:
+  the boot (`boot.py`), `PERMISSIONS` (`permissions.py`: what each screen, and each change made on
+  it, needs) and the endpoints, one module per screen (`overview`, `tools`, `access`, and `users` for
+  the page of one user), with what they share in `common.py`. Put a new endpoint in its screen's
+  module, and add a module only for a new screen. Keep the
+  frontend in step when you change a response's shape.
+- **Every screen is gated by Frappe permissions on the DocType it shows**, never by Crema's roles,
+  so admins grant it in the Role Permission Manager. Check them on the DocType as a whole with
+  `has_permissions()` (`mcp/access.py`): `frappe.has_permission` without a record also counts records
+  shared with the user, and every user's own User record is.
+- **Use Frappe's own endpoints** (`frappe.client`) for what they already do, such as reading log rows
+  or saving Crema Settings and skills, so Frappe applies the user's permissions itself. Add an endpoint
+  to the console's package only for what they can't, gate it with `whitelist_for_permission`, and test it as
+  a user without the permission, as Guest and as a user limited by User Permissions (`tests/test_console.py`).
+- **Aggregates read the Crema Action Log through `log_query()`**, which applies the user's
+  permissions as `frappe.get_list` does, in one grouped query per figure, never one per day or row. A
+  figure that needs another DocType's permission is null for a user without it.
+- **The console has three kinds of screen**; keep them apart:
+  - **A list page** is `LayoutHeader`, then `ListViewBuilder` with its view controls and footer.
+  - **A record page** is `RecordLayout`: tabs under a 45px bar on the left, and on the right a
+    352px panel with the record's ID, its `RecordSummary` and collapsible `Section`s of `Field`
+    rows, whose editable values are borderless until hovered. A table inside a tab is a
+    `RecordTable` (a bordered card), never a `ListViewBuilder`, unless it is a list of its own
+    to filter and page through, as a plan's steps are.
+  - **Settings are a dialog** (`pages/settings/SettingsDialog.vue`), opened from the user menu,
+    as is pausing writes over MCP; `/settings` only opens it.
+  A screen has one scroll area: the shell never scrolls, a list scrolls its rows, a record page
+  its tab and its side panel, and any other page scrolls in `<main>`.
+- **Pause writes and Disabled Tools** in Crema Settings apply to everyone, Administrator included:
+  `can_write()` is false while writes are paused, and `check_tool_enabled()` refuses a tool switched
+  off, at the Tool gate, in `as_server_tool` and for a plan's steps (`plans.step_call`). Both are read
+  on each request, as the planner's switch is.
+
 ## Settings and switches
 
 - Limits live in the **Crema Settings** Single DocType and are read with `get_setting()`
@@ -422,4 +459,6 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
 | `crema/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
 | `crema/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |
+| `crema/api/console/`, `crema/www/crema.py` | The admin console's endpoints, its permissions and boot, and its page at `/crema` |
+| `frontend/` | The admin console's Vue app |
 | `crema/tests/` | Tests |

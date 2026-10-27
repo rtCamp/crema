@@ -18,12 +18,15 @@
   "registration_tab",
   "max_client_registrations_per_hour",
   "writes_tab",
+  "pause_writes",
   "confirmation_seconds",
   "max_plan_steps",
   "plan_idle_minutes",
   "keep_form_filled_fields",
   "read_only_doctypes",
   "planner_only_doctypes",
+  "tools_tab",
+  "disabled_tools",
   "hidden_tab",
   "hidden_doctypes",
   "hidden_fields",
@@ -113,6 +116,13 @@
    "label": "Writes"
   },
   {
+   "default": "0",
+   "description": "Stops the AI from creating or changing anything, for every user, until it is turned off again: the tools that change data are no longer offered, and calls to them, plan steps included, are refused. Reading goes on as before.",
+   "fieldname": "pause_writes",
+   "fieldtype": "Check",
+   "label": "Pause writes over MCP"
+  },
+  {
    "default": "300",
    "description": "How long the user has to confirm a change the AI has previewed. Each confirmation can be used once.",
    "fieldname": "confirmation_seconds",
@@ -159,6 +169,18 @@
    "fieldtype": "Table MultiSelect",
    "label": "Planner-only DocTypes",
    "options": "Crema Settings DocType"
+  },
+  {
+   "fieldname": "tools_tab",
+   "fieldtype": "Tab Break",
+   "label": "Tools"
+  },
+  {
+   "description": "Tools no user is offered and no call may use, plan steps included, by name, such as delete_document. They are served again once removed from the list.",
+   "fieldname": "disabled_tools",
+   "fieldtype": "Table",
+   "label": "Disabled Tools",
+   "options": "Crema Settings Tool"
   },
   {
    "fieldname": "hidden_tab",
@@ -214,7 +236,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-23 13:00:00.000000",
+ "modified": "2026-10-23 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
  "name": "Crema Settings",

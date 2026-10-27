@@ -40,3 +40,8 @@ class TestCremaSettings(UnitTestCase):
         ).validate()
         with self.assertRaises(frappe.ValidationError):
             settings(hidden_fields=[{"document_type": "User", "fieldname": "nope"}]).validate()
+
+    def test_a_tool_is_switched_off_once(self):
+        settings(disabled_tools=[{"tool": "delete_document"}, {"tool": "create_document"}]).validate()
+        with self.assertRaises(frappe.ValidationError):
+            settings(disabled_tools=[{"tool": "delete_document"}, {"tool": " delete_document "}]).validate()

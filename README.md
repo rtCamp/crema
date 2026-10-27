@@ -151,6 +151,8 @@ The plan view's overview shows how many requirements are covered and changes app
 | The planner (Crema Planner) | `show_setup_plan`, and with Crema Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
 | The approval card and plan view only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run), `get_section_progress` (a setup plan section's changes as they're made) |
 
+Admins can switch any tool off, in **Crema Settings** or the admin console: it is then offered to no one, and calls to it, plan steps included, are refused.
+
 ## What the assistant can and can't change
 
 - Only what the user could change in the ERP themselves, through the ERP's own permission checks, validations and workflows.
@@ -171,17 +173,33 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Max Rows | 500 | Most rows any listing returns |
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client sign-ups allowed from one IP |
+| Pause writes over MCP | Off | Stops the assistant creating or changing anything, for every user, until it is turned off. Reading goes on |
 | Confirmation Lifetime (Seconds) | 300 | How long you have to confirm a preview |
 | Max Steps per Plan | 20 | Most changes in one plan |
 | Plan Idle Lifetime (Minutes) | 30 | When an approved plan with nothing running expires |
 | Keep Fields the Form Fills In from the AI | Off | Never lets the assistant set fields the form fills in by itself |
 | Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | Read, but never changed |
 | Planner-only DocTypes | Client Script, Server Script | Changed only for users who may use the planner |
+| Disabled Tools | None | Tools offered to no one, and refused if called |
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | Never read, listed or searched |
 | Hidden Fields | User: reset_password_key | Never returned, filtered or sorted on |
 | Enable Planner | Off | Serves the planner to users with the Crema Planner role. Only for demo and staging sites |
 | Max Changes per Section | 200 | Most changes one section of a setup plan applies on one approval |
 | Max Rows per Import | 500 | Most rows one import creates or updates; a longer file is imported in parts |
+
+## Admin console
+
+`/crema` (also on the apps screen) shows what the assistant has been doing and lets admins manage it: an overview of calls, the activity log, who has access and their connected clients, the tools, skills, settings and setup plans. Each screen follows the user's permissions on what it shows, set in the Role Permission Manager, not Crema's roles:
+
+| Screen | Shown to users who may | Changes need |
+| --- | --- | --- |
+| Overview, Activity | Read Crema Action Log | |
+| Access | Read User | Read and delete OAuth Bearer Token, to revoke a user's connections |
+| Tools, Settings | Read Crema Settings | Write Crema Settings |
+| Skills | Read Crema Skill | Write, or create, Crema Skill |
+| Planner | Read Crema Setup Plan | |
+
+A screen's figures from another DocType, such as the calls on the Tools screen, are left out for users who may not read it. Guests are sent to sign in, and users who may see no screen are refused.
 
 ## Action log
 
@@ -275,3 +293,45 @@ bench --site <site> run-tests --app crema
 ```
 
 Lint with ruff, using the settings in `pyproject.toml`. How the app is built, and the rules for changing it, are in [AGENTS.md](AGENTS.md).
+
+### The admin console (frontend)
+
+The console at `/crema` is a Vue 3 single-page app built with [frappe-ui](https://github.com/frappe/frappe-ui),
+Vite and Tailwind, in `frontend/`. Its build goes to `crema/public/frontend/` (served at
+`/assets/crema/frontend/`) and its HTML entry to `crema/www/crema.html`; both are generated, and left out of git.
+`crema/www/crema.py` renders that entry with the boot data (`window.crema_boot`): the user, the MCP URL, the
+translations and which sections the user may see and change.
+
+`bench build --app crema` builds it through the root `package.json`, as `bench setup requirements` installs it.
+To build it by hand (Node 24, as `.nvmrc` says, and Yarn 1):
+
+```bash
+cd frontend
+yarn install
+yarn build
+```
+
+To work on it with hot reload, sign in to the site in the browser first, then:
+
+```bash
+cd frontend
+FRAPPE_WEB_SERVER_PORT=80 yarn dev   # the port the site is served on; 80 under Frappe Manager
+```
+
+and open `http://<site>:8080/crema`. Vite proxies API and asset requests to the site. The dev server serves
+`index.html` without rendering its Jinja, so there is no boot data and no CSRF token: the console shows every
+section (the server still refuses what the user may not do), and POST requests need `"ignore_csrf": 1` in the
+site's config while you develop.
+
+- Every dependency in `frontend/package.json` is pinned to an exact version; `yarn.lock` is committed.
+- The UI follows Frappe Helpdesk: frappe-ui `1.0.0-beta.24` (the version Helpdesk pins, with its ListView family) and
+  Vite 4, a port of Helpdesk's `ListViewBuilder` and view controls for every list, and its record-page layout (main
+  content on the left, details in a panel on the right).
+- Every user-facing string goes through `__()` (`frontend/src/boot.js`), which reads the boot translations.
+- Values from records are shown as text, never with `v-html`; skill content and JSON are shown in `<pre>`.
+- Use frappe-ui's components and its Tailwind tokens (`ink-gray-*`, `surface-*`, `outline-*`), which follow the
+  light or dark theme (`data-theme` on `<html>`).
+- `src/pages/<screen>/` holds each screen and its own parts, `src/api/` the server calls per screen,
+  `src/components/` what screens share, and `src/composables/` list paging, URL-synced filters and loading.
+- Everything opens inside the console: never link to Desk (`/app`).
+- `.js` and `.vue` files are checked by the Prettier and ESLint pre-commit hooks.

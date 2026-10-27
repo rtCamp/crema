@@ -1,6 +1,6 @@
 """
-Limits of the MCP server, the lists that keep data from the AI, and whether the planner is on, set
-in Crema Settings (/app/crema-settings).
+Limits of the MCP server, the lists that keep data from the AI, the tools switched off, and whether
+writes are paused and the planner is on, set in Crema Settings (/app/crema-settings).
 
 A limit falls back to its default in `crema.utils.contants` when Crema Settings has no valid
 value for it, for example on a site not yet migrated since the DocType was added. A list has no
@@ -65,6 +65,22 @@ def hidden_doctypes() -> frozenset[str]:
 def hidden_fields(doctype: str) -> frozenset[str]:
     """The fields of `doctype` that no tool returns, filters or sorts on."""
     return frozenset(row.fieldname for row in listed("hidden_fields") if row.document_type == doctype)
+
+
+def disabled_tools() -> frozenset[str]:
+    """The tools an admin has switched off: no user is offered them, and no call may use them, a
+    plan's steps included (see access.check_tool_enabled).
+
+    The list starts empty and needs no patch on sites that had the app before it was added, unlike
+    the lists in SETTINGS_LIST_DEFAULTS: an empty list switches nothing off, which is how every
+    tool was served before, so it leaves nothing open that was closed."""
+    return frozenset(row.tool for row in listed("disabled_tools") if row.tool)
+
+
+def writes_paused() -> bool:
+    """Whether an admin has paused writes over MCP: while they are, no user may have the AI create
+    or change data (see access.can_write)."""
+    return bool(get_setting("pause_writes"))
 
 
 def planner_enabled() -> bool:

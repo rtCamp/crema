@@ -8,3 +8,7 @@ __pycache__
 dist/
 .frappe-semgrep
 .ruff_cache
+crema/public/frontend
+crema/www/crema.html
+frontend/auto-imports.d.ts
+frontend/components.d.ts

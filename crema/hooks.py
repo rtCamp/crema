@@ -11,16 +11,19 @@ app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 # Works on any Frappe site: no other app is required.
 required_apps = []
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "crema",
-# 		"logo": "/assets/crema/logo.png",
-# 		"title": "Crema",
-# 		"route": "/crema",
-# 		"has_permission": "crema.api.permission.has_app_permission"
-# 	}
-# ]
+# The admin console (crema/www/crema.py), on the apps page for users who may see any of its screens.
+add_to_apps_screen = [
+    {
+        "name": "crema",
+        "logo": "/assets/crema/logo.svg",
+        "title": "Crema",
+        "route": "/crema",
+        "has_permission": "crema.api.console.permissions.has_app_permission",
+    }
+]
+
+# The console is a single-page app: every path under /crema is its page, and its router shows the screen.
+website_route_rules = [{"from_route": "/crema/<path:app_path>", "to_route": "crema"}]
 
 # Includes in <head>
 # ------------------
