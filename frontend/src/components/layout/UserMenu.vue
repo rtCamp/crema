@@ -13,11 +13,7 @@
               : 'w-full px-2 hover:bg-surface-gray-3'
         "
       >
-        <span
-          class="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-gray-9"
-        >
-          <img :src="LOGO" alt="" class="size-5 invert dark:invert-0" />
-        </span>
+        <img :src="LOGO" alt="" class="size-8 shrink-0 rounded-md" />
         <div
           class="flex flex-1 flex-col overflow-hidden pe-2 text-start duration-300 ease-in-out"
           :class="collapsed ? 'ms-0 w-0 opacity-0' : 'ms-2 w-auto opacity-100'"
