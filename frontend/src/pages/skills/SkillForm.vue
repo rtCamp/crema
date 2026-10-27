@@ -1,16 +1,43 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader
       :crumbs="[{ label: isNew ? __('New skill') : draft.title || name }]"
     >
       <template #right-header>
         <Badge v-if="dirty" theme="orange" :label="__('Not saved')" />
         <template v-if="!isNew && doc">
-          <Button
+          <Dropdown
             v-if="canWrite"
-            :icon-left="doc.enabled ? 'lucide-eye-off' : 'lucide-eye'"
-            :label="doc.enabled ? __('Disable') : __('Enable')"
-            @click="toggleEnabled"
+            :options="[
+              {
+                label: doc.enabled ? __('Disable') : __('Enable'),
+                icon: doc.enabled ? 'lucide-eye-off' : 'lucide-eye',
+                onClick: toggleEnabled,
+              },
+            ]"
+            placement="right"
+          >
+            <template #default="{ open }">
+              <Button
+                :label="doc.enabled ? __('Enabled') : __('Disabled')"
+                :icon-right="open ? 'lucide-chevron-up' : 'lucide-chevron-down'"
+              >
+                <template #prefix>
+                  <span
+                    class="size-2 rounded-full bg-current"
+                    :class="
+                      doc.enabled ? 'text-ink-green-6' : 'text-ink-gray-4'
+                    "
+                    aria-hidden="true"
+                  />
+                </template>
+              </Button>
+            </template>
+          </Dropdown>
+          <Badge
+            v-else
+            :theme="doc.enabled ? 'green' : 'gray'"
+            :label="doc.enabled ? __('Enabled') : __('Disabled')"
           />
           <Dropdown v-if="canDelete" :options="moreOptions">
             <Button
@@ -40,11 +67,17 @@
       :error="isNew || doc ? null : loader.error.value"
       @retry="loader.load()"
     >
-      <RecordLayout v-if="isNew || doc" v-model="tab" :tabs="tabs">
+      <RecordLayout
+        v-if="isNew || doc"
+        v-model="tab"
+        :tabs="tabs"
+        :record-id="isNew ? __('New skill') : doc.name"
+        :mono-id="!isNew"
+      >
         <template #tab="{ tab: current }">
           <div
             v-if="current === 'content'"
-            class="flex flex-col gap-2 p-3 sm:p-5"
+            class="flex flex-col gap-2 px-3 py-4 sm:px-8 sm:py-6"
           >
             <FormControl
               v-if="editable"
@@ -69,7 +102,7 @@
 
           <div
             v-else-if="current === 'arguments'"
-            class="flex flex-col gap-3 p-3 sm:p-5"
+            class="flex flex-col gap-3 px-3 py-4 sm:px-8 sm:py-6"
           >
             <p class="text-p-sm text-ink-gray-6">
               {{
@@ -80,27 +113,32 @@
             </p>
             <template v-if="editable">
               <div
-                v-for="(row, index) in draft.arguments"
-                :key="index"
-                class="flex flex-col gap-2 border-b pb-3 sm:flex-row sm:items-center"
+                v-if="draft.arguments.length"
+                class="divide-y divide-outline-gray-1 overflow-hidden rounded-lg border border-outline-gray-2 bg-surface-cards"
               >
-                <TextInput
-                  v-model="row.argument_name"
-                  class="w-full font-mono sm:w-48"
-                  :placeholder="__('name')"
-                />
-                <TextInput
-                  v-model="row.description"
-                  class="w-full flex-1"
-                  :placeholder="__('Description')"
-                />
-                <Checkbox v-model="row.required" :label="__('Required')" />
-                <Button
-                  variant="ghost"
-                  icon="lucide-x"
-                  :aria-label="__('Remove')"
-                  @click="draft.arguments.splice(index, 1)"
-                />
+                <div
+                  v-for="(row, index) in draft.arguments"
+                  :key="index"
+                  class="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center"
+                >
+                  <TextInput
+                    v-model="row.argument_name"
+                    class="w-full font-mono sm:w-48"
+                    :placeholder="__('name')"
+                  />
+                  <TextInput
+                    v-model="row.description"
+                    class="w-full flex-1"
+                    :placeholder="__('Description')"
+                  />
+                  <Checkbox v-model="row.required" :label="__('Required')" />
+                  <Button
+                    variant="ghost"
+                    icon="lucide-x"
+                    :aria-label="__('Remove')"
+                    @click="draft.arguments.splice(index, 1)"
+                  />
+                </div>
               </div>
               <Button
                 class="self-start"
@@ -115,7 +153,7 @@
                 "
               />
             </template>
-            <ListViewBuilder
+            <RecordTable
               v-else
               :columns="argumentColumns"
               :rows="
@@ -124,7 +162,6 @@
                   name: String(index),
                 }))
               "
-              :show-footer="false"
               :empty-state="{
                 icon: 'lucide-braces',
                 title: __('No arguments'),
@@ -146,10 +183,10 @@
                   {{ item || "—" }}
                 </span>
               </template>
-            </ListViewBuilder>
+            </RecordTable>
           </div>
 
-          <div v-else class="flex flex-col gap-3 p-3 sm:p-5">
+          <div v-else class="flex flex-col gap-3 px-3 py-4 sm:px-8 sm:py-6">
             <p class="text-p-sm text-ink-gray-6">
               {{
                 draft.skill_type === "Server Instructions"
@@ -167,20 +204,16 @@
           </div>
         </template>
 
-        <template #side>
-          <div class="space-y-1.5 p-4">
-            <div class="text-lg font-medium text-ink-gray-9">
-              {{ draft.title || __("Untitled skill") }}
-            </div>
-            <div class="flex flex-wrap gap-1.5">
+        <template #summary>
+          <RecordSummary
+            :title="draft.title || __('Untitled skill')"
+            :subtitle="servedAs(draft)"
+            :icon="typeIcon(draft.skill_type)"
+          >
+            <template #badges>
               <Badge
                 :theme="typeTheme(draft.skill_type)"
                 :label="typeLabel(draft.skill_type)"
-              />
-              <Badge
-                v-if="!isNew"
-                :theme="doc.enabled ? 'green' : 'gray'"
-                :label="doc.enabled ? __('Enabled') : __('Disabled')"
               />
               <Badge
                 v-if="doc?.is_standard"
@@ -193,60 +226,69 @@
                 variant="outline"
                 :label="__('Customised')"
               />
-            </div>
-            <div class="break-all font-mono text-p-xs text-ink-gray-5">
-              {{ servedAs(draft) }}
-            </div>
-          </div>
+            </template>
+          </RecordSummary>
+        </template>
+
+        <template #side>
           <Section :label="__('Details')">
-            <div class="space-y-3">
-              <FormControl
+            <Field :label="__('Title')" :required="editable">
+              <TextInput
+                v-if="editable"
                 v-model="draft.title"
-                :label="__('Title')"
-                :disabled="!editable"
-                required
+                class="w-full"
+                :placeholder="__('Add a title')"
               />
-              <FormControl
+              <template v-else>{{ draft.title }}</template>
+            </Field>
+            <Field :label="__('Slug')" :required="editable" mono>
+              <TextInput
+                v-if="editable && !doc?.is_standard"
                 v-model="draft.slug"
-                :label="__('Slug')"
-                :description="__('Lowercase letters, digits and hyphens.')"
-                :disabled="!editable || Boolean(doc?.is_standard)"
-                required
+                class="w-full font-mono"
+                :placeholder="__('lowercase-with-hyphens')"
               />
+              <template v-else>{{ draft.slug || "—" }}</template>
+            </Field>
+            <Field :label="__('Type')">
               <OptionPicker
                 v-if="editable"
                 v-model="draft.skill_type"
-                :label="__('Type')"
                 :options="typeOptions"
                 hide-search
               />
-              <Field
-                v-else
-                :label="__('Type')"
-                :value="typeLabel(draft.skill_type)"
-              />
+              <template v-else>{{ typeLabel(draft.skill_type) }}</template>
+            </Field>
+            <Field :label="__('Part of')">
               <LinkPicker
                 v-if="editable"
                 v-model="draft.part_of"
                 doctype="Crema Skill"
                 title-field="title"
-                :label="__('Part of')"
                 :placeholder="__('Not part of a guide')"
               />
-              <Field v-else :label="__('Part of')" :value="draft.part_of" />
+              <template v-else>{{ draft.part_of || "—" }}</template>
+            </Field>
+            <Field :label="__('Description')" top>
               <FormControl
+                v-if="editable"
                 v-model="draft.description"
+                class="w-full"
                 type="textarea"
                 :rows="4"
-                :label="__('Description')"
-                :description="
-                  __(
-                    'All the AI sees until it reads the skill: say when to use it.',
-                  )
-                "
-                :disabled="!editable"
+                :placeholder="__('When should the AI use it?')"
               />
-            </div>
+              <span v-else class="whitespace-pre-wrap text-p-sm">{{
+                draft.description || "—"
+              }}</span>
+            </Field>
+            <p class="ps-[114px] text-p-xs text-ink-gray-5">
+              {{
+                __(
+                  "All the AI sees until it reads the skill: say when to use it.",
+                )
+              }}
+            </p>
           </Section>
           <Section :label="__('Who gets it')">
             <MultiLinkPicker
@@ -315,9 +357,16 @@ import {
 } from "../../api/client";
 import { useLoader } from "../../composables/useLoader";
 import { formatDateTime } from "../../utils";
-import { servedAs, typeLabel, typeOptions, typeTheme } from "./skillTypes";
+import {
+  servedAs,
+  typeIcon,
+  typeLabel,
+  typeOptions,
+  typeTheme,
+} from "./skillTypes";
 import CodeBlock from "../../components/CodeBlock.vue";
-import ListViewBuilder from "../../components/ListViewBuilder.vue";
+import RecordSummary from "../../components/RecordSummary.vue";
+import RecordTable from "../../components/RecordTable.vue";
 import Section from "../../components/Section.vue";
 import Field from "../../components/Field.vue";
 import LayoutHeader from "../../components/layout/LayoutHeader.vue";

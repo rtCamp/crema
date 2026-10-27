@@ -21,6 +21,16 @@ export function typeTheme(type) {
   );
 }
 
+export function typeIcon(type) {
+  return (
+    {
+      "Server Instructions": "lucide-scroll-text",
+      Resource: "lucide-book-open",
+      Prompt: "lucide-message-square-text",
+    }[type] || "lucide-file-text"
+  );
+}
+
 /** How a client reaches the skill: its resource URI, its prompt name, or the server instructions. */
 export function servedAs(skill) {
   if (skill.skill_type === "Resource") {

@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader
       :crumbs="[
         {
@@ -33,9 +33,15 @@
       :error="step ? null : loader.error.value"
       @retry="loader.load()"
     >
-      <RecordLayout v-if="step" v-model="tab" :tabs="tabs">
+      <RecordLayout
+        v-if="step"
+        v-model="tab"
+        :tabs="tabs"
+        :record-id="step.step_id || step.name"
+        mono-id
+      >
         <template #tab="{ tab: current }">
-          <div class="flex flex-col gap-4 p-3 sm:p-5">
+          <div class="flex flex-col gap-4 px-3 py-4 sm:px-8 sm:py-6">
             <div
               v-if="step.error && current === 'changes'"
               class="flex items-start gap-2 rounded-lg bg-surface-red-2 px-3.5 py-2.5 text-p-sm text-ink-red-7"
@@ -154,15 +160,13 @@
           </div>
         </template>
 
-        <template #side>
-          <div class="space-y-1.5 p-4">
-            <div class="text-p-xs text-ink-gray-5">
-              {{ [step.step_id, step.section].filter(Boolean).join(" · ") }}
-            </div>
-            <div class="text-lg font-medium leading-snug text-ink-gray-9">
-              {{ step.summary || step.step_id }}
-            </div>
-            <div class="flex flex-wrap gap-1.5 pt-1">
+        <template #summary>
+          <RecordSummary
+            :title="step.summary || step.step_id"
+            :subtitle="[step.step_id, step.section].filter(Boolean).join(' · ')"
+            icon="lucide-list-checks"
+          >
+            <template #badges>
               <Badge
                 :theme="statusTheme(step.status)"
                 :label="statusLabel(step.status)"
@@ -171,8 +175,11 @@
                 :theme="kindTheme(step.kind)"
                 :label="kindLabel(step.kind)"
               />
-            </div>
-          </div>
+            </template>
+          </RecordSummary>
+        </template>
+
+        <template #side>
           <Section :label="__('Step')">
             <Field :label="__('Plan')">
               <RouterLink
@@ -222,6 +229,7 @@ import Field from "../../components/Field.vue";
 import LayoutHeader from "../../components/layout/LayoutHeader.vue";
 import LoadState from "../../components/LoadState.vue";
 import RecordLayout from "../../components/RecordLayout.vue";
+import RecordSummary from "../../components/RecordSummary.vue";
 
 const route = useRoute();
 const planName = computed(() => route.params.name);

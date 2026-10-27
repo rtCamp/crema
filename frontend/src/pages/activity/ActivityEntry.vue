@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader
       :crumbs="[
         {
@@ -22,9 +22,15 @@
       :error="doc ? null : loader.error.value"
       @retry="loader.load()"
     >
-      <RecordLayout v-if="doc" v-model="tab" :tabs="tabs">
+      <RecordLayout
+        v-if="doc"
+        v-model="tab"
+        :tabs="tabs"
+        :record-id="doc.name"
+        mono-id
+      >
         <template #tab="{ tab: current }">
-          <div class="p-3 sm:p-5">
+          <div class="px-3 py-4 sm:px-8 sm:py-6">
             <EmptyState
               v-if="current === 'empty'"
               class="py-16"
@@ -41,17 +47,14 @@
           </div>
         </template>
 
-        <template #side>
-          <div class="space-y-1.5 p-4">
-            <div class="text-p-xs text-ink-gray-5">
-              {{ formatDateTime(doc.creation) }}
-            </div>
-            <div
-              class="break-all font-mono text-lg font-medium text-ink-gray-9"
-            >
-              {{ doc.tool }}
-            </div>
-            <div class="flex flex-wrap gap-1.5 pt-1">
+        <template #summary>
+          <RecordSummary
+            :title="doc.tool"
+            :subtitle="formatDateTime(doc.creation)"
+            icon="lucide-wrench"
+            mono
+          >
+            <template #badges>
               <Badge
                 :theme="kindTheme(doc.kind)"
                 :label="kindLabel(doc.kind)"
@@ -60,8 +63,11 @@
                 :theme="resultTheme(doc.result)"
                 :label="resultLabel(doc.result)"
               />
-            </div>
-          </div>
+            </template>
+          </RecordSummary>
+        </template>
+
+        <template #side>
           <Section :label="__('Call')">
             <Field :label="__('User')">
               <RouterLink
@@ -130,6 +136,7 @@ import Field from "../../components/Field.vue";
 import LayoutHeader from "../../components/layout/LayoutHeader.vue";
 import LoadState from "../../components/LoadState.vue";
 import RecordLayout from "../../components/RecordLayout.vue";
+import RecordSummary from "../../components/RecordSummary.vue";
 import Section from "../../components/Section.vue";
 
 const route = useRoute();

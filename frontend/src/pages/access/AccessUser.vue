@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader
       :crumbs="[
         {
@@ -9,11 +9,6 @@
       ]"
     >
       <template #right-header>
-        <Button
-          icon-left="lucide-shield-question"
-          :label="isMobileView ? undefined : __('Check an action')"
-          :route="{ name: 'access', query: { tab: 'check', user: userName } }"
-        />
         <Button
           v-if="can('revoke') && activeTokens > 0"
           theme="red"
@@ -29,9 +24,17 @@
       :error="data ? null : loader.error.value"
       @retry="loader.load()"
     >
-      <RecordLayout v-if="data" v-model="tab" :tabs="tabs">
+      <RecordLayout
+        v-if="data"
+        v-model="tab"
+        :tabs="tabs"
+        :record-id="data.user"
+      >
         <template #tab="{ tab: current }">
-          <div v-if="current === 'access'" class="flex flex-col p-3 sm:p-5">
+          <div
+            v-if="current === 'access'"
+            class="flex flex-col px-3 py-4 sm:px-8 sm:py-6"
+          >
             <p class="pb-2 text-p-sm text-ink-gray-6">
               {{
                 can("access_write")
@@ -41,11 +44,13 @@
                   : __("You can see their access but not change it.")
               }}
             </p>
-            <div class="flex flex-col divide-y">
+            <div
+              class="flex flex-col divide-y divide-outline-gray-1 overflow-hidden rounded-lg border border-outline-gray-2 bg-surface-cards"
+            >
               <div
                 v-for="role in ROLES"
                 :key="role.role"
-                class="flex items-start justify-between gap-4 py-3"
+                class="flex items-start justify-between gap-4 px-4 py-3.5"
               >
                 <div class="flex min-w-0 flex-col gap-0.5">
                   <span class="text-base font-medium text-ink-gray-8">{{
@@ -72,19 +77,18 @@
             </div>
           </div>
 
-          <div v-else-if="current === 'apps'" class="pt-3">
+          <div v-else-if="current === 'apps'" class="px-3 py-4 sm:px-8 sm:py-6">
             <p
               v-if="data.connections === null"
-              class="px-3 text-p-sm text-ink-gray-5 sm:px-5"
+              class="text-p-sm text-ink-gray-5"
             >
               {{ __("You can't see connections.") }}
             </p>
-            <ListViewBuilder
+            <RecordTable
               v-else
               row-key="client"
               :columns="connectionColumns"
               :rows="data.connections"
-              :show-footer="false"
               :empty-state="{
                 icon: 'lucide-plug',
                 title: __('No connected apps'),
@@ -120,12 +124,12 @@
                   >{{ display(item) }}</span
                 >
               </template>
-            </ListViewBuilder>
+            </RecordTable>
           </div>
 
-          <div v-else class="flex flex-col gap-4 pt-3">
+          <div v-else class="flex flex-col gap-6 px-3 py-4 sm:px-8 sm:py-6">
             <template v-if="data.activity">
-              <div class="grid grid-cols-2 gap-3 px-3 sm:px-5 lg:grid-cols-4">
+              <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <KpiTile
                   :label="__('Calls, 7 days')"
                   :value="data.activity.calls_7d"
@@ -151,7 +155,7 @@
               </div>
               <div
                 v-if="(data.activity.top_tools || []).length"
-                class="flex flex-col gap-2 px-3 sm:px-5"
+                class="flex flex-col gap-2.5 rounded-lg border border-outline-gray-2 bg-surface-cards p-4"
               >
                 <h3 class="text-base font-medium text-ink-gray-8">
                   {{ __("Most used tools") }}
@@ -179,8 +183,8 @@
                 </div>
               </div>
             </template>
-            <div v-if="can('activity')" class="flex flex-col">
-              <div class="flex items-center justify-between gap-2 px-3 sm:px-5">
+            <div v-if="can('activity')" class="flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2">
                 <h3 class="text-base font-medium text-ink-gray-8">
                   {{ __("Latest calls") }}
                 </h3>
@@ -195,11 +199,9 @@
                   }"
                 />
               </div>
-              <ListViewBuilder
-                class="pt-2"
+              <RecordTable
                 :columns="callColumns"
                 :rows="recent.data.value || []"
-                :show-footer="false"
                 :row-route="
                   (row) => ({
                     name: 'activity-entry',
@@ -236,27 +238,32 @@
                     }}
                   </span>
                 </template>
-              </ListViewBuilder>
+              </RecordTable>
             </div>
           </div>
         </template>
 
+        <template #summary>
+          <RecordSummary
+            person
+            :title="data.full_name || data.user"
+            :subtitle="data.user"
+            :image="data.user_image || ''"
+          >
+            <template #actions>
+              <Button
+                icon-left="lucide-shield-question"
+                :label="__('Check an action')"
+                :route="{
+                  name: 'access',
+                  query: { tab: 'check', user: userName },
+                }"
+              />
+            </template>
+          </RecordSummary>
+        </template>
+
         <template #side>
-          <div class="flex items-center gap-3 p-4">
-            <Avatar
-              :image="data.user_image || undefined"
-              :label="data.full_name || data.user"
-              size="2xl"
-            />
-            <div class="flex min-w-0 flex-col">
-              <span class="truncate text-lg font-medium text-ink-gray-9">{{
-                data.full_name || data.user
-              }}</span>
-              <span class="truncate text-p-sm text-ink-gray-5">{{
-                data.user
-              }}</span>
-            </div>
-          </div>
           <Section :label="__('Access')">
             <div class="flex flex-wrap gap-1">
               <Badge
@@ -354,6 +361,8 @@ import LayoutHeader from "../../components/layout/LayoutHeader.vue";
 import Field from "../../components/Field.vue";
 import ListViewBuilder from "../../components/ListViewBuilder.vue";
 import RecordLayout from "../../components/RecordLayout.vue";
+import RecordSummary from "../../components/RecordSummary.vue";
+import RecordTable from "../../components/RecordTable.vue";
 import Section from "../../components/Section.vue";
 import { useScreenSize } from "../../composables/useScreenSize";
 

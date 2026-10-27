@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <LayoutHeader
       :crumbs="[
         {
@@ -17,11 +17,17 @@
       :error="doc ? null : plan.error.value"
       @retry="plan.load()"
     >
-      <RecordLayout v-if="doc" v-model="q.tab" :tabs="tabs">
+      <RecordLayout
+        v-if="doc"
+        v-model="q.tab"
+        :tabs="tabs"
+        :record-id="doc.name"
+        mono-id
+      >
         <template #tab="{ tab: current }">
           <div
             v-if="current === 'overview'"
-            class="flex flex-col gap-4 p-3 sm:p-5"
+            class="flex flex-col gap-4 px-3 py-4 sm:px-8 sm:py-6"
           >
             <div class="grid grid-cols-2 gap-3 lg:grid-cols-3">
               <KpiTile
@@ -66,75 +72,75 @@
             </p>
           </div>
 
-          <ListViewBuilder
+          <div
             v-else-if="current === 'requirements'"
-            class="pt-3"
-            row-key="requirement_id"
-            :columns="requirementColumns"
-            :rows="requirements"
-            :row-height="56"
-            :show-footer="false"
-            :empty-state="{
-              icon: 'lucide-file-text',
-              title: __('No requirements recorded'),
-              description: '',
-            }"
+            class="px-3 py-4 sm:px-8 sm:py-6"
           >
-            <template #cell="{ column, row, item }">
-              <span
-                v-if="column.key === 'requirement'"
-                class="flex min-w-0 flex-col"
-              >
-                <span class="truncate text-base text-ink-gray-8">{{
-                  item
-                }}</span>
+            <RecordTable
+              row-key="requirement_id"
+              :columns="requirementColumns"
+              :rows="requirements"
+              :empty-state="{
+                icon: 'lucide-file-text',
+                title: __('No requirements recorded'),
+                description: '',
+              }"
+            >
+              <template #cell="{ column, row, item }">
                 <span
-                  v-if="row.quote"
-                  class="truncate text-p-xs italic text-ink-gray-5"
-                  >“{{ row.quote }}”</span
+                  v-if="column.key === 'requirement'"
+                  class="truncate text-base text-ink-gray-8"
+                  >{{ item }}</span
                 >
-              </span>
-              <span
-                v-else
-                class="truncate text-base text-ink-gray-6"
-                :class="column.key === 'requirement_id' ? 'font-mono' : ''"
-              >
-                {{ display(item) }}
-              </span>
-            </template>
-          </ListViewBuilder>
+                <span
+                  v-else-if="column.key === 'quote'"
+                  class="truncate text-base italic text-ink-gray-5"
+                  >{{ item ? `“${item}”` : "—" }}</span
+                >
+                <span
+                  v-else
+                  class="truncate text-base text-ink-gray-6"
+                  :class="column.key === 'requirement_id' ? 'font-mono' : ''"
+                >
+                  {{ display(item) }}
+                </span>
+              </template>
+            </RecordTable>
+          </div>
 
-          <ListViewBuilder
+          <div
             v-else-if="current === 'sections'"
-            class="pt-3"
-            row-key="key"
-            :columns="sectionColumns"
-            :rows="sectionRows"
-            :show-footer="false"
-            :on-row-click="(row) => openSection(row.section)"
-            :empty-state="{
-              icon: 'lucide-layers',
-              title: __('No sections'),
-              description: '',
-            }"
+            class="px-3 py-4 sm:px-8 sm:py-6"
           >
-            <template #cell="{ column, item }">
-              <span
-                class="truncate text-base"
-                :class="
-                  column.key === 'section'
-                    ? 'text-ink-gray-8'
-                    : 'text-ink-gray-6'
-                "
-              >
-                {{
-                  column.key === "section"
-                    ? item || __("No section")
-                    : display(item)
-                }}
-              </span>
-            </template>
-          </ListViewBuilder>
+            <RecordTable
+              row-key="key"
+              :columns="sectionColumns"
+              :rows="sectionRows"
+              :on-row-click="(row) => openSection(row.section)"
+              :empty-state="{
+                icon: 'lucide-layers',
+                title: __('No sections'),
+                description: '',
+              }"
+            >
+              <template #cell="{ column, item }">
+                <span
+                  class="truncate text-base"
+                  :class="
+                    column.key === 'section'
+                      ? 'text-ink-gray-8'
+                      : 'text-ink-gray-6'
+                  "
+                >
+                  {{
+                    column.key === "section"
+                      ? item || __("No section")
+                      : display(item)
+                  }}
+                </span>
+              </template>
+            </RecordTable>
+          </div>
 
           <PlanSteps
             v-else
@@ -143,19 +149,33 @@
           />
         </template>
 
+        <template #summary>
+          <RecordSummary
+            :title="doc.title || doc.name"
+            :subtitle="[doc.client, doc.domain].filter(Boolean).join(' · ')"
+            icon="lucide-clipboard-list"
+          >
+            <template #badges>
+              <Badge
+                theme="green"
+                :label="
+                  __('{0} of {1} applied', [counts.applied, counts.total])
+                "
+              />
+              <Badge
+                v-if="counts.failed"
+                theme="red"
+                :label="__('{0} failed', [counts.failed])"
+              />
+            </template>
+          </RecordSummary>
+        </template>
+
         <template #side>
-          <div class="space-y-1.5 p-4">
-            <div class="text-lg font-medium text-ink-gray-9">
-              {{ doc.title || doc.name }}
-            </div>
-            <div class="text-p-sm text-ink-gray-6">
-              {{ [doc.client, doc.domain].filter(Boolean).join(" · ") }}
-            </div>
-          </div>
           <Section :label="__('Plan')">
             <Field :label="__('Client')" :value="doc.client" />
             <Field :label="__('Domain')" :value="doc.domain" />
-            <Field :label="__('Summary')">
+            <Field :label="__('Summary')" top>
               <span class="whitespace-pre-wrap text-p-sm">{{
                 doc.summary || "—"
               }}</span>
@@ -196,7 +216,8 @@ import { display, formatDateTime } from "../../utils";
 import Field from "../../components/Field.vue";
 import KpiTile from "../../components/KpiTile.vue";
 import LayoutHeader from "../../components/layout/LayoutHeader.vue";
-import ListViewBuilder from "../../components/ListViewBuilder.vue";
+import RecordSummary from "../../components/RecordSummary.vue";
+import RecordTable from "../../components/RecordTable.vue";
 import LoadState from "../../components/LoadState.vue";
 import RecordLayout from "../../components/RecordLayout.vue";
 import Section from "../../components/Section.vue";
@@ -221,14 +242,15 @@ const requirementColumns = [
   {
     label: __("Requirement"),
     key: "requirement",
-    width: "34rem",
+    width: "minmax(14rem, 1fr)",
     mobile: true,
   },
+  { label: __("Client's words"), key: "quote", width: "minmax(12rem, 1fr)" },
   { label: __("Page"), key: "page", width: "5rem" },
 ];
 const sectionColumns = [
   { label: __("Section"), key: "section", width: "14rem", mobile: true },
-  { label: __("Description"), key: "description", width: "26rem" },
+  { label: __("Description"), key: "description", width: "minmax(12rem, 1fr)" },
   { label: __("Applied"), key: "applied", width: "6rem", align: "right" },
   {
     label: __("Steps"),

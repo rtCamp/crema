@@ -6,7 +6,6 @@
     :error="list.error.value"
     :total="list.total.value"
     :count="list.q.count"
-    :row-height="48"
     :row-route="
       (row) => ({ name: 'plan-step', params: { name: plan, step: row.name } })
     "
@@ -31,18 +30,16 @@
       />
     </template>
     <template #cell="{ column, row, item }">
-      <span v-if="column.key === 'summary'" class="flex min-w-0 flex-col">
-        <span class="truncate text-base text-ink-gray-8">{{
-          item || row.step_id
-        }}</span>
-        <span class="truncate text-p-xs text-ink-gray-5">
-          {{
-            [row.step_id, row.requirement_ids, row.target_doctype]
-              .filter(Boolean)
-              .join(" · ")
-          }}
-        </span>
-      </span>
+      <span
+        v-if="column.key === 'summary'"
+        class="truncate text-base text-ink-gray-8"
+        >{{ item || row.step_id }}</span
+      >
+      <span
+        v-else-if="column.key === 'step_id'"
+        class="truncate font-mono text-sm text-ink-gray-6"
+        >{{ item }}</span
+      >
       <Badge
         v-else-if="column.key === 'kind'"
         :theme="kindTheme(item)"
@@ -84,13 +81,15 @@ const props = defineProps({
 });
 
 const columns = [
+  { label: __("ID"), key: "step_id", width: "3.5rem" },
   {
     label: __("Step"),
     key: "summary",
     width: "minmax(12rem, 1fr)",
     mobile: true,
   },
-  { label: __("Section"), key: "section", width: "7rem" },
+  { label: __("Changes"), key: "target_doctype", width: "9rem" },
+  { label: __("Requirements"), key: "requirement_ids", width: "6.5rem" },
   { label: __("Kind"), key: "kind", width: "9rem" },
   { label: __("Status"), key: "status", width: "7rem", mobile: true },
 ];
