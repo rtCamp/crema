@@ -8,7 +8,7 @@ Ref:
 import frappe
 
 from crema.install import create_mcp_roles, create_mcp_settings
-from crema.mcp.registry import bump_registry_version
+from crema.mcp.registry import bump_registry_version, sync_tool_records
 from crema.mcp.skills import sync_standard_skills
 from crema.utils.contants import ACTION_LOG_DOCTYPE
 
@@ -36,6 +36,7 @@ def after_migrate():
     # Settings added since the site installed the app start with their defaults.
     create_mcp_settings()
     sync_standard_skills()
+    sync_tool_records()
     migrate_indexes()
     # Apps, their tools and their skills may have changed: have every worker load them again.
     bump_registry_version()

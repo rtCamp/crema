@@ -40,6 +40,8 @@ API_SECRET_HEADER = "X-API-Secret"
 # hooks.py. Plain functions in the second one change data. See mcp/registry.py.
 APP_TOOLS_HOOK = "crema_tools"
 APP_WRITE_TOOLS_HOOK = "crema_write_tools"
+# A record for each tool the site serves, for Crema Settings' Disabled Tools to link to.
+TOOL_DOCTYPE = "Crema Tool"
 
 # Skills: what the AI is told, served as server instructions, resources and prompts (mcp/skills.py).
 SKILL_DOCTYPE = "Crema Skill"

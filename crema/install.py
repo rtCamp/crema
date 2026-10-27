@@ -8,6 +8,7 @@ Ref:
 
 import frappe
 
+from crema.mcp.registry import sync_tool_records
 from crema.mcp.skills import sync_standard_skills
 from crema.utils.contants import (
     MCP_MANAGER_ROLE,
@@ -28,6 +29,7 @@ def after_install():
     create_mcp_settings()
     set_settings_lists_default()
     sync_standard_skills()
+    sync_tool_records()
 
 
 def create_mcp_roles():

@@ -360,6 +360,10 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   prerequisites (`setup_runs.plan_prerequisites`) list the roles that would let the user make each
   change, from the DocType's permissions. Only planner users see them, consultants who set the site
   up, and they need to know what to ask for before a section can be applied.
+- **Crema Tool is named by the tool's name**, not a random hash: Disabled Tools in Crema Settings
+  links to it, and `disabled_tools()`, `check_tool_enabled()` and the console read the tool's name
+  from that link. Its records are kept in step with the registry (`registry.sync_tool_records`, on
+  install, migrate and app changes), and no one edits them.
 - **Raw SQL:** `mcp/access.py` reads `@@session.max_statement_time`, a MariaDB session variable
   the query builder can't express. It reads no data.
 - **Commits in tool calls:** `read_only_transaction`, `write_transaction` and `call_within` commit
@@ -400,7 +404,8 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 - **Pause writes and Disabled Tools** in Crema Settings apply to everyone, Administrator included:
   `can_write()` is false while writes are paused, and `check_tool_enabled()` refuses a tool switched
   off, at the Tool gate, in `as_server_tool` and for a plan's steps (`plans.step_call`). Both are read
-  on each request, as the planner's switch is.
+  on each request, as the planner's switch is. Disabled Tools links to Crema Tool, so a tool needs a
+  record there to be switched off: a tool added in code gets one on the next migrate.
 
 ## Settings and switches
 
@@ -455,7 +460,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
 | `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `crema/mcp_skills/` | This app's standard skills |
-| `crema/crema/` | The Crema Settings, Crema Skill, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
+| `crema/crema/` | The Crema Settings, Crema Skill, Crema Tool, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
 | `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
 | `crema/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
 | `crema/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |

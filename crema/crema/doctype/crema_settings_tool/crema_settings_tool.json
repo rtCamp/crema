@@ -9,17 +9,18 @@
  ],
  "fields": [
   {
-   "description": "The tool's name, such as delete_document, as the admin console and the tool list in the README name it.",
+   "description": "The tool, such as delete_document, as the admin console and the tool list in the README name it.",
    "fieldname": "tool",
-   "fieldtype": "Data",
+   "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Tool",
+   "options": "Crema Tool",
    "reqd": 1
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-10-23 18:00:00.000000",
+ "modified": "2026-10-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
  "name": "Crema Settings Tool",

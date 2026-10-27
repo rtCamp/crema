@@ -115,8 +115,8 @@ persistent_cache_keys = ["crema:confirmation:*", "crema:plan:*"]
 # Name of the app being installed is passed as an argument
 
 # before_app_install = "crema.utils.before_app_install"
-# Another app's standard skills (crema_skills) are synced when it is installed.
-after_app_install = "crema.mcp.skills.after_app_change"
+# Another app's standard skills (crema_skills) and tools are synced when it is installed.
+after_app_install = ["crema.mcp.skills.after_app_change", "crema.mcp.registry.after_app_change"]
 
 # Integration Cleanup
 # -------------------
@@ -124,8 +124,9 @@ after_app_install = "crema.mcp.skills.after_app_change"
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "crema.utils.before_app_uninstall"
-# ...and removed when it is uninstalled, apart from the ones an admin has edited.
-after_app_uninstall = "crema.mcp.skills.after_app_change"
+# ...and removed when it is uninstalled, apart from the skills an admin has edited and the tools
+# switched off in Crema Settings.
+after_app_uninstall = ["crema.mcp.skills.after_app_change", "crema.mcp.registry.after_app_change"]
 
 # Desk Notifications
 # ------------------
