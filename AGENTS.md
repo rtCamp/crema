@@ -258,8 +258,9 @@ the AI calls.
   The AI's messages name tools, so the view shows the user its own outcome instead and passes the
   message on to the AI.
 - **What only a view needs goes under `VIEW_ONLY`** in a tool's result, or its preview's, which
-  `request_confirmation` lifts. MCP Apps clients give the view the structured content but not the
-  model, and `tool_result` leaves it out of the text the model reads. `save_setup_plan`'s preview
+  `request_confirmation` lifts. `tool_result` sends it in the result's `_meta`, which MCP Apps
+  clients give the view and no client gives the model, and leaves it out of both the text and the
+  structured content, which some clients pass to the model. `save_setup_plan`'s preview
   puts the whole draft plan there, so the view shows it in full while the AI's context stays small.
   The view writes to the AI with `ui/update-model-context`, for what the user did, and `ui/message`,
   for what they ask, which appears in the chat as their message.

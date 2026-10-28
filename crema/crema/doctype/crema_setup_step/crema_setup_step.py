@@ -378,11 +378,18 @@ def get_permission_query_conditions(user: str | None = None) -> str:
 
 def has_permission(doc: Document, ptype: str | None, user: str) -> bool:
     """A step goes with its plan: reading it needs read on the plan, and changing, adding or
-    removing it needs write on the plan."""
-    if not doc.plan:
-        return True
+    removing it needs write on the plan.
+
+    For a saved step, that is the plan it is in, read from the database, as well as the one the
+    document names: Frappe checks a save against the document as the client sent it, so a plan given
+    there could move the step out of a plan the user may only read."""
+    plans = {doc.plan}
+    if not doc.is_new():
+        plans.add(frappe.db.get_value(SETUP_STEP_DOCTYPE, doc.name, "plan"))
+    plans.discard(None)
+    plans.discard("")
     plan_ptype = "write" if ptype in ("write", "create", "delete") else "read"
-    return frappe.has_permission(SETUP_PLAN_DOCTYPE, plan_ptype, doc.plan, user=user)
+    return all(frappe.has_permission(SETUP_PLAN_DOCTYPE, plan_ptype, plan, user=user) for plan in plans)
 
 
 def on_doctype_update() -> None:

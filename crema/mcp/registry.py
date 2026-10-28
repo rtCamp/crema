@@ -170,9 +170,13 @@ def sync_tool_records() -> None:
     """Keep a Crema Tool record for each tool the site serves, for Crema Settings' Disabled Tools to
     link to. A tool no longer served loses its record, unless it is listed there: a tool switched off
     stays off through its app's tools failing to load for a while, or the app being reinstalled,
-    until an admin takes it off the list. Runs as Administrator, on install, migrate and app changes."""
+    until an admin takes it off the list. A tool listed there without a record, as on a site that
+    switched it off before the list linked to Crema Tool, or whose app is gone, gets one, so the list
+    stays valid and Crema Settings can be saved. Runs as Administrator, on install, migrate and app
+    changes, before Crema Settings is saved there."""
     tools = {tool.name: tool for tool in load_tools(*hook_entries())}
     existing = {row.name: row for row in frappe.get_all(TOOL_DOCTYPE, fields=["name", "title", "kind", "planner"])}
+    disabled = disabled_tools()
 
     for name, tool in tools.items():
         values = {"title": tool.title or frappe.unscrub(name), "kind": tool.kind, "planner": int(tool.planner)}
@@ -182,7 +186,11 @@ def sync_tool_records() -> None:
         elif any(row[key] != value for key, value in values.items()):
             frappe.db.set_value(TOOL_DOCTYPE, name, values)
 
-    for name in existing.keys() - tools.keys() - disabled_tools():
+    # What a tool no longer served is, its kind included, isn't known: only its name is kept.
+    for name in sorted(disabled - tools.keys() - existing.keys()):
+        frappe.get_doc({"doctype": TOOL_DOCTYPE, "tool_name": name, "title": frappe.unscrub(name)}).insert()
+
+    for name in existing.keys() - tools.keys() - disabled:
         frappe.delete_doc(TOOL_DOCTYPE, name)
 
 

@@ -33,10 +33,11 @@ INDEX_TO_ADD = {
 
 def after_migrate():
     create_mcp_roles()
+    # Before Crema Settings is saved: its Disabled Tools link to these records.
+    sync_tool_records()
     # Settings added since the site installed the app start with their defaults.
     create_mcp_settings()
     sync_standard_skills()
-    sync_tool_records()
     migrate_indexes()
     # Apps, their tools and their skills may have changed: have every worker load them again.
     bump_registry_version()

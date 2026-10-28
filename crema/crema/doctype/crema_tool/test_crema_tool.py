@@ -10,9 +10,13 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from crema.mcp.registry import load_tools, sync_tool_records
+from crema.mcp.settings import disabled_tools
+from crema.migrate import after_migrate
 from crema.utils.contants import SETTINGS_DOCTYPE, TOOL_DOCTYPE
 
 NEW_TOOL = frappe._dict(name="crema_test_tool", title="", kind="write", planner=True)
+# A tool switched off whose app no longer serves it.
+GONE_TOOL = "crema_gone_tool"
 
 
 def served(*extra: frappe._dict, without: str | None = None):
@@ -58,3 +62,23 @@ class TestCremaTool(IntegrationTestCase):
         settings.append("disabled_tools", {"tool": "no_such_tool"})
         with self.assertRaises(frappe.LinkValidationError):
             settings.save()
+
+    def test_migrate_keeps_tools_switched_off_before_they_had_records(self):
+        """A site upgraded from when Disabled Tools named tools as text: migrate saves Crema Settings
+        for a setting added since, which fails unless the tools listed have records by then."""
+        settings = frappe.get_single(SETTINGS_DOCTYPE)
+        settings.append("disabled_tools", {"tool": GONE_TOOL})
+        # As the row was saved when the field was text, before Crema Tool.
+        settings.flags.ignore_links = True
+        settings.save()
+        frappe.db.delete("Singles", {"doctype": SETTINGS_DOCTYPE, "field": "confirm_in_card_only"})
+        frappe.clear_document_cache(SETTINGS_DOCTYPE, SETTINGS_DOCTYPE)
+        with (
+            patch("crema.migrate.sync_standard_skills"),
+            patch("crema.migrate.migrate_indexes"),
+            patch("crema.migrate.bump_registry_version"),
+        ):
+            after_migrate()
+        self.assertTrue(frappe.db.exists(TOOL_DOCTYPE, GONE_TOOL))
+        self.assertIn(GONE_TOOL, disabled_tools())
+        self.assertEqual(frappe.db.get_single_value(SETTINGS_DOCTYPE, "confirm_in_card_only"), 0)

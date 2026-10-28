@@ -5,6 +5,7 @@ arguments only.
 Each call commits, so the fixtures are committed in setUpClass and deleted by a class cleanup.
 """
 
+import json
 import time
 
 import frappe
@@ -125,10 +126,12 @@ class TestConfirmation(IntegrationTestCase):
             result = self.call("add_comment", doctype="ToDo", name=self.todo, comment="Card only")
         self.assertFalse(result.get("isError"), result["content"][0]["text"])
         asked = result["structuredContent"]
-        token = asked["view_only"]["confirmation_token"]
-        # Neither in what the AI reads, nor beside it.
+        token = result["_meta"]["view_only"]["confirmation_token"]
+        # Neither in the text the AI reads, nor in the structured content, which some clients give it.
         self.assertNotIn("confirmation_token", asked)
+        self.assertNotIn("view_only", asked)
         self.assertNotIn(token, result["content"][0]["text"])
+        self.assertNotIn(token, json.dumps(asked))
         self.assertIn("You can't confirm it for them", asked["message"])
         self.assertEqual(last_call_log(WRITER)["confirmation"], confirmation_id(token))
 

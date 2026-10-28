@@ -27,10 +27,11 @@ MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANN
 
 def after_install():
     create_mcp_roles()
+    # Before Crema Settings is saved: its Disabled Tools link to these records.
+    sync_tool_records()
     create_mcp_settings()
     set_settings_lists_default()
     sync_standard_skills()
-    sync_tool_records()
 
 
 def create_mcp_roles():

@@ -9,7 +9,7 @@ the token.
 
 The AI could also call it again without asking, if text it reads told it to. Where that matters, an
 admin turns on Confirm Changes Only in the Approval Card (Crema Settings): the token then goes only
-to the approval card (under VIEW_ONLY, which MCP Apps clients keep from the model), so only the
+to the approval card (under VIEW_ONLY, sent in the result's _meta, which no client gives the model), so only the
 user's click on Confirm makes the change. Clients without the card can't make changes then.
 
 The token is taken from Redis and deleted in one step, so it works once, whatever comes of the call.

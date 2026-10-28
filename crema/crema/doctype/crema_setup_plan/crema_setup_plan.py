@@ -138,8 +138,14 @@ def get_permission_query_conditions(user: str | None = None) -> str:
 def has_permission(doc: Document, ptype: str | None, user: str) -> bool:
     """A plan is the planner's who made it: another planner may not read or change it, nor plant a
     change in it for its planner to apply with their own permissions. Frappe still allows a plan
-    shared with the user, as it checks shares after this; a System Manager may open every plan."""
-    return sees_every_plan(user) or not doc.owner or doc.owner.lower() == user.lower()
+    shared with the user, as it checks shares after this; a System Manager may open every plan.
+
+    A saved plan's owner is read from the database, not from the document: Frappe checks a save
+    against the document as the client sent it, so an owner given there could take the plan over."""
+    if sees_every_plan(user):
+        return True
+    owner = doc.owner if doc.is_new() else frappe.db.get_value(SETUP_PLAN_DOCTYPE, doc.name, "owner")
+    return not owner or owner.lower() == user.lower()
 
 
 def sees_every_plan(user: str) -> bool:

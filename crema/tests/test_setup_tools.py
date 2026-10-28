@@ -334,7 +334,8 @@ class TestSetupTools(IntegrationTestCase):
             ),
         ]
         plan["title"] = f"{PLAN_TITLE} fields"
-        preview = self.ask("save_setup_plan", **plan, steps=steps)
+        result = self.call("save_setup_plan", **plan, steps=steps)
+        preview = result["structuredContent"]
         [added] = [table for table in preview["preview"]["tables"] if table["label"] == "Fields it adds"]
         self.assertEqual(
             added["rows"],
@@ -344,7 +345,7 @@ class TestSetupTools(IntegrationTestCase):
             ],
         )
         # The plan view shows it with the change.
-        [change] = preview["view_only"]["draft"]["sections"][0]["steps"][0]["changes"]
+        [change] = result["_meta"]["view_only"]["draft"]["sections"][0]["steps"][0]["changes"]
         self.assertEqual(change["fieldname"], "custom_setup_po_date")
 
     def test_a_field_is_used_by_the_name_it_has_once_it_is_there(self):
@@ -434,7 +435,8 @@ class TestSetupTools(IntegrationTestCase):
         result = call_tool("save_setup_plan", server=get_server(), **plan, steps=[first, manual])
         # The model is given the preview; the view, the plan as it would be saved.
         self.assertNotIn("view_only", result["content"][0]["text"])
-        draft = result["structuredContent"]["view_only"]["draft"]
+        self.assertNotIn("view_only", result["structuredContent"])
+        draft = result["_meta"]["view_only"]["draft"]
         self.assertEqual((draft["title"], draft["may_change"]), (plan["title"], True))
         self.assertNotIn("plan", draft)
         orders, _templates, follow_ups = draft["sections"]
@@ -448,7 +450,7 @@ class TestSetupTools(IntegrationTestCase):
         saved = self.confirm("save_setup_plan", **plan, steps=[first, manual])
         frappe.set_user(PLANNER)
         revised = call_tool("save_setup_plan", server=get_server(), plan=saved["plan"], drop_steps=["S-02"])
-        draft = revised["structuredContent"]["view_only"]["draft"]
+        draft = revised["_meta"]["view_only"]["draft"]
         shown = {item["step_id"]: item for section in draft["sections"] for item in section["steps"]}
         self.assertEqual(draft["plan"], saved["plan"])
         self.assertEqual((shown["S-01"]["saved"], shown["S-01"].get("revised")), (True, None))
@@ -702,6 +704,28 @@ class TestSetupTools(IntegrationTestCase):
         self.share(plan)
         self.confirm("save_setup_plan", as_user=NEWCOMER, plan=plan, steps=[planted])
         self.assertEqual(len(frappe.get_all(SETUP_STEP_DOCTYPE, {"plan": plan})), 2)
+
+    def test_a_plan_shared_to_read_cant_be_taken_over(self):
+        plan = self.save(step("S-01", "Orders", ORDER, create(ORDER, customer_name="Setup held")))["plan"]
+        step_name = frappe.db.get_value(SETUP_STEP_DOCTYPE, {"plan": plan, "step_id": "S-01"})
+        own = self.save(as_user=NEWCOMER)["plan"]
+        self.share(plan, write=0)
+
+        # Naming themselves its owner, as Desk or the REST API would send it, doesn't make it theirs.
+        frappe.set_user(NEWCOMER)
+        taken = frappe.get_doc(SETUP_PLAN_DOCTYPE, plan)
+        taken.owner = NEWCOMER
+        self.assertFalse(frappe.has_permission(SETUP_PLAN_DOCTYPE, "write", taken))
+        self.assertRaises(frappe.PermissionError, taken.save)
+        # Nor does moving its step into a plan of their own.
+        moved = frappe.get_doc(SETUP_STEP_DOCTYPE, step_name)
+        moved.plan = own
+        self.assertFalse(frappe.has_permission(SETUP_STEP_DOCTYPE, "write", moved))
+        self.assertRaises(frappe.PermissionError, moved.save)
+
+        frappe.set_user("Administrator")
+        self.assertEqual(frappe.db.get_value(SETUP_PLAN_DOCTYPE, plan, "owner"), PLANNER)
+        self.assertEqual(frappe.db.get_value(SETUP_STEP_DOCTYPE, step_name, "plan"), plan)
 
     def test_a_section_is_applied_on_its_approval_as_far_as_each_call_goes(self):
         names = ("Setup one", "Setup two", "Setup three")
