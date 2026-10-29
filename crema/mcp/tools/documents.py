@@ -65,6 +65,7 @@ from crema.mcp.query import (
     parse_page,
 )
 from crema.mcp.settings import hidden_doctypes, hidden_fields
+from crema.mcp.timeline import note_on_timeline
 from crema.mcp.tool import MCPTool, register
 from crema.mcp.undo import check_unchanged, remember_undo
 
@@ -310,6 +311,7 @@ class CreateDocument(MCPTool):
         doc = new_document(doctype, values, name, set_form_filled)
         # A record named by hand gets the name new_document() checked; any other, the ERP's.
         doc.insert(set_name=doc.name if named_by_hand(doc.meta) else None)
+        note_on_timeline(doc, _("created this"))
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return document_result(doc)
 
@@ -386,6 +388,7 @@ class UpdateDocument(MCPTool):
         values = form_filled(before.meta, values, set_form_filled)[0]
         doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
+        note_on_timeline(doc, _("changed this"))
         remember_undo(
             doctype=doc.doctype,
             name=doc.name,
@@ -454,6 +457,7 @@ class UpdateDocument(MCPTool):
         check_unchanged(doctype, name, modified)
         doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
+        note_on_timeline(doc, _("undid a change to this"))
         return document_result(doc)
 
     def undo_version(self, doctype: str, name: str, **undo) -> str:
@@ -476,6 +480,7 @@ class SubmitDocument(MCPTool):
         """
         doc = _lifecycle_document(doctype, name, "submit")
         doc.submit()
+        note_on_timeline(doc, _("submitted this"))
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return document_result(doc)
 
@@ -498,6 +503,7 @@ class SubmitDocument(MCPTool):
     def undo(self, doctype: str, name: str, modified: str) -> dict:
         doc = _submitted_to_cancel(doctype, name, modified)
         doc.cancel()
+        note_on_timeline(doc, _("cancelled this, undoing its submit"))
         return document_result(doc)
 
     def undo_version(self, doctype: str, name: str, **undo) -> str:
@@ -520,6 +526,7 @@ class CancelDocument(MCPTool):
         """
         doc = _lifecycle_document(doctype, name, "cancel")
         doc.cancel()
+        note_on_timeline(doc, _("cancelled this"))
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
         return document_result(doc)
 
@@ -546,6 +553,7 @@ class CancelDocument(MCPTool):
         amended.amended_from = doc.name
         amended.docstatus = 0
         amended.insert()
+        note_on_timeline(amended, _("amended this from {0}, undoing its cancel").format(doc.name))
         return document_result(amended)
 
     def undo_version(self, doctype: str, name: str, **undo) -> str:
@@ -607,6 +615,7 @@ class DeleteDocument(MCPTool):
         # theirs too, so the user's own deletion is restored here, with their create permission.
         frappe.db.set_value(doc.doctype, doc.name, original, update_modified=False)
         doc.add_comment("Edit", _("restored {0} as {1}").format(name, doc.name))
+        note_on_timeline(doc, _("restored this, undoing its delete"))
         frappe.db.set_value("Deleted Document", deleted_document, {"restored": 1, "new_name": doc.name})
         return document_result(doc)
 

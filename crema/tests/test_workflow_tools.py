@@ -148,6 +148,22 @@ class TestWorkflowTools(IntegrationTestCase):
         cancelled = self.confirm("apply_workflow_action", doctype=REQUEST, name=name, action=CANCEL)
         self.assertEqual((cancelled["state"], cancelled["docstatus"]), (CANCELLED, "Cancelled"))
 
+        # Each action is noted on the record's timeline, by whoever took it.
+        notes = frappe.get_all(
+            "Comment",
+            filters={"reference_doctype": REQUEST, "reference_name": name, "comment_type": "Info"},
+            fields=["owner", "content"],
+            order_by="creation asc",
+        )
+        self.assertEqual(
+            [(note.owner, note.content.split(", change ")[0]) for note in notes],
+            [
+                (REQUESTER, f"took the action {SEND} through Crema (AI)"),
+                (APPROVER, f"took the action {APPROVE} through Crema (AI)"),
+                (APPROVER, f"took the action {CANCEL} through Crema (AI)"),
+            ],
+        )
+
     def test_an_action_cant_be_undone(self):
         name = make_request("No undo")
         self.confirm("apply_workflow_action", as_user=REQUESTER, doctype=REQUEST, name=name, action=SEND)

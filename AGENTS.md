@@ -210,7 +210,10 @@ the AI calls.
   insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
   validations and workflows apply. On a DocType with an active Workflow, submit and cancel are
   refused, and so is its state field: the record moves only through the workflow's actions
-  (`tools/workflows.py`, `apply_workflow_action`), which can't be undone. A tool whose preview
+  (`tools/workflows.py`, `apply_workflow_action`), which can't be undone. Each record they create,
+  change, submit or cancel, or a workflow action moves, and each undo of those, gets a note on its
+  timeline in Desk, with the change ID (`note_on_timeline`, `mcp/timeline.py`): call it after the
+  write in any new tool that changes a record. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it. `import_documents` (`mcp/imports.py`) does the same for many records
   of one DocType at once, each row through these same functions, all rows in the call's one
@@ -468,6 +471,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/log.py` | The Crema Action Log: one row per tool call |
 | `crema/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `crema/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
+| `crema/mcp/timeline.py` | The note on a record's timeline of each change the AI made to it |
 | `crema/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
 | `crema/mcp/imports.py` | Importing many records of one DocType at once (`import_documents`, a planner's tool): matching rows to records, checking every row, saving them together, and undoing it |
 | `crema/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |

@@ -42,6 +42,7 @@ from crema.mcp.changes import (
 from crema.mcp.preview import display_value, make_preview, make_table
 from crema.mcp.query import get_readable_fieldnames
 from crema.mcp.settings import get_setting
+from crema.mcp.timeline import note_on_timeline
 from crema.mcp.undo import check_unchanged
 
 # What checking or saving a row raises that is the row's own problem: anything else stops the call.
@@ -307,6 +308,7 @@ def run_import(doctype: str, rows: list[ImportRow], set_form_filled: list[str] |
             if not row.updates:
                 doc = new_document(doctype, row.values, row.name, set_form_filled)
                 doc.insert(set_name=doc.name if named_by_hand(doc.meta) else None)
+                note_on_timeline(doc, _("created this"))
                 created.append({"name": doc.name, "modified": record_version(doctype, doc.name)})
                 continue
             before = frappe.get_doc(doctype, row.name)
@@ -317,6 +319,7 @@ def run_import(doctype: str, rows: list[ImportRow], set_form_filled: list[str] |
                 unchanged += 1
                 continue
             doc.save()
+            note_on_timeline(doc, _("changed this"))
             undone = update_undone(before, doc, values, None, set_form_filled)
             updated.append({"name": doc.name, "modified": record_version(doctype, doc.name), **undone})
         except ROW_ERRORS as e:
@@ -374,9 +377,11 @@ def undo_import(doctype: str, created: list[dict], updated: list[dict]) -> dict:
     first, as undo_preview checked."""
     for record in updated:
         check_unchanged(doctype, record["name"], record["modified"])
-        changed_document(
+        doc = changed_document(
             doctype, record["name"], record["values"], record["remove_rows"], record.get("set_form_filled")
-        )[0].save()
+        )[0]
+        doc.save()
+        note_on_timeline(doc, _("undid a change to this"))
     for record in reversed(created):
         doc = _created(doctype, record)
         frappe.delete_doc(doc.doctype, doc.name)

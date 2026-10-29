@@ -96,6 +96,7 @@ When you ask for a change, the assistant first shows you a preview: what it will
 - You have 5 minutes to confirm, and each preview can be confirmed once. If you ask for something different, a new preview replaces the old one.
 - If someone changes the record after the preview, the change is refused rather than overwriting their edit.
 - Once done, you get a link to what changed, and **Undo** on the card when it can be undone.
+- The record's timeline in the ERP notes the change under your name, such as "submitted this through Crema (AI), change 3f9a1c2b7d4e", so anyone looking at the record can tell what the assistant did. Undos are noted too.
 
 ### Undoing a change
 

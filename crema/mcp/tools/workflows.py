@@ -27,6 +27,7 @@ from crema.mcp.changes import record_version, writable_document
 from crema.mcp.preview import make_preview, record_details, record_of, record_tables
 from crema.mcp.query import get_listable_meta, get_readable_doc, get_readable_fieldnames, parse_page
 from crema.mcp.settings import hidden_doctypes
+from crema.mcp.timeline import note_on_timeline
 from crema.mcp.tool import MCPTool, register
 from crema.mcp.tools.documents import check_not_linked, document_result
 
@@ -135,6 +136,7 @@ class ApplyWorkflowAction(MCPTool):
                 "queued": True,
                 "note": _("The record is being submitted in the background, as its DocType is."),
             }
+        note_on_timeline(done, _("took the action {0}").format(_(transition.action)))
         return {**document_result(done), "state": done.get(_workflow(done.doctype).workflow_state_field)}
 
     def preview(self, doctype: str, name: str, action: str) -> dict:
