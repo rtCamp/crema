@@ -551,6 +551,19 @@ class TestMCP(IntegrationTestCase):
         with patch.object(Meta, "get_permlevel_access", return_value=[]):
             self.tool_error("aggregate_documents", doctype="User", group_by=["api_key"])
 
+    def test_aggregates_never_take_a_masked_field(self):
+        # Its values would come back under the aggregate's names, which Frappe doesn't mask.
+        with masked("ToDo", "date", "status"):
+            for arguments in (
+                {"metrics": ["max:date"]},
+                {"date_field": "date", "interval": "month"},
+                {"group_by": ["status"]},
+            ):
+                self.assertIn("permission", self.tool_error("aggregate_documents", doctype="ToDo", **arguments))
+            filters = {"description": ["like", f"{TODO_PREFIX}%"]}
+            groups = self.tool_data("aggregate_documents", doctype="ToDo", filters=filters)["groups"]
+        self.assertEqual(groups, [{"count": 2}])
+
     def test_user_defaults(self):
         self.assertEqual(self.tool_data("get_user_defaults")["today"], frappe.utils.today())
 
@@ -566,6 +579,20 @@ class TestMCP(IntegrationTestCase):
         with patch.object(Meta, "get_permlevel_access", return_value=[]):
             history = self.tool_data("get_document_history", doctype="ToDo", name=self.reader_todo)
         self.assertNotIn("description", [f["field"] for change in history["changes"] for f in change["fields"]])
+
+        # A masked field's changes are shown masked, as the field is on the form.
+        with masked("ToDo", "description"):
+            history = self.tool_data("get_document_history", doctype="ToDo", name=self.reader_todo)
+        values = [
+            value
+            for change in history["changes"]
+            for field in change["fields"]
+            if field["field"] == "description"
+            for value in (field["from"], field["to"])
+            if value
+        ]
+        self.assertTrue(values)
+        self.assertEqual(set(values), {"XXXXXXXX"})
 
     def test_context_tools_check_document_permission(self):
         frappe.set_user(READER)
@@ -814,6 +841,19 @@ def background_report(stored):
 def mcp_settings(**values):
     """Temporarily use these Crema Settings values (without saving them)."""
     return patch("crema.mcp.settings.stored_settings", return_value=values)
+
+
+def masked(doctype: str, *fieldnames: str):
+    """Temporarily have Frappe mask these fields of `doctype` for every user, as its Mask property does
+    for users without the mask permission."""
+    return patch.object(
+        Meta,
+        "get_masked_fields",
+        autospec=True,
+        side_effect=lambda meta, parenttype=None: (
+            [meta.get_field(fieldname) for fieldname in fieldnames] if meta.name == doctype else []
+        ),
+    )
 
 
 def mcp_lists(**lists: list[dict]):

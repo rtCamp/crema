@@ -3,8 +3,9 @@ The admin console's page, at /crema and every path under it (website_route_rules
 single-page app whose HTML entry, crema.html, the frontend build writes next to this file. It starts
 with the boot crema/api/console/boot.py makes.
 
-Guests are sent to sign in, and come back here once they have. A signed-in user who may see none of
-the console's screens is refused (HTTP 403).
+Guests are sent to sign in, and come back here once they have. A signed-in user who isn't
+Administrator, a Crema Manager or a System Manager, or who may see none of the console's screens, is
+refused (HTTP 403).
 """
 
 from urllib.parse import quote

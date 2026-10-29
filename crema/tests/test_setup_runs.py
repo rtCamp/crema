@@ -124,6 +124,7 @@ class TestSetupRuns(IntegrationTestCase):
             for doctype in (SETUP_SECTION_DOCTYPE, SETUP_REQUIREMENT_DOCTYPE):
                 frappe.db.delete(doctype, {"parent": ("in", plans_made)})
             frappe.db.delete(SETUP_PLAN_DOCTYPE, {"name": ("in", plans_made)})
+            frappe.db.delete("DocShare", {"share_doctype": SETUP_PLAN_DOCTYPE, "share_name": ("in", plans_made)})
         for email in USERS:
             if frappe.db.exists("User", email):
                 frappe.delete_doc("User", email, force=True, ignore_permissions=True)
@@ -151,6 +152,8 @@ class TestSetupRuns(IntegrationTestCase):
             ("S-01", "Orders", ORDER, [change(ORDER, {"customer_name": "Acme"})]),
             ("S-02", "Templates", "Server Script", [{"tool": "create_document", "arguments": json.dumps(script)}]),
         )
+        # A planner the plan is shared with, without the roles its changes need.
+        frappe.share.add(SETUP_PLAN_DOCTYPE, plan, NEWCOMER, write=1)
         frappe.set_user(NEWCOMER)
         with patch("crema.mcp.setup_runs.is_safe_exec_enabled", return_value=False):
             needs = plan_prerequisites(plan)

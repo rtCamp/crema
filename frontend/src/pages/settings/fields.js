@@ -1,6 +1,9 @@
 import { __ } from "../../boot";
 
-/** Crema Settings' limits and switches, by group; the settings dialog shows each group in its tab. */
+/**
+ * Crema Settings' limits and switches, by group; the settings dialog shows each group in its tab.
+ * A field with `dependsOn` is shown only while that switch is on, as its depends_on does in Desk.
+ */
 export const GROUPS = [
   {
     key: "writes",
@@ -23,6 +26,14 @@ export const GROUPS = [
         name: "confirmation_seconds",
         label: __("Confirmation lifetime (seconds)"),
         help: __("How long a preview's confirmation stays valid."),
+      },
+      {
+        name: "confirm_in_card_only",
+        type: "check",
+        label: __("Confirm changes only in the approval card"),
+        help: __(
+          "The AI can't confirm a change itself; clients without the card can't make changes.",
+        ),
       },
       {
         name: "max_plan_steps",
@@ -94,11 +105,13 @@ export const GROUPS = [
       },
       {
         name: "max_section_changes",
+        dependsOn: "enable_planner",
         label: __("Most changes per section"),
         help: __("The most changes one section of a setup plan may hold."),
       },
       {
         name: "max_import_rows",
+        dependsOn: "enable_planner",
         label: __("Most import rows"),
         help: __("The most rows one import may hold."),
       },

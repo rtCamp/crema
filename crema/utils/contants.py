@@ -24,6 +24,9 @@ MCP_USER_ROLE = "Crema User"
 MCP_WRITE_ROLE = "Crema Write User"
 # Edits the skills in Desk: the instructions, resources and prompts the MCP server serves.
 MCP_MANAGER_ROLE = "Crema Manager"
+# Who may open the admin console at all (Administrator too); its screens then follow the user's
+# permissions on what each shows (crema/api/console/permissions.py).
+CONSOLE_ROLES = (MCP_MANAGER_ROLE, "System Manager")
 # And this one, with Crema User, for the planner's tools, which plan and apply a site's setup. They
 # are served only on sites where an admin has turned the planner on in Crema Settings.
 MCP_PLANNER_ROLE = "Crema Planner"
@@ -40,6 +43,8 @@ API_SECRET_HEADER = "X-API-Secret"
 # hooks.py. Plain functions in the second one change data. See mcp/registry.py.
 APP_TOOLS_HOOK = "crema_tools"
 APP_WRITE_TOOLS_HOOK = "crema_write_tools"
+# A record for each tool the site serves, for Crema Settings' Disabled Tools to link to.
+TOOL_DOCTYPE = "Crema Tool"
 
 # Skills: what the AI is told, served as server instructions, resources and prompts (mcp/skills.py).
 SKILL_DOCTYPE = "Crema Skill"
@@ -117,6 +122,9 @@ MAX_IMPORT_ROWS = 500
 # Whether the AI may create or change data at all: an admin pauses it in Crema Settings, or in the
 # admin console, for every user at once (see access.can_write). Off until they do.
 PAUSE_WRITES = 0
+# Whether only the approval card may confirm a change: off, the AI gets each preview's confirmation
+# token, to confirm once the user agrees in the chat; on, only the card does (see crema/mcp/confirm.py).
+CONFIRM_IN_CARD_ONLY = 0
 SETTINGS_DEFAULTS = {
     "max_statement_seconds": MAX_STATEMENT_SECONDS,
     "default_page_length": DEFAULT_PAGE_LENGTH,
@@ -129,6 +137,7 @@ SETTINGS_DEFAULTS = {
     "max_section_changes": MAX_SECTION_CHANGES,
     "max_import_rows": MAX_IMPORT_ROWS,
     "pause_writes": PAUSE_WRITES,
+    "confirm_in_card_only": CONFIRM_IN_CARD_ONLY,
 }
 
 # How long one call applying a section of a setup plan runs before it stops, to be called again

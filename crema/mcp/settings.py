@@ -77,6 +77,13 @@ def disabled_tools() -> frozenset[str]:
     return frozenset(row.tool for row in listed("disabled_tools") if row.tool)
 
 
+def confirm_in_card_only() -> bool:
+    """Whether an admin has made the approval card the only way to confirm a change: the AI then
+    never gets a preview's confirmation token, so it can't confirm a change by itself, even if text
+    it reads tells it to (see confirm.request_confirmation)."""
+    return bool(get_setting("confirm_in_card_only"))
+
+
 def writes_paused() -> bool:
     """Whether an admin has paused writes over MCP: while they are, no user may have the AI create
     or change data (see access.can_write)."""

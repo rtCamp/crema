@@ -27,7 +27,7 @@ The app needs only Frappe. On a site with ERPNext or Frappe HR, the assistant al
 | **Crema User** | Connect and use the assistant to read. Needed by everyone, System Managers included (not Administrator). |
 | **Crema Write User** | Also have the assistant change data, with Crema User. |
 | **Crema Planner** | Also use the planner, with Crema User, on a site where **Enable Planner** is on in Crema Settings. Saving and applying setup plans also needs Crema Write User. |
-| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. |
+| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. Give it only to people you trust as you trust a System Manager: see below. |
 
 The roles grant no data access by themselves: a user's own permissions in the ERP decide what the assistant can see and change for them.
 
@@ -175,6 +175,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Client Registrations per IP per Hour | 20 | OAuth client sign-ups allowed from one IP |
 | Pause writes over MCP | Off | Stops the assistant creating or changing anything, for every user, until it is turned off. Reading goes on |
 | Confirmation Lifetime (Seconds) | 300 | How long you have to confirm a preview |
+| Confirm Changes Only in the Approval Card | Off | Gives each preview's confirmation only to the approval card, so the assistant can't confirm a change by itself. Changes can then be made only from AI clients that show the card |
 | Max Steps per Plan | 20 | Most changes in one plan |
 | Plan Idle Lifetime (Minutes) | 30 | When an approved plan with nothing running expires |
 | Keep Fields the Form Fills In from the AI | Off | Never lets the assistant set fields the form fills in by itself |
@@ -189,7 +190,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 
 ## Admin console
 
-`/crema` (also on the apps screen) shows what the assistant has been doing and lets admins manage it: an overview of calls, the activity log, who has access and their connected clients, the tools, skills, settings and setup plans. Each screen follows the user's permissions on what it shows, set in the Role Permission Manager, not Crema's roles:
+`/crema` (also on the apps screen) shows what the assistant has been doing and lets admins manage it: an overview of calls, the activity log, who has access and their connected clients, the tools, skills, settings and setup plans. Only **Administrator**, **Crema Managers** and **System Managers** can open it. Each screen then follows the user's permissions on what it shows, set in the Role Permission Manager:
 
 | Screen | Shown to users who may | Changes need |
 | --- | --- | --- |
@@ -199,7 +200,7 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Skills | Read Crema Skill | Write, or create, Crema Skill |
 | Planner | Read Crema Setup Plan | |
 
-A screen's figures from another DocType, such as the calls on the Tools screen, are left out for users who may not read it. Guests are sent to sign in, and users who may see no screen are refused.
+A screen's figures from another DocType, such as the calls on the Tools screen, are left out for users who may not read it. Guests are sent to sign in. Other users, and admins who may see no screen, are refused: planners use the planner from their AI client instead.
 
 ## Action log
 
@@ -208,6 +209,8 @@ Every call the assistant makes is recorded in the **Crema Action Log**, which on
 ## Skills
 
 Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **Crema Skill** records (Crema Manager or System Manager), and changes reach clients on their next request.
+
+**Skills are instructions every user's assistant follows, System Managers' included.** Whoever edits them steers what the assistant does for each of those users, with that user's permissions. So treat **Crema Manager** as an admin role: give it only to System Managers, or to people you trust as much. Turning on **Confirm Changes Only in the Approval Card** in Crema Settings keeps a skill from having the assistant confirm a change by itself: each user still clicks Confirm.
 
 | Type | How the assistant gets it |
 | --- | --- |

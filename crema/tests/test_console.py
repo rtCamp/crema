@@ -37,6 +37,7 @@ from crema.tests.test_mcp import (
 )
 from crema.utils.contants import (
     ACTION_LOG_DOCTYPE,
+    MCP_MANAGER_ROLE,
     MCP_PLANNER_ROLE,
     MCP_USER_ROLE,
     MCP_WRITE_ROLE,
@@ -48,7 +49,10 @@ ADMIN = "crema-console-admin@example.com"
 LIMITED = "crema-console-limited@example.com"
 CALLER = "crema-console-caller@example.com"
 OTHER = "crema-console-other@example.com"
-USERS = (ADMIN, LIMITED, CALLER, OTHER)
+# May read setup plans, the Planner screen's DocType, but is no admin; and one who edits skills.
+PLANNER = "crema-console-planner@example.com"
+MANAGER = "crema-console-manager@example.com"
+USERS = (ADMIN, LIMITED, CALLER, OTHER, PLANNER, MANAGER)
 TOKEN_PREFIX = "crema-console-test"
 CLIENT_NAME = "crema console test client"
 # The tool the console switches off in a test, and back on.
@@ -115,6 +119,8 @@ class TestConsole(IntegrationTestCase):
         make_user(LIMITED, ["System Manager"])
         make_user(CALLER, [MCP_USER_ROLE, MCP_WRITE_ROLE])
         make_user(OTHER, [MCP_USER_ROLE])
+        make_user(PLANNER, [MCP_USER_ROLE, MCP_PLANNER_ROLE])
+        make_user(MANAGER, [MCP_MANAGER_ROLE])
         frappe.get_doc(
             {
                 "doctype": "User Permission",
@@ -205,6 +211,21 @@ class TestConsole(IntegrationTestCase):
         frappe.set_user(ADMIN)
         self.assertTrue(has_app_permission())
 
+    def test_only_admins_and_crema_managers_open_the_console(self):
+        frappe.set_user(PLANNER)
+        self.assertTrue(access.has_permissions(*PERMISSIONS["planner"]))
+        self.assertFalse(has_app_permission())
+        self.assertRaises(frappe.PermissionError, console_page.get_context, frappe._dict())
+        # Nor may they call an endpoint, even with every permission it needs.
+        with patch("crema.mcp.access.has_permissions", return_value=True):
+            for endpoint, arguments in ENDPOINTS.items():
+                with self.assertRaises(frappe.PermissionError, msg=endpoint.__name__):
+                    endpoint(**arguments)
+
+        frappe.set_user(MANAGER)
+        self.assertTrue(has_app_permission())
+        self.assertTrue(get_console_boot()["permissions"]["skills"])
+
     def test_guests_are_sent_to_sign_in_and_others_refused(self):
         frappe.set_user("Guest")
         frappe.local.flags.redirect_location = None
@@ -226,6 +247,7 @@ class TestConsole(IntegrationTestCase):
         self.assertEqual(set(boot["permissions"]), set(PERMISSIONS))
         self.assertTrue(all(boot["permissions"][section] for section in SECTIONS))
         self.assertIsInstance(boot["translations"], dict)
+        self.assertTrue(boot["desk_access"])
         with mcp_settings(pause_writes=1):
             self.assertTrue(get_console_boot()["writes_paused"])
 
@@ -234,6 +256,10 @@ class TestConsole(IntegrationTestCase):
             permissions = get_console_boot()["permissions"]
         self.assertFalse(permissions["overview"] or permissions["activity"] or permissions["revoke"])
         self.assertTrue(permissions["tools"] and permissions["settings"])
+
+    def test_only_a_system_user_is_offered_desk(self):
+        frappe.set_user(CALLER)  # Crema's own roles give no Desk access
+        self.assertFalse(get_console_boot()["desk_access"])
 
     # Overview
 

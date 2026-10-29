@@ -7,6 +7,7 @@ from crema.mcp.query import (
     FIELDNAME,
     check_readable_field,
     get_listable_meta,
+    get_masked_fields,
     get_readable_fieldnames,
     parse_filters,
     parse_page,
@@ -53,7 +54,9 @@ class AggregateDocuments(MCPTool):
         """
         meta = get_listable_meta(doctype)
         limit, _offset = parse_page(limit, 0)
-        readable = get_readable_fieldnames(meta)
+        # Not a masked field: its values come back under the aggregate's names, which Frappe doesn't mask.
+        masked = get_masked_fields(meta)
+        readable = [fieldname for fieldname in get_readable_fieldnames(meta) if fieldname not in masked]
 
         group_by = list(dict.fromkeys(group_by or []))
         if len(group_by) > MAX_GROUP_BY:

@@ -164,6 +164,9 @@ def section_states(plan: str, steps: list | None = None) -> list[dict]:
 def check_section_ready(plan: str, section: str, skipping: bool = False) -> None:
     """Raise unless `section` is the plan's next to apply (or to skip), and, to apply it, the plan's
     prerequisites are met."""
+    # Only a planner who may change the plan applies or skips its sections, which record what came of
+    # each change on its steps.
+    frappe.has_permission(SETUP_PLAN_DOCTYPE, "write", plan, throw=True)
     states = section_states(plan)
     state = next((item for item in states if item["section"] == section), None)
     if state is None:

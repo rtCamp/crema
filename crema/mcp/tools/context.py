@@ -10,11 +10,13 @@ they can read.
 import frappe
 from frappe import _
 from frappe.desk.form import load
+from frappe.model.utils.mask import mask_field_value
 from frappe.utils import cint, strip_html_tags
 from frappe.utils.global_search import search
 
 from crema.mcp.query import (
     get_listable_meta,
+    get_masked_fields,
     get_readable_doc,
     get_readable_fieldnames,
     get_readable_table_fields,
@@ -74,13 +76,18 @@ class GetDocumentHistory(MCPTool):
         limit, _offset = parse_page(limit, 0)
         readable = set(get_readable_fieldnames(doc.meta))
         tables = set(get_readable_table_fields(doc.meta))
+        # A version's data is as it was saved: a masked field's values are masked here, as on the form.
+        masked = get_masked_fields(doc.meta)
+
+        def shown(field: str, value):
+            return mask_field_value(masked[field], value) if field in masked else value
 
         changes = []
         # Looked up at call time so an app that overrides it still applies.
         for version in sorted(load.get_versions(doc), key=lambda v: v.get("creation"), reverse=True)[:limit]:
             data = frappe.parse_json(version.get("data")) or {}
             fields = [
-                {"field": field, "from": old, "to": new}
+                {"field": field, "from": shown(field, old), "to": shown(field, new)}
                 for field, old, new in data.get("changed") or []
                 if field in readable
             ]

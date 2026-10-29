@@ -194,6 +194,10 @@ the AI calls.
   refused. A tool without one, such as a plain function from another app, falls back to a preview
   of its arguments as they are. A newer preview of the same change replaces the older one.
   Its result includes the ERP link to what changed, as `form_url` for a record.
+  The model gets the token too, so it could confirm without asking: with **Confirm Changes Only in
+  the Approval Card** on (Crema Settings), `request_confirmation` puts the token under `VIEW_ONLY`
+  instead, so only the card's Confirm makes the change. Never put a token anywhere else the model
+  reads, such as a message the card sends it.
 - **The record tools** (`create_document`, `update_document`, `submit_document`,
   `cancel_document`, `delete_document`) go through `mcp/changes.py`, which keeps them off the
   DocTypes Crema Settings keeps read-only and off Crema Settings itself, off its Planner-only DocTypes
@@ -254,8 +258,9 @@ the AI calls.
   The AI's messages name tools, so the view shows the user its own outcome instead and passes the
   message on to the AI.
 - **What only a view needs goes under `VIEW_ONLY`** in a tool's result, or its preview's, which
-  `request_confirmation` lifts. MCP Apps clients give the view the structured content but not the
-  model, and `tool_result` leaves it out of the text the model reads. `save_setup_plan`'s preview
+  `request_confirmation` lifts. `tool_result` sends it in the result's `_meta`, which MCP Apps
+  clients give the view and no client gives the model, and leaves it out of both the text and the
+  structured content, which some clients pass to the model. `save_setup_plan`'s preview
   puts the whole draft plan there, so the view shows it in full while the AI's context stays small.
   The view writes to the AI with `ui/update-model-context`, for what the user did, and `ui/message`,
   for what they ask, which appears in the chat as their message.
@@ -292,7 +297,10 @@ the AI calls.
 - **Permissions:** read records with `frappe.get_list` or `get_readable_doc`, and never pass
   `ignore_permissions` in a tool. `frappe.get_all` skips permission checks: use it only on names
   already limited to what the user may read, as `list_doctypes` and `list_reports` do. Validate
-  fields, filters and ordering from tool arguments with the helpers in `mcp/query.py`.
+  fields, filters and ordering from tool arguments with the helpers in `mcp/query.py`. Frappe masks a
+  masked field (its Mask property) only in a query's column of that name, so a tool that returns
+  one under another name, as an aggregate does, or from elsewhere, as a version's data is, refuses
+  or masks it itself (`get_masked_fields`).
 - **Refusals say only "not allowed".** When the user may not see or do something, the message says
   so and nothing more: no workaround, and no roles or people who could do it. The server
   instructions tell the AI the same.
@@ -318,6 +326,12 @@ the AI calls.
 - **Skills are data, edited in Desk** (`Crema Skill`, `mcp/skills.py`). Standard ones are `.md` files
   in the folders apps list in `crema_skills`; the sync never overwrites a customised skill,
   and never changes whether an existing one is enabled or who gets it.
+- **Crema Manager is admin-equivalent, by decision.** Skill text reaches every user's AI as its
+  instructions, System Managers' included, and targeting roles can't keep it from them (a System
+  Manager holds other roles too). So whoever edits skills steers what the AI does with each user's
+  permissions. This is documented for admins rather than enforced in code: the README tells them to
+  grant Crema Manager only as they would System Manager. Don't widen what Crema Manager may do
+  without revisiting that.
 - **Standard skills stay generic:** how to use the tools, for any DocType, short, and adding what
   the tool descriptions don't already say. Rules for particular DocTypes or business processes
   belong in Desk, or in the app that owns them (through its own `crema_skills` folder).
@@ -360,6 +374,10 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   prerequisites (`setup_runs.plan_prerequisites`) list the roles that would let the user make each
   change, from the DocType's permissions. Only planner users see them, consultants who set the site
   up, and they need to know what to ask for before a section can be applied.
+- **Crema Tool is named by the tool's name**, not a random hash: Disabled Tools in Crema Settings
+  links to it, and `disabled_tools()`, `check_tool_enabled()` and the console read the tool's name
+  from that link. Its records are kept in step with the registry (`registry.sync_tool_records`, on
+  install, migrate and app changes), and no one edits them.
 - **Raw SQL:** `mcp/access.py` reads `@@session.max_statement_time`, a MariaDB session variable
   the query builder can't express. It reads no data.
 - **Commits in tool calls:** `read_only_transaction`, `write_transaction` and `call_within` commit
@@ -375,10 +393,12 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
   the page of one user), with what they share in `common.py`. Put a new endpoint in its screen's
   module, and add a module only for a new screen. Keep the
   frontend in step when you change a response's shape.
-- **Every screen is gated by Frappe permissions on the DocType it shows**, never by Crema's roles,
-  so admins grant it in the Role Permission Manager. Check them on the DocType as a whole with
-  `has_permissions()` (`mcp/access.py`): `frappe.has_permission` without a record also counts records
-  shared with the user, and every user's own User record is.
+- **Only Administrator, Crema Managers and System Managers open the console**
+  (`access.has_console_role`, `CONSOLE_ROLES`), checked by the page and by
+  `whitelist_for_permission` for every endpoint. Within it, **every screen is gated by Frappe
+  permissions on the DocType it shows**, which admins grant in the Role Permission Manager. Check
+  them on the DocType as a whole with `has_permissions()` (`mcp/access.py`): `frappe.has_permission`
+  without a record also counts records shared with the user, and every user's own User record is.
 - **Use Frappe's own endpoints** (`frappe.client`) for what they already do, such as reading log rows
   or saving Crema Settings and skills, so Frappe applies the user's permissions itself. Add an endpoint
   to the console's package only for what they can't, gate it with `whitelist_for_permission`, and test it as
@@ -400,7 +420,8 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 - **Pause writes and Disabled Tools** in Crema Settings apply to everyone, Administrator included:
   `can_write()` is false while writes are paused, and `check_tool_enabled()` refuses a tool switched
   off, at the Tool gate, in `as_server_tool` and for a plan's steps (`plans.step_call`). Both are read
-  on each request, as the planner's switch is.
+  on each request, as the planner's switch is. Disabled Tools links to Crema Tool, so a tool needs a
+  record there to be switched off: a tool added in code gets one on the next migrate.
 
 ## Settings and switches
 
@@ -455,7 +476,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
 | `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `crema/mcp_skills/` | This app's standard skills |
-| `crema/crema/` | The Crema Settings, Crema Skill, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
+| `crema/crema/` | The Crema Settings, Crema Skill, Crema Tool, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
 | `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |
 | `crema/mcp/setup_runs.py` | Applying a setup plan: prerequisites, which section is next, running a section's changes as runs of `plans.py`, skipping sections and reverting steps |
 | `crema/mcp/setup_proposals.py` | Saving a setup plan: what a call gives merged with the plan, checked as a whole against the site, and each change's site_state |

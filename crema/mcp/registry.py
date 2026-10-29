@@ -46,7 +46,13 @@ from crema.mcp.server import MCPServer, Prompt, Resource
 from crema.mcp.settings import disabled_tools
 from crema.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills, served_skills
 from crema.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
-from crema.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, MCP_PLANNER_ROLE, SKILL_URI_PREFIX
+from crema.utils.contants import (
+    APP_TOOLS_HOOK,
+    APP_WRITE_TOOLS_HOOK,
+    MCP_PLANNER_ROLE,
+    SKILL_URI_PREFIX,
+    TOOL_DOCTYPE,
+)
 
 SERVER_NAME = "crema"
 OWN_TOOL_MODULES = (
@@ -158,6 +164,39 @@ def load_tools(read_entries: tuple[str, ...], write_entries: tuple[str, ...]) ->
                 continue
             tools[tool.name] = tool
     return list(tools.values())
+
+
+def sync_tool_records() -> None:
+    """Keep a Crema Tool record for each tool the site serves, for Crema Settings' Disabled Tools to
+    link to. A tool no longer served loses its record, unless it is listed there: a tool switched off
+    stays off through its app's tools failing to load for a while, or the app being reinstalled,
+    until an admin takes it off the list. A tool listed there without a record, as on a site that
+    switched it off before the list linked to Crema Tool, or whose app is gone, gets one, so the list
+    stays valid and Crema Settings can be saved. Runs as Administrator, on install, migrate and app
+    changes, before Crema Settings is saved there."""
+    tools = {tool.name: tool for tool in load_tools(*hook_entries())}
+    existing = {row.name: row for row in frappe.get_all(TOOL_DOCTYPE, fields=["name", "title", "kind", "planner"])}
+    disabled = disabled_tools()
+
+    for name, tool in tools.items():
+        values = {"title": tool.title or frappe.unscrub(name), "kind": tool.kind, "planner": int(tool.planner)}
+        row = existing.get(name)
+        if row is None:
+            frappe.get_doc({"doctype": TOOL_DOCTYPE, "tool_name": name, **values}).insert()
+        elif any(row[key] != value for key, value in values.items()):
+            frappe.db.set_value(TOOL_DOCTYPE, name, values)
+
+    # What a tool no longer served is, its kind included, isn't known: only its name is kept.
+    for name in sorted(disabled - tools.keys() - existing.keys()):
+        frappe.get_doc({"doctype": TOOL_DOCTYPE, "tool_name": name, "title": frappe.unscrub(name)}).insert()
+
+    for name in existing.keys() - tools.keys() - disabled:
+        frappe.delete_doc(TOOL_DOCTYPE, name)
+
+
+def after_app_change(app_name: str) -> None:
+    """Sync the tool records after an app is installed or uninstalled."""
+    sync_tool_records()
 
 
 def resolve(path: str, function_kind: str) -> list[tuple[str, MCPTool]]:

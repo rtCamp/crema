@@ -1,0 +1,70 @@
+{
+ "actions": [],
+ "autoname": "field:tool_name",
+ "creation": "2026-10-27 12:00:00.000000",
+ "description": "A tool the site serves, kept in step with the tool registry on every migrate, for Crema Settings to link to.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "tool_name",
+  "title",
+  "kind",
+  "planner"
+ ],
+ "fields": [
+  {
+   "fieldname": "tool_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tool Name",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Kind",
+   "options": "read\nwrite\nirreversible\ndestructive",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "planner",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Planner's Tool",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-10-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Crema",
+ "name": "Crema Tool",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "title",
+ "sort_field": "tool_name",
+ "sort_order": "ASC",
+ "states": []
+}

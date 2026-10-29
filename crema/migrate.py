@@ -8,7 +8,7 @@ Ref:
 import frappe
 
 from crema.install import create_mcp_roles, create_mcp_settings
-from crema.mcp.registry import bump_registry_version
+from crema.mcp.registry import bump_registry_version, sync_tool_records
 from crema.mcp.skills import sync_standard_skills
 from crema.utils.contants import ACTION_LOG_DOCTYPE
 
@@ -33,6 +33,8 @@ INDEX_TO_ADD = {
 
 def after_migrate():
     create_mcp_roles()
+    # Before Crema Settings is saved: its Disabled Tools link to these records.
+    sync_tool_records()
     # Settings added since the site installed the app start with their defaults.
     create_mcp_settings()
     sync_standard_skills()

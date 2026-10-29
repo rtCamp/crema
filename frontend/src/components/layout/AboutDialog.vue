@@ -8,11 +8,7 @@
   >
     <div class="flex flex-col gap-5">
       <div class="flex items-center gap-3">
-        <span
-          class="flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface-gray-9"
-        >
-          <img :src="LOGO" alt="" class="size-6 invert dark:invert-0" />
-        </span>
+        <img :src="LOGO" alt="" class="size-11 shrink-0 rounded-lg" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <span class="text-lg font-semibold text-ink-gray-9">{{
             __("Crema")

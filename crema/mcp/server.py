@@ -302,8 +302,10 @@ class MCPServer:
 
 def tool_result(output: Any) -> dict:
     """A tools/call result: the output as text for the model and, for an object, as structured
-    content too. What an object holds under VIEW_ONLY is only in the structured content, which MCP
-    Apps clients give the tool's view but not the model."""
+    content too. What an object holds under VIEW_ONLY is in neither, but in the result's _meta, which
+    MCP Apps clients give the tool's view and no client gives the model. Some clients without MCP
+    Apps pass the structured content to the model, so it can't hold what the model mustn't read,
+    such as a token only the approval card may use (see confirm.py)."""
     if isinstance(output, str):
         text = output
     else:
@@ -314,7 +316,9 @@ def tool_result(output: Any) -> dict:
             text = str(shown)
     result = {"content": [{"type": "text", "text": text}], "isError": False}
     if isinstance(output, dict):
-        result["structuredContent"] = output
+        result["structuredContent"] = shown
+        if VIEW_ONLY in output:
+            result["_meta"] = {VIEW_ONLY: output[VIEW_ONLY]}
     return result
 
 

@@ -293,7 +293,9 @@
   }
 
   function showConfirmation(data) {
-    card.confirmation = data;
+    // Where only the card may confirm, the token is in what only it gets (view_only, from _meta).
+    const token = data.confirmation_token || (data.view_only && data.view_only.confirmation_token);
+    card.confirmation = { ...data, confirmation_token: token };
     card.tool = data.tool;
     card.user = data.user || card.user;
     // The earlier of the two, so a card shown again later, or on a clock that is ahead, never
@@ -916,13 +918,17 @@
     return (tool.annotations && tool.annotations.title) || tool.title || tool.name || "";
   }
 
+  // The tool's output, with what only the view gets (view_only), which the server sends in the
+  // result's _meta so that no client passes it to the model.
   function resultData(result) {
-    if (result.structuredContent) return result.structuredContent;
+    let data;
     try {
-      return JSON.parse(result.content[0].text);
+      data = result.structuredContent || JSON.parse(result.content[0].text);
     } catch (error) {
       return null;
     }
+    const viewOnly = result._meta && result._meta.view_only;
+    return viewOnly && data && typeof data === "object" ? { ...data, view_only: viewOnly } : data;
   }
 
   function errorText(result) {

@@ -267,9 +267,17 @@ class TestServer(UnitTestCase):
         shown = {"sum": 5, "view_only": {"detail": "long"}}
         self.server.add_tool(Tool("draw", "Draw it.", {"type": "object"}, lambda: shown))
         result = rpc(self.server, "tools/call", {"name": "draw", "arguments": {}})["result"]
-        # MCP Apps clients give the view the structured content, and the model the text.
-        self.assertEqual(result["structuredContent"], shown)
+        # MCP Apps clients give the view the result's _meta, which no client gives the model. Some
+        # clients give the model the structured content, so it is left out of that as well as the text.
+        self.assertEqual(result["_meta"], {"view_only": {"detail": "long"}})
+        self.assertEqual(result["structuredContent"], {"sum": 5})
         self.assertEqual(json.loads(result["content"][0]["text"]), {"sum": 5})
+
+    def test_a_result_without_anything_for_its_view_has_no_meta(self):
+        self.server.add_tool(Tool("plain", "Plain.", {"type": "object"}, lambda: {"sum": 5}))
+        result = rpc(self.server, "tools/call", {"name": "plain", "arguments": {}})["result"]
+        self.assertEqual(result["structuredContent"], {"sum": 5})
+        self.assertNotIn("_meta", result)
 
     def test_a_tool_names_its_view_in_its_meta(self):
         meta = {"ui": {"resourceUri": "ui://test/view"}}

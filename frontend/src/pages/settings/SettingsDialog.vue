@@ -132,7 +132,7 @@
                     :class="current.groups.length > 1 ? 'mt-2' : ''"
                   >
                     <div
-                      v-for="field in group.fields"
+                      v-for="field in shownFields(group)"
                       :key="field.name"
                       class="flex items-center justify-between gap-6 py-3.5"
                     >
@@ -368,6 +368,13 @@ const dirty = computed(
     Boolean(form.value && original.value) &&
     JSON.stringify(form.value) !== JSON.stringify(original.value),
 );
+
+/** The group's fields but those whose switch (dependsOn) is off. */
+function shownFields(group) {
+  return group.fields.filter(
+    (field) => !field.dependsOn || form.value[field.dependsOn],
+  );
+}
 
 function toInt(value) {
   const number = parseInt(value, 10);

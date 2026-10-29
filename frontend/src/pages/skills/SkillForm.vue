@@ -259,7 +259,10 @@
               />
               <template v-else>{{ typeLabel(draft.skill_type) }}</template>
             </Field>
-            <Field :label="__('Part of')">
+            <Field
+              v-if="draft.skill_type === 'Resource'"
+              :label="__('Part of')"
+            >
               <LinkPicker
                 v-if="editable"
                 v-model="draft.part_of"
@@ -269,26 +272,28 @@
               />
               <template v-else>{{ draft.part_of || "—" }}</template>
             </Field>
-            <Field :label="__('Description')" top>
-              <FormControl
-                v-if="editable"
-                v-model="draft.description"
-                class="w-full"
-                type="textarea"
-                :rows="4"
-                :placeholder="__('When should the AI use it?')"
-              />
-              <span v-else class="whitespace-pre-wrap text-p-sm">{{
-                draft.description || "—"
-              }}</span>
-            </Field>
-            <p class="ps-[114px] text-p-xs text-ink-gray-5">
-              {{
-                __(
-                  "All the AI sees until it reads the skill: say when to use it.",
-                )
-              }}
-            </p>
+            <template v-if="draft.skill_type !== 'Server Instructions'">
+              <Field :label="__('Description')" top>
+                <FormControl
+                  v-if="editable"
+                  v-model="draft.description"
+                  class="w-full"
+                  type="textarea"
+                  :rows="4"
+                  :placeholder="__('When should the AI use it?')"
+                />
+                <span v-else class="whitespace-pre-wrap text-p-sm">{{
+                  draft.description || "—"
+                }}</span>
+              </Field>
+              <p class="ps-[114px] text-p-xs text-ink-gray-5">
+                {{
+                  __(
+                    "All the AI sees until it reads the skill: say when to use it.",
+                  )
+                }}
+              </p>
+            </template>
           </Section>
           <Section :label="__('Who gets it')">
             <MultiLinkPicker
@@ -410,15 +415,27 @@ const EMPTY = {
 const draft = reactive(structuredClone(EMPTY));
 const saved = ref(JSON.stringify(EMPTY));
 const tab = ref("content");
-const tabs = [
+// Only a prompt has arguments (the server clears them on other skills), as in Desk.
+const tabs = computed(() => [
   { label: __("Content"), value: "content", icon: "lucide-file-text" },
-  { label: __("Arguments"), value: "arguments", icon: "lucide-braces" },
+  ...(draft.skill_type === "Prompt"
+    ? [{ label: __("Arguments"), value: "arguments", icon: "lucide-braces" }]
+    : []),
   {
     label: __("What the AI receives"),
     value: "preview",
     icon: "lucide-sparkles",
   },
-];
+]);
+// Leave the Arguments tab once the skill is no longer a prompt.
+watch(
+  () => draft.skill_type,
+  (type) => {
+    if (type !== "Prompt" && tab.value === "arguments") {
+      tab.value = "content";
+    }
+  },
+);
 const argumentColumns = [
   { label: __("Name"), key: "argument_name", width: "12rem", mobile: true },
   { label: __("Description"), key: "description", width: "24rem" },

@@ -8,6 +8,7 @@ Ref:
 
 import frappe
 
+from crema.mcp.registry import sync_tool_records
 from crema.mcp.skills import sync_standard_skills
 from crema.utils.contants import (
     MCP_MANAGER_ROLE,
@@ -19,12 +20,15 @@ from crema.utils.contants import (
     SETTINGS_LIST_DEFAULTS,
 )
 
-# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk.
+# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk. Skills are the AI's
+# instructions for every user, admins included, so Crema Manager is admin-equivalent (see the README).
 MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANNER_ROLE: 0}
 
 
 def after_install():
     create_mcp_roles()
+    # Before Crema Settings is saved: its Disabled Tools link to these records.
+    sync_tool_records()
     create_mcp_settings()
     set_settings_lists_default()
     sync_standard_skills()
