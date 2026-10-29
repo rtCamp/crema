@@ -311,7 +311,7 @@ class CreateDocument(MCPTool):
         # A record named by hand gets the name new_document() checked; any other, the ERP's.
         doc.insert(set_name=doc.name if named_by_hand(doc.meta) else None)
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
-        return _result(doc)
+        return document_result(doc)
 
     def check_planned(
         self,
@@ -392,7 +392,7 @@ class UpdateDocument(MCPTool):
             modified=record_version(doc.doctype, doc.name),
             **update_undone(before, doc, values, remove_rows, set_form_filled),
         )
-        return _result(doc)
+        return document_result(doc)
 
     def preview(
         self,
@@ -454,7 +454,7 @@ class UpdateDocument(MCPTool):
         check_unchanged(doctype, name, modified)
         doc = changed_document(doctype, name, values, remove_rows, set_form_filled)[0]
         doc.save()
-        return _result(doc)
+        return document_result(doc)
 
     def undo_version(self, doctype: str, name: str, **undo) -> str:
         return record_version(doctype, name)
@@ -477,7 +477,7 @@ class SubmitDocument(MCPTool):
         doc = _lifecycle_document(doctype, name, "submit")
         doc.submit()
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
-        return _result(doc)
+        return document_result(doc)
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _lifecycle_document(doctype, name, "submit")
@@ -498,7 +498,7 @@ class SubmitDocument(MCPTool):
     def undo(self, doctype: str, name: str, modified: str) -> dict:
         doc = _submitted_to_cancel(doctype, name, modified)
         doc.cancel()
-        return _result(doc)
+        return document_result(doc)
 
     def undo_version(self, doctype: str, name: str, **undo) -> str:
         return record_version(doctype, name)
@@ -521,11 +521,11 @@ class CancelDocument(MCPTool):
         doc = _lifecycle_document(doctype, name, "cancel")
         doc.cancel()
         remember_undo(doctype=doc.doctype, name=doc.name, modified=record_version(doc.doctype, doc.name))
-        return _result(doc)
+        return document_result(doc)
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _lifecycle_document(doctype, name, "cancel")
-        _check_not_linked(doc, "Cancel")
+        check_not_linked(doc, "Cancel")
         note = _("The record stays, marked Cancelled. Undoing it amends it into a new Draft copy.")
         return _record_preview(_("Cancel {0}").format(_(doctype)), doc, note)
 
@@ -546,7 +546,7 @@ class CancelDocument(MCPTool):
         amended.amended_from = doc.name
         amended.docstatus = 0
         amended.insert()
-        return _result(amended)
+        return document_result(amended)
 
     def undo_version(self, doctype: str, name: str, **undo) -> str:
         return record_version(doctype, name)
@@ -581,7 +581,7 @@ class DeleteDocument(MCPTool):
 
     def preview(self, doctype: str, name: str) -> dict:
         doc = _draft_document(doctype, name)
-        _check_not_linked(doc, "Delete")
+        check_not_linked(doc, "Delete")
         note = _notes(_("A copy is kept in Deleted Documents, which undoing it restores."), removed_note(doc))
         return _record_preview(_("Delete {0}").format(_(doctype)), doc, note)
 
@@ -608,7 +608,7 @@ class DeleteDocument(MCPTool):
         frappe.db.set_value(doc.doctype, doc.name, original, update_modified=False)
         doc.add_comment("Edit", _("restored {0} as {1}").format(name, doc.name))
         frappe.db.set_value("Deleted Document", deleted_document, {"restored": 1, "new_name": doc.name})
-        return _result(doc)
+        return document_result(doc)
 
 
 @register
@@ -687,7 +687,10 @@ def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
         frappe.throw(_("{0} records are not submitted or cancelled.").format(_(doctype)))
     if get_workflow_name(doctype):
         frappe.throw(
-            _("{0} records are submitted and cancelled through their workflow, in the ERP.").format(_(doctype))
+            _(
+                "{0} records are submitted and cancelled through their workflow: use get_workflow_actions and "
+                "apply_workflow_action."
+            ).format(_(doctype))
         )
     doc = writable_document(doctype, name, action)
     if action == "submit" and not doc.docstatus.is_draft():
@@ -697,7 +700,7 @@ def _lifecycle_document(doctype: str, name: str, action: str) -> Document:
     return doc
 
 
-def _check_not_linked(doc: Document, method: str) -> None:
+def check_not_linked(doc: Document, method: str) -> None:
     """Raise, as Frappe does, if a record that links to `doc` stops deleting it or cancelling it
     (`method` "Delete" or "Cancel"). While a plan is checked before approval, a record a step before
     this one deletes doesn't count, nor, for cancelling, one it cancels (see plans.removed_before).
@@ -724,7 +727,7 @@ def _created_draft(doctype: str, name: str, modified: str) -> Document:
     """The record the AI created, to delete it, once nothing has changed it or links to it since."""
     check_unchanged(doctype, name, modified)
     doc = _draft_document(doctype, name)
-    _check_not_linked(doc, "Delete")
+    check_not_linked(doc, "Delete")
     return doc
 
 
@@ -732,7 +735,7 @@ def _submitted_to_cancel(doctype: str, name: str, modified: str) -> Document:
     """The record the AI submitted, to cancel it, once nothing has changed it since."""
     check_unchanged(doctype, name, modified)
     doc = _lifecycle_document(doctype, name, "cancel")
-    _check_not_linked(doc, "Cancel")
+    check_not_linked(doc, "Cancel")
     return doc
 
 
@@ -774,7 +777,7 @@ def _record_preview(action: str, doc: Document, note: str) -> dict:
     return make_preview(action, record_of(doc), record_details(doc), note, record_tables(doc))
 
 
-def _result(doc: Document) -> dict:
+def document_result(doc: Document) -> dict:
     """What a tool that changed a record returns: the record, its link, and for one that can be
     submitted, whether it is a Draft, Submitted or Cancelled."""
     url = get_url_to_form(doc.doctype, None if doc.meta.issingle else doc.name)

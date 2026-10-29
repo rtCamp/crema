@@ -12,7 +12,9 @@ writes:
   DocTypes, such as Stock Settings) are changed like any record, but never created or deleted;
 - a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
   permission level they can't write, or a password. On a saved record, nor a field set only once;
-  on a submitted one, any field not allowed on submit; and on a cancelled one, nothing.
+  on a submitted one, any field not allowed on submit; and on a cancelled one, nothing;
+- the state field of a DocType's active Workflow, which changes only through its actions
+  (workflow_state_field, tools/workflows.py), even when named in set_form_filled.
 
 The preview checks the values as the form would before saving: their types, Select options,
 required fields and links to records that exist. Frappe checks the rest when the change is made. A
@@ -53,6 +55,7 @@ from frappe.model import default_fields, no_value_fields, table_fields
 from frappe.model.document import Document
 from frappe.model.meta import Meta
 from frappe.model.naming import validate_name
+from frappe.model.workflow import get_workflow_name, get_workflow_state_field
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 
 from crema.mcp.access import may_use_planner
@@ -463,6 +466,7 @@ def settable_fields(meta: Meta, parenttype: str | None = None, set_form_filled: 
     permlevels = meta.get_permlevel_access("write", parenttype=parenttype)
     hidden, hidden_tables = hidden_fields(meta.name), hidden_doctypes()
     named = set(set_form_filled or ())
+    state_field = workflow_state_field(meta.name)
     return {
         df.fieldname: df
         for df in meta.fields
@@ -475,8 +479,17 @@ def settable_fields(meta: Meta, parenttype: str | None = None, set_form_filled: 
         )
         and df.permlevel in permlevels
         and df.fieldname not in hidden
+        and df.fieldname != state_field
         and not (df.fieldtype in table_fields and df.options in hidden_tables)
     }
+
+
+def workflow_state_field(doctype: str) -> str | None:
+    """The field holding a record's state in its DocType's active Workflow, if it has one. It
+    changes only through the workflow's actions (see tools/workflows.py), never as a value the AI
+    sets: Frappe would check the move between states, but not the workflow's self-approval rule."""
+    workflow = get_workflow_name(doctype)
+    return get_workflow_state_field(workflow) if workflow else None
 
 
 def check_values(
@@ -730,6 +743,8 @@ def _cant_set(meta: Meta, fieldname: str, parenttype: str | None = None) -> str:
         (df and (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)) or fieldname in default_fields
     ):
         return _("{0} has no field {1}.").format(meta.name, fieldname)
+    if fieldname == workflow_state_field(meta.name):
+        return _("{0} changes only through its workflow's actions (apply_workflow_action).").format(fieldname)
     # Standard fields, passwords and the fields Crema Settings hides: never set, and nothing more said.
     if not df or df.fieldtype == "Password" or fieldname in hidden_fields(meta.name):
         return _("{0} can't be set through the AI assistant.").format(fieldname)

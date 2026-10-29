@@ -208,7 +208,9 @@ the AI calls.
   code. The preview shows those values apart, and an admin can keep them from the AI in Crema Settings.
   Settings pages (Singles) are updated like any record, never created or deleted. Then they
   insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
-  validations and workflows apply. A tool whose preview
+  validations and workflows apply. On a DocType with an active Workflow, submit and cancel are
+  refused, and so is its state field: the record moves only through the workflow's actions
+  (`tools/workflows.py`, `apply_workflow_action`), which can't be undone. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it. `import_documents` (`mcp/imports.py`) does the same for many records
   of one DocType at once, each row through these same functions, all rows in the call's one
@@ -474,7 +476,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `crema/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `crema/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
+| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `workflows` (a record's workflow actions), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `crema/mcp_skills/` | This app's standard skills |
 | `crema/crema/` | The Crema Settings, Crema Skill, Crema Tool, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
 | `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |

@@ -793,10 +793,15 @@ class TestDocumentTools(IntegrationTestCase):
             self.refused("update_document", "items can't be set", **record, values={"items": [{"item": "Nut"}]})
             self.assertEqual(self.ask("submit_document", **record)["preview"]["tables"], [])
 
-    def test_records_with_a_workflow_are_submitted_in_the_erp(self):
+    def test_records_with_a_workflow_are_submitted_through_its_actions(self):
         name = make_order("Workflowed")
         with patch("crema.mcp.tools.documents.get_workflow_name", return_value="Order Approval"):
-            self.refused("submit_document", "submitted and cancelled through their workflow", doctype=ORDER, name=name)
+            self.refused(
+                "submit_document",
+                "submitted and cancelled through their workflow: use get_workflow_actions and apply_workflow_action",
+                doctype=ORDER,
+                name=name,
+            )
         self.assertEqual(frappe.db.get_value(ORDER, name, "docstatus"), 0)
 
     def test_only_users_who_may_write_get_the_tools(self):

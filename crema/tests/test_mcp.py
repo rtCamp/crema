@@ -67,6 +67,7 @@ TOOLS = {
     "global_search",
     "get_tree",
     "get_skill",
+    "get_workflow_actions",
     # Only the approval card calls them: MCP Apps clients hide them from the AI.
     "discard_confirmation",
     "get_plan_progress",
@@ -85,6 +86,7 @@ WRITE_TOOLS = {
     "submit_document",
     "cancel_document",
     "delete_document",
+    "apply_workflow_action",
     "undo_change",
     "start_plan",
     "run_plan",

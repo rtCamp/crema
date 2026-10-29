@@ -3,7 +3,7 @@
 Lets an AI assistant in Claude, VS Code, Cursor or another [MCP](https://modelcontextprotocol.io) client work with the ERP. The assistant works as you: it sees only what you can see in the ERP, and does only what you could do there yourself.
 
 - **Ask about your data:** find records, read their details, history and links, count and total them, and run saved reports.
-- **Make changes once you approve them:** create, update, submit, cancel and delete records, and comment, assign and tag. Nothing changes until you confirm a preview, and most changes can be undone.
+- **Make changes once you approve them:** create, update, submit, cancel and delete records, take workflow actions such as Approve, and comment, assign and tag. Nothing changes until you confirm a preview, and most changes can be undone.
 - **Make several changes at once:** the assistant proposes them as one plan, which you approve once.
 - **Plan a site's setup from a client's requirements:** for consultants, the planner turns a requirement document into a setup plan that you review, then apply one section at a time.
 
@@ -110,12 +110,13 @@ Ask the assistant, or click **Undo** on the card. The undo is previewed and conf
 | Delete a draft | Restores it from Deleted Documents |
 | Add a comment | Deletes it, if you may delete comments, which most users may not |
 | Assign, tag, mark notifications read | Reverses it |
+| Take a workflow action, such as Approve | Can't be undone: what comes next is up to the workflow |
 
 Only you can undo your own change, and only once. It is refused if what it touched has changed since, and emails or notifications it sent stay sent.
 
 ### Several changes at once
 
-A request such as "create a project, add three tasks to it, and submit my timesheet" becomes one **plan**: you see every step and approve them all at once. Creates and updates then run straight away. A step that submits, cancels, deletes or removes something asks you again first. The approval card shows each step as it runs.
+A request such as "create a project, add three tasks to it, and submit my timesheet" becomes one **plan**: you see every step and approve them all at once. Creates and updates then run straight away. A step that submits, cancels, deletes, removes something or takes a workflow action asks you again first. The approval card shows each step as it runs.
 
 If a step fails, the plan stops there: the steps already done stay done, and the assistant offers the rest as a new plan. A plan has at most 20 steps, and expires if nothing runs for 30 minutes.
 
@@ -145,8 +146,8 @@ The plan view's overview shows how many requirements are covered and changes app
 
 | For | Tools |
 | --- | --- |
-| Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
-| Changing data (Crema Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
+| Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `get_workflow_actions`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
+| Changing data (Crema Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `apply_workflow_action`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
 | Plans (Crema Write User) | `start_plan`, `run_plan` |
 | The planner (Crema Planner) | `show_setup_plan`, and with Crema Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
 | The approval card and plan view only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run), `get_section_progress` (a setup plan section's changes as they're made) |
@@ -156,6 +157,7 @@ Admins can switch any tool off, in **Crema Settings** or the admin console: it i
 ## What the assistant can and can't change
 
 - Only what the user could change in the ERP themselves, through the ERP's own permission checks, validations and workflows.
+- A record whose DocType has a workflow moves only through its actions, as in the ERP: the user's roles, each action's condition and the workflow's self-approval rule apply.
 - Never the **Read-only DocTypes** (to start with: Salary Slip, Payroll Entry and Journal Entry), and never Crema Settings.
 - **Planner-only DocTypes** (to start with: Client Script and Server Script) only for users who may use the planner.
 - No tool reads the **Hidden DocTypes** and **Hidden Fields**, such as OAuth tokens and password reset keys, even for users who could read them.
