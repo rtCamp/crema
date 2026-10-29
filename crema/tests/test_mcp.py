@@ -685,6 +685,7 @@ class TestMCP(IntegrationTestCase):
             "If it lists problems with values, fix them or ask the user",
             "When a request takes two or more changes, propose them all as one plan with start_plan",
             "Once the user approves it, call run_plan once with its plan_id",
+            "but for one that submits, cancels or deletes, or takes a workflow action, which run_plan previews",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))

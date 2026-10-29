@@ -504,6 +504,15 @@ class TestDocumentTools(IntegrationTestCase):
             f"amended this from {cancelled}, undoing its cancel",
         )
 
+        # A deleted record's notes go with it: the restored one has only its undo's.
+        deleted = make_order("Restore noted")
+        self.undo(self.confirm("delete_document", doctype=ORDER, name=deleted))
+        restored_id = last_call_log(CLERK)["confirmation"]
+        self.assertEqual(
+            timeline_notes(ORDER, deleted),
+            [(CLERK, f"restored this, undoing its delete through Crema (AI), change {restored_id}")],
+        )
+
     def test_undoing_a_create_deletes_the_new_draft(self):
         result = self.confirm("create_document", doctype=ORDER, values={"customer_name": "Oops", "amount": 3})
         name = result["name"]

@@ -210,10 +210,13 @@ the AI calls.
   insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
   validations and workflows apply. On a DocType with an active Workflow, submit and cancel are
   refused, and so is its state field: the record moves only through the workflow's actions
-  (`tools/workflows.py`, `apply_workflow_action`), which can't be undone. Each record they create,
+  (`tools/workflows.py`, `apply_workflow_action`), which can't be undone. A change to a record whose
+  state lets only another role edit it (Only Allow Edit For) is refused too
+  (`check_editable_in_state`), as the form refuses it: Frappe's server doesn't check it. Each record they create,
   change, submit or cancel, or a workflow action moves, and each undo of those, gets a note on its
   timeline in Desk, with the change ID (`note_on_timeline`, `mcp/timeline.py`): call it after the
-  write in any new tool that changes a record. A tool whose preview
+  write in any new tool that changes a record. A workflow action whose submit Frappe queues in the
+  background gets none, as the submit is made later, outside the call. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it. `import_documents` (`mcp/imports.py`) does the same for many records
   of one DocType at once, each row through these same functions, all rows in the call's one

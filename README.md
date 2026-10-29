@@ -159,6 +159,7 @@ Admins can switch any tool off, in **Crema Settings** or the admin console: it i
 
 - Only what the user could change in the ERP themselves, through the ERP's own permission checks, validations and workflows.
 - A record whose DocType has a workflow moves only through its actions, as in the ERP: the user's roles, each action's condition and the workflow's self-approval rule apply.
+- Such a record is changed only by the role its state allows to edit it (the state's **Only Allow Edit For**), as its form allows. The ERP's own API doesn't check this, but the assistant does.
 - Never the **Read-only DocTypes** (to start with: Salary Slip, Payroll Entry and Journal Entry), and never Crema Settings.
 - **Planner-only DocTypes** (to start with: Client Script and Server Script) only for users who may use the planner.
 - No tool reads the **Hidden DocTypes** and **Hidden Fields**, such as OAuth tokens and password reset keys, even for users who could read them.
