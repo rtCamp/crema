@@ -144,11 +144,11 @@ class ApplyWorkflowAction(MCPTool):
         if done is None:
             # Frappe queues the submit of a DocType that is submitted in the background. The record
             # gets no note: the submit is made later, outside this call.
-            return {
-                **document_result(doc),
-                "queued": True,
-                "note": _("The record is being submitted in the background, as its DocType is."),
-            }
+            note = _(
+                "The record is being submitted in the background, as its DocType is. It stays as it is if "
+                "the submit fails: check it later with get_workflow_actions."
+            )
+            return {**document_result(doc), "queued": True, "note": note}
         note_on_timeline(done, _("took the action {0}").format(_(transition.action)))
         workflow = _workflow(done.doctype)
         if _state_hidden(done.doctype, workflow):
@@ -165,6 +165,11 @@ class ApplyWorkflowAction(MCPTool):
             (0, 1): _("It submits the record, which makes it final."),
             (1, 2): _("It cancels the record, which stays, marked Cancelled."),
         }.get(moves)
+        if moves == (0, 1) and _submits_in_background(doc):
+            note = _(
+                "It submits the record in the background, as its DocType does: the record shows as submitted "
+                "once that is done, and stays as it is if the submit fails."
+            )
         note = f"{note} {undone}" if note else undone
         workflow, details = _workflow(doc.doctype), record_details(doc)
         if not _state_hidden(doc.doctype, workflow):
@@ -360,10 +365,16 @@ def _action_on(doctype: str, name: str, action: str) -> tuple[Document, frappe._
     return doc, transition
 
 
+def _submits_in_background(doc: Document) -> bool:
+    """Whether Frappe submits the record in a background job, as it does for a DocType set to Queue in
+    Background while the scheduler runs, rather than in the call."""
+    return bool(doc.meta.queue_in_background) and not is_scheduler_inactive(verbose=False)
+
+
 def _queued_for_submission(doc: Document) -> bool:
     """Whether the record's submit is queued already, where Frappe queues its DocType's submits in the
     background. It would then only say so, and take no action."""
-    if not doc.meta.queue_in_background or is_scheduler_inactive(verbose=False):
+    if not _submits_in_background(doc):
         return False
     # Whether there is one, as Frappe itself checks it, for a record the user may submit.
     queued = {"ref_doctype": doc.doctype, "ref_docname": doc.name, "status": "Queued"}

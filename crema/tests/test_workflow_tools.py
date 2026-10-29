@@ -315,6 +315,26 @@ class TestWorkflowTools(IntegrationTestCase):
             self.assertIn("preview", self.ask("apply_workflow_action", doctype=REQUEST, name=pending, action=REJECT))
         self.assertEqual(frappe.db.get_value(REQUEST, pending, [STATE_FIELD, "docstatus"]), (PENDING, 0))
 
+    def test_a_submit_in_the_background_says_so(self):
+        pending = make_request("In the background", PENDING)
+        submitted_in_the_background(True)
+        self.addCleanup(submitted_in_the_background, False)
+        arguments = {"doctype": REQUEST, "name": pending, "action": APPROVE}
+        with (
+            patch("crema.mcp.tools.workflows.is_scheduler_inactive", return_value=False),
+            patch("frappe.utils.scheduler.is_scheduler_inactive", return_value=False),
+            # Frappe's queueing itself, so no job runs and the record isn't locked.
+            patch("frappe.core.doctype.submission_queue.submission_queue.queue_submission") as queue_submission,
+        ):
+            preview = self.ask("apply_workflow_action", **arguments)["preview"]
+            self.assertIn("It submits the record in the background", preview["note"])
+            self.assertIn("can't be undone", preview["note"])
+            result = self.confirm("apply_workflow_action", **arguments)
+        queue_submission.assert_called_once()
+        self.assertTrue(result["queued"])
+        self.assertIn("check it later with get_workflow_actions", result["note"])
+        self.assertEqual(frappe.db.get_value(REQUEST, pending, [STATE_FIELD, "docstatus"]), (PENDING, 0))
+
     def test_who_may_not(self):
         pending = make_request("Guarded", PENDING)
         arguments = {"doctype": REQUEST, "name": pending, "action": APPROVE}
