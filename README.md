@@ -3,7 +3,7 @@
 Lets an AI assistant in Claude, VS Code, Cursor or another [MCP](https://modelcontextprotocol.io) client work with the ERP. The assistant works as you: it sees only what you can see in the ERP, and does only what you could do there yourself.
 
 - **Ask about your data:** find records, read their details, history and links, count and total them, and run saved reports.
-- **Make changes once you approve them:** create, update, submit, cancel and delete records, take workflow actions such as Approve, and comment, assign and tag. Nothing changes until you confirm a preview, and most changes can be undone.
+- **Make changes once you approve them:** create, update, submit, cancel and delete records, see what waits for your approval and take workflow actions such as Approve, and comment, assign and tag. Nothing changes until you confirm a preview, and most changes can be undone.
 - **Make several changes at once:** the assistant proposes them as one plan, which you approve once.
 - **Plan a site's setup from a client's requirements:** for consultants, the planner turns a requirement document into a setup plan that you review, then apply one section at a time.
 
@@ -146,7 +146,7 @@ The plan view's overview shows how many requirements are covered and changes app
 
 | For | Tools |
 | --- | --- |
-| Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `get_workflow_actions`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
+| Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `get_pending_approvals`, `get_workflow_actions`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
 | Changing data (Crema Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `apply_workflow_action`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
 | Plans (Crema Write User) | `start_plan`, `run_plan` |
 | The planner (Crema Planner) | `show_setup_plan`, and with Crema Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |

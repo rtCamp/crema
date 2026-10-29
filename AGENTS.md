@@ -476,7 +476,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `crema/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `crema/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `workflows` (a record's workflow actions), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
+| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `workflows` (records waiting for the user's workflow action, and a record's workflow actions), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `crema/mcp_skills/` | This app's standard skills |
 | `crema/crema/` | The Crema Settings, Crema Skill, Crema Tool, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
 | `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |

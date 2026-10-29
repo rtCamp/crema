@@ -1,6 +1,6 @@
 """
-Workflow tools: the actions a record's workflow offers the user now, such as Approve or Reject, and
-taking one.
+Workflow tools: the records waiting for the user's workflow action, the actions a record's workflow
+offers the user now, such as Approve or Reject, and taking one.
 
 A DocType with an active Workflow is submitted and cancelled through its actions, so
 submit_document and cancel_document refuse it (see tools/documents.py), and the AI never sets the
@@ -10,6 +10,11 @@ its self-approval rule apply, and then the permission its change of docstatus ne
 submit to submit or change a submitted record, cancel to cancel.
 
 An action can't be undone through the AI assistant: what may come after it is the workflow's to say.
+
+Records waiting for an action are Frappe's open Workflow Actions, which it keeps for every record
+of a DocType with a workflow, for the roles that may take the next actions, and which its own
+permission query limits to the user's roles. They don't apply the self-approval rule or the actions'
+conditions, so a record listed may have no action left for the user: get_workflow_actions says.
 """
 
 import frappe
@@ -20,7 +25,8 @@ from frappe.utils import cint, get_url_to_form
 
 from crema.mcp.changes import record_version, writable_document
 from crema.mcp.preview import make_preview, record_details, record_of, record_tables
-from crema.mcp.query import get_readable_doc
+from crema.mcp.query import get_listable_meta, get_readable_doc, get_readable_fieldnames, parse_page
+from crema.mcp.settings import hidden_doctypes
 from crema.mcp.tool import MCPTool, register
 from crema.mcp.tools.documents import check_not_linked, document_result
 
@@ -28,6 +34,52 @@ from crema.mcp.tools.documents import check_not_linked, document_result
 # checks it when it saves, submits or cancels the record.
 ACTION_PERMISSIONS = {(0, 0): "write", (0, 1): "submit", (1, 1): "submit", (1, 2): "cancel"}
 DOCSTATUS_NAMES = {0: "Draft", 1: "Submitted", 2: "Cancelled"}
+WORKFLOW_ACTION = "Workflow Action"
+
+
+@register
+class GetPendingApprovals(MCPTool):
+    """Records waiting for a workflow action, such as an approval, from one of the user's roles,
+    newest first."""
+
+    name = "get_pending_approvals"
+
+    def execute(self, doctype: str | None = None, limit: int | None = None, offset: int = 0) -> dict:
+        """
+        Args:
+            doctype: Only records of this DocType, e.g. "Leave Application".
+            limit: Most records to return.
+            offset: Records to skip, for paging.
+        """
+        limit, offset = parse_page(limit, offset)
+        filters = {"status": "Open"}
+        if doctype:
+            filters["reference_doctype"] = get_listable_meta(doctype).name
+        # Frappe keeps the actions waiting for Desk users only: none wait for anyone else.
+        if not frappe.has_permission(WORKFLOW_ACTION, "read"):
+            return {"data": [], "has_more": False}
+        rows = frappe.get_list(
+            WORKFLOW_ACTION,
+            filters=filters,
+            fields=["reference_doctype", "reference_name", "workflow_state", "creation"],
+            order_by="creation desc",
+            limit=limit + 1,
+            offset=offset,
+        )
+        titles = _readable_titles(rows[:limit])
+        data = [
+            {
+                "doctype": row.reference_doctype,
+                "name": row.reference_name,
+                **({"title": title} if (title := titles[key]) else {}),
+                "state": row.workflow_state,
+                "waiting_since": row.creation,
+                "form_url": get_url_to_form(row.reference_doctype, row.reference_name),
+            }
+            for row in rows[:limit]
+            if (key := (row.reference_doctype, row.reference_name)) in titles
+        ]
+        return {"data": data, "has_more": len(rows) > limit}
 
 
 @register
@@ -126,6 +178,32 @@ class ApplyWorkflowAction(MCPTool):
         except (frappe.ValidationError, frappe.PermissionError):
             return [(doctype, "write")]
         return [(doc.doctype, ACTION_PERMISSIONS[_docstatus_change(doc, transition)])]
+
+
+def _readable_titles(rows: list) -> dict[tuple[str, str], str | None]:
+    """The records `rows` name that the user may read, each with its title where its DocType has a
+    title field they may read: one query per DocType, none for the DocTypes kept from the AI."""
+    names: dict[str, list[str]] = {}
+    for row in rows:
+        names.setdefault(row.reference_doctype, []).append(row.reference_name)
+    titles = {}
+    for doctype, records in names.items():
+        if doctype in hidden_doctypes():
+            continue
+        try:
+            meta = get_listable_meta(doctype)
+        except (frappe.ValidationError, frappe.PermissionError):
+            continue
+        title_field = meta.get_title_field()
+        title_field = title_field if title_field != "name" and title_field in get_readable_fieldnames(meta) else None
+        found = frappe.get_list(
+            doctype,
+            filters={"name": ["in", records]},
+            fields=["name", *([title_field] if title_field else [])],
+            limit=len(records),
+        )
+        titles.update({(doctype, record.name): record.get(title_field) if title_field else None for record in found})
+    return titles
 
 
 def _workflow(doctype: str):

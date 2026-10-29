@@ -1,13 +1,17 @@
-"""The workflow tools: the actions a record's workflow offers the user, and taking one, through
-Frappe's own workflow, with its roles, conditions and self-approval rule, and the permission each
-change of docstatus needs.
+"""The workflow tools: the records waiting for the user's workflow action, the actions a record's
+workflow offers the user, and taking one, through Frappe's own workflow, with its roles, conditions
+and self-approval rule, and the permission each change of docstatus needs.
 
 They run on a DocType of their own, made for the tests, with a Workflow of its own, so the other
 document tools' tests run on DocTypes without one. Each call commits, so the fixtures are committed
 in setUpClass and deleted by a class cleanup.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import frappe
+from frappe.model.workflow import apply_workflow
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now
 
@@ -213,11 +217,7 @@ class TestWorkflowTools(IntegrationTestCase):
 
     def test_a_read_only_doctype_is_refused(self):
         pending = make_request("Read only", PENDING)
-        settings = frappe.get_single("Crema Settings")
-        settings.append("read_only_doctypes", {"document_type": REQUEST})
-        settings.save(ignore_permissions=True)
-        frappe.db.commit()  # nosemgrep
-        try:
+        with listed_in_settings("read_only_doctypes"):
             self.refused(
                 "apply_workflow_action",
                 f"{REQUEST} can't be changed through the AI assistant.",
@@ -225,13 +225,6 @@ class TestWorkflowTools(IntegrationTestCase):
                 name=pending,
                 action=APPROVE,
             )
-        finally:
-            settings.reload()
-            settings.set(
-                "read_only_doctypes", [row for row in settings.read_only_doctypes if row.document_type != REQUEST]
-            )
-            settings.save(ignore_permissions=True)
-            frappe.db.commit()  # nosemgrep
 
     def test_a_doctype_without_a_workflow(self):
         self.refused("get_workflow_actions", "User records have no workflow.", doctype="User", name=APPROVER)
@@ -263,6 +256,51 @@ class TestWorkflowTools(IntegrationTestCase):
         preview = self.ask("start_plan", steps=steps)["preview"]
         self.assertEqual([step["asks_again"] for step in preview["steps"]], [True, True])
         self.assertEqual(preview["steps"][0]["action"], f"{REJECT} {REQUEST}")
+
+    def pending(self, as_user: str = APPROVER, **arguments) -> list[dict]:
+        return self.ask("get_pending_approvals", as_user, doctype=REQUEST, **arguments)["data"]
+
+    def test_pending_approvals_are_those_for_the_users_roles(self):
+        waiting, draft = make_request("Waiting", PENDING), make_request("Not sent")
+        [row] = [row for row in self.pending() if row["name"] == waiting]
+        self.assertEqual((row["doctype"], row["title"], row["state"]), (REQUEST, "Waiting", PENDING))
+        self.assertTrue(row["form_url"].endswith(waiting))
+        self.assertIn("waiting_since", row)
+        # The checker's role acts only on pending requests.
+        names = [row["name"] for row in self.pending(as_user=CHECKER)]
+        self.assertIn(waiting, names)
+        self.assertNotIn(draft, names)
+
+        # The requester's role sends drafts on, and doesn't approve.
+        names = [row["name"] for row in self.pending(as_user=REQUESTER)]
+        self.assertIn(draft, names)
+        self.assertNotIn(waiting, names)
+        self.assertEqual(self.ask("get_pending_approvals", as_user=OUTSIDER)["data"], [])
+
+        # Once acted on, it no longer waits.
+        self.confirm("apply_workflow_action", doctype=REQUEST, name=waiting, action=REJECT)
+        self.assertNotIn(waiting, [row["name"] for row in self.pending()])
+
+    def test_pending_approvals_only_of_records_the_user_may_read(self):
+        waiting = make_request("Out of reach", PENDING)
+        names = [row["name"] for row in self.pending(as_user=RESTRICTED)]
+        self.assertIn(self.reachable, names)
+        self.assertNotIn(waiting, names)
+
+        with listed_in_settings("hidden_doctypes"):
+            self.assertNotIn(REQUEST, {row["doctype"] for row in self.ask("get_pending_approvals")["data"]})
+            self.refused("get_pending_approvals", "not available over MCP", doctype=REQUEST)
+
+    def test_pending_approvals_page(self):
+        make_request("Page one", PENDING), make_request("Page two", PENDING)
+        first = self.ask("get_pending_approvals", doctype=REQUEST, limit=1)
+        self.assertEqual((len(first["data"]), first["has_more"]), (1, True))
+        second = self.ask("get_pending_approvals", doctype=REQUEST, limit=1, offset=1)
+        self.assertNotEqual(first["data"][0]["name"], second["data"][0]["name"])
+
+        frappe.set_user("Guest")
+        refused = rpc(get_server(), "tools/call", {"name": "get_pending_approvals", "arguments": {}})
+        self.assertIn("Login is required", refused["result"]["content"][0]["text"])
 
 
 def delete_test_records() -> None:
@@ -369,9 +407,33 @@ def make_workflow() -> None:
 
 
 def make_request(title: str, state: str = DRAFT, owner: str | None = None) -> str:
-    """A Draft request, in `state`, made by Administrator unless `owner` is given."""
+    """A Draft request, in `state`, made by Administrator unless `owner` is given. One sent on, to
+    Pending, waits for the approvers' action as Frappe records it (its Workflow Actions)."""
+    frappe.set_user("Administrator")
     doc = frappe.get_doc({"doctype": REQUEST, "title": title}).insert(ignore_permissions=True)
-    values = {STATE_FIELD: state, **({"owner": owner} if owner else {})}
-    frappe.db.set_value(REQUEST, doc.name, values, update_modified=False)
+    if state == PENDING:
+        apply_workflow(doc, SEND)
+    elif state != DRAFT:
+        frappe.db.set_value(REQUEST, doc.name, STATE_FIELD, state, update_modified=False)
+    if owner:
+        frappe.db.set_value(REQUEST, doc.name, "owner", owner, update_modified=False)
     frappe.db.commit()  # nosemgrep
     return doc.name
+
+
+@contextmanager
+def listed_in_settings(fieldname: str) -> Iterator[None]:
+    """The request listed in one of Crema Settings' DocType lists, such as Read-only DocTypes,
+    while the block runs."""
+    settings = frappe.get_single("Crema Settings")
+    settings.append(fieldname, {"document_type": REQUEST})
+    settings.save(ignore_permissions=True)
+    frappe.db.commit()  # nosemgrep
+    try:
+        yield
+    finally:
+        frappe.set_user("Administrator")
+        settings.reload()
+        settings.set(fieldname, [row for row in settings.get(fieldname) if row.document_type != REQUEST])
+        settings.save(ignore_permissions=True)
+        frappe.db.commit()  # nosemgrep

@@ -68,6 +68,7 @@ TOOLS = {
     "get_tree",
     "get_skill",
     "get_workflow_actions",
+    "get_pending_approvals",
     # Only the approval card calls them: MCP Apps clients hide them from the AI.
     "discard_confirmation",
     "get_plan_progress",
