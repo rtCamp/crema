@@ -19,3 +19,4 @@ part_of: setup-plans
 
 - revert_setup_step undoes a step's applied changes, last first. Revert later steps before earlier ones: a step is refused while the records of later steps link to its records. Its changes are then to be applied again: apply or skip its section again before the sections after it.
 - Revert a plan's changes with revert_setup_step, never undo_change, so the plan keeps track of them. Only the user who applied a change can revert it.
+- A change that takes a workflow action (apply_workflow_action) can't be reverted, with revert_setup_step or otherwise: tell the user before they approve its section.

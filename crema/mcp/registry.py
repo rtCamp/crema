@@ -58,6 +58,7 @@ SERVER_NAME = "crema"
 OWN_TOOL_MODULES = (
     "crema.mcp.tools.user",
     "crema.mcp.tools.documents",
+    "crema.mcp.tools.workflows",
     "crema.mcp.tools.context",
     "crema.mcp.tools.analytics",
     "crema.mcp.tools.reports",

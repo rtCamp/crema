@@ -208,7 +208,15 @@ the AI calls.
   code. The preview shows those values apart, and an admin can keep them from the AI in Crema Settings.
   Settings pages (Singles) are updated like any record, never created or deleted. Then they
   insert, save, submit, cancel and delete through Frappe, as the user, so its permissions,
-  validations and workflows apply. A tool whose preview
+  validations and workflows apply. On a DocType with an active Workflow, submit and cancel are
+  refused, and so is its state field: the record moves only through the workflow's actions
+  (`tools/workflows.py`, `apply_workflow_action`), which can't be undone. A change to a record whose
+  state lets only another role edit it (Only Allow Edit For) is refused too
+  (`check_editable_in_state`), as the form refuses it: Frappe's server doesn't check it. Each record they create,
+  change, submit or cancel, or a workflow action moves, and each undo of those, gets a note on its
+  timeline in Desk, with the change ID (`note_on_timeline`, `mcp/timeline.py`): call it after the
+  write in any new tool that changes a record. A workflow action whose submit Frappe queues in the
+  background gets none, as the submit is made later, outside the call. A tool whose preview
   shows a record returns its `modified` from `version()`, so a confirmation is refused once
   someone else has changed it. `import_documents` (`mcp/imports.py`) does the same for many records
   of one DocType at once, each row through these same functions, all rows in the call's one
@@ -466,6 +474,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/log.py` | The Crema Action Log: one row per tool call |
 | `crema/mcp/confirm.py`, `preview.py` | Confirmation tokens for the tools that change data, and their previews |
 | `crema/mcp/changes.py` | Which DocTypes and fields the record tools may write, checking their values, and their previews |
+| `crema/mcp/timeline.py` | The note on a record's timeline of each change the AI made to it |
 | `crema/mcp/undo.py`, `mcp/tools/undo.py` | Undoing changes: what a tool records, finding the change, and `undo_change` |
 | `crema/mcp/imports.py` | Importing many records of one DocType at once (`import_documents`, a planner's tool): matching rows to records, checking every row, saving them together, and undoing it |
 | `crema/mcp/plans.py`, `mcp/tools/plans.py` | Plans: two or more changes the user approves at once, `start_plan`, `run_plan`, and the card's `get_plan_progress` |
@@ -474,7 +483,7 @@ Leave these as they are; each is called out here so it isn't "fixed" by mistake.
 | `crema/mcp/endpoint.py`, `auth.py`, `oauth.py` | The `/mcp` route, API key headers, OAuth client registration |
 | `crema/mcp/query.py` | Validation of untrusted fields, filters and ordering |
 | `crema/mcp/reports.py`, `defaults.py` | Report runs, live and in the background; the user's defaults |
-| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
+| `crema/mcp/tools/` | The tools, one module per topic: `user`, `documents`, `context`, `analytics`, `reports`, `collaboration` (comments, assignments, tags, notifications), `workflows` (records waiting for the user's workflow action, and a record's workflow actions), `undo`, `plans`, `setup` (the planner's), and `confirmation` (the approval card's Decline) |
 | `crema/mcp_skills/` | This app's standard skills |
 | `crema/crema/` | The Crema Settings, Crema Skill, Crema Tool, Crema Action Log, Crema Setup Plan and Crema Setup Step DocTypes, and their child tables |
 | `crema/mcp/setup_plans.py` | The planner's setup plans: sections, steps, the tools a change may call, and the earlier records a step uses |

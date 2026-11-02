@@ -16,6 +16,7 @@ from frappe.utils.password import get_decrypted_password
 from crema.install import create_mcp_roles
 from crema.mcp.changes import created_note, removed_note
 from crema.mcp.registry import get_server
+from crema.mcp.timeline import note_on_timeline
 from crema.tests.test_mcp import (
     call_tool,
     delete_call_logs,
@@ -457,6 +458,61 @@ class TestDocumentTools(IntegrationTestCase):
         change = {"change_id": result["change_id"]}
         return self.ask("undo_change", as_user, **change)["preview"], self.confirm("undo_change", as_user, **change)
 
+    def test_each_change_is_noted_on_the_records_timeline(self):
+        created = self.confirm("create_document", doctype=ORDER, values={"customer_name": "Noted"})
+        name = created["name"]
+        updated = self.confirm("update_document", doctype=ORDER, name=name, values={"amount": 4})
+        submitted = self.confirm("submit_document", doctype=ORDER, name=name)
+        cancelled = self.confirm("cancel_document", doctype=ORDER, name=name)
+        modified = frappe.db.get_value(ORDER, name, "modified")
+        self.assertEqual(
+            timeline_notes(ORDER, name),
+            [
+                (CLERK, f"created this through Crema (AI), change {created['change_id']}"),
+                (CLERK, f"changed this through Crema (AI), change {updated['change_id']}"),
+                (CLERK, f"submitted this through Crema (AI), change {submitted['change_id']}"),
+                (CLERK, f"cancelled this through Crema (AI), change {cancelled['change_id']}"),
+            ],
+        )
+
+        # A note doesn't change the record, so it never stops a confirmation or an undo, and the AI
+        # doesn't read it.
+        frappe.set_user(CLERK)
+        note_on_timeline(frappe.get_doc(ORDER, name), "looked at this")
+        self.assertEqual(frappe.db.get_value(ORDER, name, "modified"), modified)
+        history = self.ask("get_document_history", doctype=ORDER, name=name)
+        self.assertNotIn("through Crema", str(history))
+
+    def test_an_undo_is_noted_on_the_records_timeline(self):
+        name = make_order("Undo noted", amount=1)
+        updated = self.confirm("update_document", doctype=ORDER, name=name, values={"amount": 2})
+        self.undo(updated)
+        self.assertEqual(frappe.db.get_value(ORDER, name, "amount"), 1)
+        self.assertEqual(
+            [text.split(" through")[0] for _user, text in timeline_notes(ORDER, name)],
+            ["changed this", "undid a change to this"],
+        )
+
+        submitted = self.confirm("submit_document", doctype=ORDER, name=name)
+        self.undo(submitted)
+        self.assertEqual(timeline_notes(ORDER, name)[-1][1].split(" through")[0], "cancelled this, undoing its submit")
+        cancelled = self.confirm("create_document", doctype=ORDER, values={"customer_name": "Amend noted"})["name"]
+        self.confirm("submit_document", doctype=ORDER, name=cancelled)
+        _preview, amended = self.undo(self.confirm("cancel_document", doctype=ORDER, name=cancelled))
+        self.assertEqual(
+            timeline_notes(ORDER, amended["name"])[0][1].split(" through")[0],
+            f"amended this from {cancelled}, undoing its cancel",
+        )
+
+        # A deleted record's notes go with it: the restored one has only its undo's.
+        deleted = make_order("Restore noted")
+        self.undo(self.confirm("delete_document", doctype=ORDER, name=deleted))
+        restored_id = last_call_log(CLERK)["confirmation"]
+        self.assertEqual(
+            timeline_notes(ORDER, deleted),
+            [(CLERK, f"restored this, undoing its delete through Crema (AI), change {restored_id}")],
+        )
+
     def test_undoing_a_create_deletes_the_new_draft(self):
         result = self.confirm("create_document", doctype=ORDER, values={"customer_name": "Oops", "amount": 3})
         name = result["name"]
@@ -793,10 +849,15 @@ class TestDocumentTools(IntegrationTestCase):
             self.refused("update_document", "items can't be set", **record, values={"items": [{"item": "Nut"}]})
             self.assertEqual(self.ask("submit_document", **record)["preview"]["tables"], [])
 
-    def test_records_with_a_workflow_are_submitted_in_the_erp(self):
+    def test_records_with_a_workflow_are_submitted_through_its_actions(self):
         name = make_order("Workflowed")
         with patch("crema.mcp.tools.documents.get_workflow_name", return_value="Order Approval"):
-            self.refused("submit_document", "submitted and cancelled through their workflow", doctype=ORDER, name=name)
+            self.refused(
+                "submit_document",
+                "submitted and cancelled through their workflow: use get_workflow_actions and apply_workflow_action",
+                doctype=ORDER,
+                name=name,
+            )
         self.assertEqual(frappe.db.get_value(ORDER, name, "docstatus"), 0)
 
     def test_only_users_who_may_write_get_the_tools(self):
@@ -851,6 +912,7 @@ def delete_test_records() -> None:
     frappe.db.delete("Property Setter", {"doc_type": ORDER})
     for doctype in (ORDER, ORDER_ITEM):
         frappe.db.delete("Version", {"ref_doctype": doctype})
+        frappe.db.delete("Comment", {"reference_doctype": doctype})
         frappe.db.delete("Deleted Document", {"deleted_doctype": doctype})
         frappe.db.delete("User Permission", {"allow": doctype})
         # Deleting a custom DocType keeps its table.
@@ -875,6 +937,17 @@ def delete_test_records() -> None:
     if frappe.db.exists("Role", CLERK_ROLE):
         frappe.delete_doc("Role", CLERK_ROLE, force=True, ignore_permissions=True)
     frappe.db.commit()  # nosemgrep
+
+
+def timeline_notes(doctype: str, name: str) -> list[tuple[str, str]]:
+    """The notes on a record's timeline, oldest first, as (who, what)."""
+    notes = frappe.get_all(
+        "Comment",
+        filters={"reference_doctype": doctype, "reference_name": name, "comment_type": "Info"},
+        fields=["owner", "content"],
+        order_by="creation asc",
+    )
+    return [(note.owner, note.content) for note in notes]
 
 
 def make_doctypes() -> None:

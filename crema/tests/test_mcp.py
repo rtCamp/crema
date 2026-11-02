@@ -67,6 +67,8 @@ TOOLS = {
     "global_search",
     "get_tree",
     "get_skill",
+    "get_workflow_actions",
+    "get_pending_approvals",
     # Only the approval card calls them: MCP Apps clients hide them from the AI.
     "discard_confirmation",
     "get_plan_progress",
@@ -85,6 +87,7 @@ WRITE_TOOLS = {
     "submit_document",
     "cancel_document",
     "delete_document",
+    "apply_workflow_action",
     "undo_change",
     "start_plan",
     "run_plan",
@@ -682,6 +685,7 @@ class TestMCP(IntegrationTestCase):
             "If it lists problems with values, fix them or ask the user",
             "When a request takes two or more changes, propose them all as one plan with start_plan",
             "Once the user approves it, call run_plan once with its plan_id",
+            "but for one that submits, cancels or deletes, or takes a workflow action, which run_plan previews",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))

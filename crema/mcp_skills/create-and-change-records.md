@@ -8,6 +8,7 @@ roles: [Crema Write User]
 - A settings page (a DocType describe_doctype marks is_single, such as "Stock Settings") is changed with update_document, without a name.
 - A DocType describe_doctype marks named_by_hand, such as "Client Script", "Print Format" or "Notification", takes the new record's name in create_document's name. Choose a short one that says what it is, such as "Sales Invoice - Require PO", rather than asking the user; the preview shows it, and they can ask for another. Leave out name for any other DocType: the ERP names its records.
 - Submit only when the user asks: create_document saves a record that can be submitted as a Draft, and submit_document is a step of its own.
+- A record whose DocType has a workflow is submitted, cancelled and moved between states only through the workflow's actions, never with submit_document, cancel_document or its state field: read the guide workflow-actions.
 - To change or remove child table rows, get their names with get_document first.
 - A submitted record can only change the fields allowed after submission: changing others takes cancelling it and amending it, in the ERP. A submitted record is cancelled, not deleted, and one other records link to can't be deleted: before deleting or cancelling, read the guide delete-or-cancel-records.
 - For two or more changes, propose them as one plan: read the guide multi-step-changes.

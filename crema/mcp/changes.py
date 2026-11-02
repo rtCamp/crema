@@ -12,7 +12,11 @@ writes:
   DocTypes, such as Stock Settings) are changed like any record, but never created or deleted;
 - a field the user couldn't change on the form: read-only, fetched from a link, hidden, at a
   permission level they can't write, or a password. On a saved record, nor a field set only once;
-  on a submitted one, any field not allowed on submit; and on a cancelled one, nothing.
+  on a submitted one, any field not allowed on submit; and on a cancelled one, nothing;
+- the state field of a DocType's active Workflow, which changes only through its actions
+  (workflow_state_field, tools/workflows.py), even when named in set_form_filled;
+- a record whose workflow state lets only another role edit it (its Only Allow Edit For), as its form
+  doesn't let the user (check_editable_in_state). Frappe's server doesn't check this, only the form.
 
 The preview checks the values as the form would before saving: their types, Select options,
 required fields and links to records that exist. Frappe checks the rest when the change is made. A
@@ -53,6 +57,7 @@ from frappe.model import default_fields, no_value_fields, table_fields
 from frappe.model.document import Document
 from frappe.model.meta import Meta
 from frappe.model.naming import validate_name
+from frappe.model.workflow import get_workflow, get_workflow_name, get_workflow_state_field
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, strip_html
 
 from crema.mcp.access import may_use_planner
@@ -81,11 +86,18 @@ class NothingToChange(frappe.ValidationError):
 def get_writable_meta(doctype: str) -> Meta:
     """The meta of `doctype`, or raise unless the AI may write its records."""
     meta = get_meta_for_mcp(doctype)
-    # Crema Settings: the AI never loosens its own limits, nor the lists that keep data from it.
-    read_only = meta.name == SETTINGS_DOCTYPE or meta.name in read_only_doctypes()
-    if read_only or (meta.name in planner_only_doctypes() and not may_use_planner()):
+    if kept_read_only(meta.name):
         frappe.throw(_("{0} can't be changed through the AI assistant.").format(_(doctype)), frappe.PermissionError)
     return meta
+
+
+def kept_read_only(doctype: str) -> bool:
+    """Whether the AI may only read `doctype`'s records: one of Crema Settings' Read-only DocTypes,
+    one of its Planner-only DocTypes for a user who may not use the planner, or Crema Settings
+    itself, as the AI never loosens its own limits, nor the lists that keep data from it."""
+    if doctype == SETTINGS_DOCTYPE or doctype in read_only_doctypes():
+        return True
+    return doctype in planner_only_doctypes() and not may_use_planner()
 
 
 def record_name(doctype: str, name: str | None) -> str:
@@ -263,6 +275,7 @@ def check_planned_values(
         check_values(meta, form_filled(meta, values, named)[0], remove_rows=remove_rows, set_form_filled=named)
     else:
         doc = writable_document(doctype, record_name(doctype, name), "write")
+        check_editable_in_state(doc)
         check_values(doc.meta, form_filled(doc.meta, values, named)[0], doc, remove_rows, named)
 
 
@@ -376,6 +389,7 @@ def changed_document(
     and the user may change it, with what changes as a preview's details and tables. Values for the
     fields the form fills in itself are set only where `set_form_filled` names them."""
     doc = writable_document(doctype, name, "write")
+    check_editable_in_state(doc)
     values = form_filled(doc.meta, values, set_form_filled)[0]
     check_values(doc.meta, values, doc, remove_rows, set_form_filled)
     details, tables = changes_preview(doc, values, remove_rows)
@@ -463,6 +477,7 @@ def settable_fields(meta: Meta, parenttype: str | None = None, set_form_filled: 
     permlevels = meta.get_permlevel_access("write", parenttype=parenttype)
     hidden, hidden_tables = hidden_fields(meta.name), hidden_doctypes()
     named = set(set_form_filled or ())
+    state_field = workflow_state_field(meta.name)
     return {
         df.fieldname: df
         for df in meta.fields
@@ -475,8 +490,38 @@ def settable_fields(meta: Meta, parenttype: str | None = None, set_form_filled: 
         )
         and df.permlevel in permlevels
         and df.fieldname not in hidden
+        and df.fieldname != state_field
         and not (df.fieldtype in table_fields and df.options in hidden_tables)
     }
+
+
+def workflow_state_field(doctype: str) -> str | None:
+    """The field holding a record's state in its DocType's active Workflow, if it has one. It
+    changes only through the workflow's actions (see tools/workflows.py), never as a value the AI
+    sets: Frappe would check the move between states, but not the workflow's self-approval rule."""
+    workflow = get_workflow_name(doctype)
+    return get_workflow_state_field(workflow) if workflow else None
+
+
+def check_editable_in_state(doc: Document) -> None:
+    """Raise unless the user may edit `doc` in its workflow state: where its DocType has an active
+    Workflow, a state lets only its Only Allow Edit For role edit the record. The form is read-only
+    for anyone else, but Frappe's server doesn't check it, so the record tools do, as the form does:
+    a record without a state is in the first one for its docstatus. Taking a workflow action isn't
+    an edit, and needs no such role (see tools/workflows.py)."""
+    if doc.is_new() or not get_workflow_name(doc.doctype):
+        return
+    workflow = get_workflow(doc.doctype)
+    state = doc.get(workflow.workflow_state_field)
+    current = (
+        row for row in workflow.states if (row.state == state if state else cint(row.doc_status) == cint(doc.docstatus))
+    )
+    row = next(current, None)
+    if row and row.allow_edit and row.allow_edit not in frappe.get_roles():
+        frappe.throw(
+            _("You are not allowed to change {0} {1} in its workflow state.").format(_(doc.doctype), doc.name),
+            frappe.PermissionError,
+        )
 
 
 def check_values(
@@ -733,6 +778,8 @@ def _cant_set(meta: Meta, fieldname: str, parenttype: str | None = None) -> str:
     # Standard fields, passwords and the fields Crema Settings hides: never set, and nothing more said.
     if not df or df.fieldtype == "Password" or fieldname in hidden_fields(meta.name):
         return _("{0} can't be set through the AI assistant.").format(fieldname)
+    if fieldname == workflow_state_field(meta.name):
+        return _("{0} changes only through its workflow's actions (apply_workflow_action).").format(fieldname)
     if df.permlevel not in meta.get_permlevel_access("write", parenttype=parenttype):
         return _("You are not allowed to set {0} ({1}).").format(_(df.label or fieldname), fieldname)
     return _("{0} can't be set through the AI assistant.").format(fieldname)
