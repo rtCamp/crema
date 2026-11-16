@@ -22,7 +22,8 @@ app's mistake can't break the server; this app's own tools come first, so no app
 The site's enabled skills (skills.py) are loaded with the tools. Each user gets the server
 instructions, resources and prompts of the skills meant for their roles, and a guide's parts only
 with the guide. The planner's tools (MCPTool.planner) go only to users who may use the planner, and
-so do skills for the Crema Planner role: a site with the planner off doesn't list its guides.
+so do skills for the Crema Planner role: a site with the planner off doesn't list its guides. A tool
+an admin has switched off in Crema Settings goes to no one.
 
 Loading the tools imports their modules and works out their schemas, so it is done once per site
 in each worker and kept. It is done again when the site's hooks change, or when the registry
@@ -42,14 +43,22 @@ from crema.mcp.card import approval_card
 from crema.mcp.instructions import instructions_for
 from crema.mcp.plan_view import plan_view
 from crema.mcp.server import MCPServer, Prompt, Resource
+from crema.mcp.settings import disabled_tools
 from crema.mcp.skills import INSTRUCTIONS, PROMPT, RESOURCE, Skill, load_skills, served_skills
 from crema.mcp.tool import READ, MCPTool, check_tool, function_tool, registered_in
-from crema.utils.contants import APP_TOOLS_HOOK, APP_WRITE_TOOLS_HOOK, MCP_PLANNER_ROLE, SKILL_URI_PREFIX
+from crema.utils.contants import (
+    APP_TOOLS_HOOK,
+    APP_WRITE_TOOLS_HOOK,
+    MCP_PLANNER_ROLE,
+    SKILL_URI_PREFIX,
+    TOOL_DOCTYPE,
+)
 
 SERVER_NAME = "crema"
 OWN_TOOL_MODULES = (
     "crema.mcp.tools.user",
     "crema.mcp.tools.documents",
+    "crema.mcp.tools.workflows",
     "crema.mcp.tools.context",
     "crema.mcp.tools.analytics",
     "crema.mcp.tools.reports",
@@ -68,18 +77,25 @@ REGISTRY_VERSION_KEY = "crema:registry_version"
 @dataclass
 class Registry:
     """A site's tools and skills, and the servers built from them: one for each combination of
-    whether the user may write, whether they may use the planner, and which skills they get."""
+    whether the user may write, whether they may use the planner, which skills they get, and which
+    tools an admin has switched off."""
 
     key: tuple
     tools: list[MCPTool]
     skills: list[Skill] = field(default_factory=list)
     servers: dict[tuple, MCPServer] = field(default_factory=dict)
 
-    def server(self, may_write: bool, roles: set[str], may_plan: bool = False) -> MCPServer:
+    def server(
+        self, may_write: bool, roles: set[str], may_plan: bool = False, disabled: frozenset[str] = frozenset()
+    ) -> MCPServer:
         skills = self.skills_for(roles, may_plan)
-        key = (may_write, may_plan, tuple(skill.slug for skill in skills))
+        key = (may_write, may_plan, tuple(skill.slug for skill in skills), tuple(sorted(disabled)))
         if key not in self.servers:
-            tools = [tool for tool in self.tools if (may_write or not tool.writes) and (may_plan or not tool.planner)]
+            tools = [
+                tool
+                for tool in self.tools
+                if (may_write or not tool.writes) and (may_plan or not tool.planner) and tool.name not in disabled
+            ]
             self.servers[key] = build_server(tools, skills)
         return self.servers[key]
 
@@ -97,9 +113,10 @@ def get_server() -> MCPServer:
     """The MCP server for this site and the session user. Only users who may write (can_write) get
     the tools that change data, and only users who may use the planner (may_use_planner) get its
     tools, so no one is offered a tool they may not call, and each user gets only the skills meant
-    for their roles. The planner's switch is read on each request, so turning it off or on in Crema
-    Settings takes effect from the next one, without loading the tools again."""
-    return get_registry().server(can_write(), set(frappe.get_roles()), may_use_planner())
+    for their roles. A tool an admin has switched off is offered to no one. The planner's switch,
+    the pause on writes and the tools switched off are read on each request, so changing them in
+    Crema Settings takes effect from the next one, without loading the tools again."""
+    return get_registry().server(can_write(), set(frappe.get_roles()), may_use_planner(), disabled_tools())
 
 
 def get_registry() -> Registry:
@@ -148,6 +165,39 @@ def load_tools(read_entries: tuple[str, ...], write_entries: tuple[str, ...]) ->
                 continue
             tools[tool.name] = tool
     return list(tools.values())
+
+
+def sync_tool_records() -> None:
+    """Keep a Crema Tool record for each tool the site serves, for Crema Settings' Disabled Tools to
+    link to. A tool no longer served loses its record, unless it is listed there: a tool switched off
+    stays off through its app's tools failing to load for a while, or the app being reinstalled,
+    until an admin takes it off the list. A tool listed there without a record, as on a site that
+    switched it off before the list linked to Crema Tool, or whose app is gone, gets one, so the list
+    stays valid and Crema Settings can be saved. Runs as Administrator, on install, migrate and app
+    changes, before Crema Settings is saved there."""
+    tools = {tool.name: tool for tool in load_tools(*hook_entries())}
+    existing = {row.name: row for row in frappe.get_all(TOOL_DOCTYPE, fields=["name", "title", "kind", "planner"])}
+    disabled = disabled_tools()
+
+    for name, tool in tools.items():
+        values = {"title": tool.title or frappe.unscrub(name), "kind": tool.kind, "planner": int(tool.planner)}
+        row = existing.get(name)
+        if row is None:
+            frappe.get_doc({"doctype": TOOL_DOCTYPE, "tool_name": name, **values}).insert()
+        elif any(row[key] != value for key, value in values.items()):
+            frappe.db.set_value(TOOL_DOCTYPE, name, values)
+
+    # What a tool no longer served is, its kind included, isn't known: only its name is kept.
+    for name in sorted(disabled - tools.keys() - existing.keys()):
+        frappe.get_doc({"doctype": TOOL_DOCTYPE, "tool_name": name, "title": frappe.unscrub(name)}).insert()
+
+    for name in existing.keys() - tools.keys() - disabled:
+        frappe.delete_doc(TOOL_DOCTYPE, name)
+
+
+def after_app_change(app_name: str) -> None:
+    """Sync the tool records after an app is installed or uninstalled."""
+    sync_tool_records()
 
 
 def resolve(path: str, function_kind: str) -> list[tuple[str, MCPTool]]:

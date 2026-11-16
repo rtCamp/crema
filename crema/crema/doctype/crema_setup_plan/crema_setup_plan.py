@@ -126,6 +126,33 @@ def unique(rows: list, fieldname: str, twice: str) -> set[str]:
     return seen
 
 
+def get_permission_query_conditions(user: str | None = None) -> str:
+    """The plans `user` may list: their own, or every plan for a System Manager. Frappe adds the
+    plans shared with them itself."""
+    user = user or frappe.session.user
+    if sees_every_plan(user):
+        return ""
+    return f"`tab{SETUP_PLAN_DOCTYPE}`.`owner` = {frappe.db.escape(user)}"
+
+
+def has_permission(doc: Document, ptype: str | None, user: str) -> bool:
+    """A plan is the planner's who made it: another planner may not read or change it, nor plant a
+    change in it for its planner to apply with their own permissions. Frappe still allows a plan
+    shared with the user, as it checks shares after this; a System Manager may open every plan.
+
+    A saved plan's owner is read from the database, not from the document: Frappe checks a save
+    against the document as the client sent it, so an owner given there could take the plan over."""
+    if sees_every_plan(user):
+        return True
+    owner = doc.owner if doc.is_new() else frappe.db.get_value(SETUP_PLAN_DOCTYPE, doc.name, "owner")
+    return not owner or owner.lower() == user.lower()
+
+
+def sees_every_plan(user: str) -> bool:
+    """Whether `user` may open every plan, whoever made it: System Managers, as the plans' admins."""
+    return user == "Administrator" or "System Manager" in frappe.get_roles(user)
+
+
 def applied_steps(steps: list[str]) -> set[str]:
     """Those of `steps` with a change that is applied."""
     if not steps:

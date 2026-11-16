@@ -34,9 +34,12 @@ class CremaSettings(Document):
 
         from crema.crema.doctype.crema_settings_doctype.crema_settings_doctype import CremaSettingsDocType
         from crema.crema.doctype.crema_settings_field.crema_settings_field import CremaSettingsField
+        from crema.crema.doctype.crema_settings_tool.crema_settings_tool import CremaSettingsTool
 
+        confirm_in_card_only: DF.Check
         confirmation_seconds: DF.Int
         default_page_length: DF.Int
+        disabled_tools: DF.Table[CremaSettingsTool]
         enable_planner: DF.Check
         hidden_doctypes: DF.TableMultiSelect[CremaSettingsDocType]
         hidden_fields: DF.Table[CremaSettingsField]
@@ -48,12 +51,13 @@ class CremaSettings(Document):
         max_report_rows: DF.Int
         max_section_changes: DF.Int
         max_statement_seconds: DF.Int
+        pause_writes: DF.Check
         plan_idle_minutes: DF.Int
         planner_only_doctypes: DF.TableMultiSelect[CremaSettingsDocType]
         read_only_doctypes: DF.TableMultiSelect[CremaSettingsDocType]
     # end: auto-generated types
 
-    def validate(self):
+    def validate(self) -> None:
         for fieldname in LIMITS:
             if cint(self.get(fieldname)) <= 0:
                 frappe.throw(_("{0} must be greater than 0").format(self._label(fieldname)))
@@ -77,6 +81,19 @@ class CremaSettings(Document):
                         self._label("hidden_fields"), row.idx, _(row.document_type), row.fieldname
                     )
                 )
+
+        self.validate_disabled_tools()
+
+    def validate_disabled_tools(self) -> None:
+        """Each tool is listed once, by its name as the server serves it."""
+        listed = set()
+        for row in self.disabled_tools:
+            row.tool = (row.tool or "").strip()
+            if row.tool in listed:
+                frappe.throw(
+                    _("{0} row {1}: {2} is listed already").format(self._label("disabled_tools"), row.idx, row.tool)
+                )
+            listed.add(row.tool)
 
     def _label(self, fieldname: str) -> str:
         return _(self.meta.get_label(fieldname))

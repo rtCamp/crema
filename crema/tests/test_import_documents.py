@@ -25,6 +25,7 @@ from crema.tests.test_document_tools import (
     delete_test_records,
     make_doctypes,
     make_order,
+    timeline_notes,
 )
 from crema.tests.test_mcp import call_tool, delete_call_logs, make_user, tool_names
 from crema.tests.test_registry import planner_on
@@ -113,6 +114,11 @@ class TestImportDocuments(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value(ORDER, kept, "amount"), 10)
         two = frappe.get_doc(ORDER, {"customer_name": "Import new two"})
         self.assertEqual((two.owner, two.docstatus, [row.item for row in two.items]), (PLANNER, 0, ["Bolt"]))
+        # Each record the import created or updated says so on its timeline.
+        for name, done in ((two.name, "created this"), (kept, "changed this")):
+            self.assertEqual(
+                timeline_notes(ORDER, name), [(PLANNER, f"{done} through Crema (AI), change {result['change_id']}")]
+            )
 
     def test_the_preview_shows_every_column_and_the_first_rows(self):
         rows = [
@@ -217,6 +223,7 @@ class TestImportDocuments(IntegrationTestCase):
         )
         self.assertFalse(frappe.db.exists(ORDER, new))
         self.assertEqual(frappe.db.get_value(ORDER, kept, "amount"), 5)
+        self.assertEqual(timeline_notes(ORDER, kept)[-1][1].split(" through")[0], "undid a change to this")
 
         # Nothing is undone once a record the import made has changed since.
         result = self.confirm(IMPORT, doctype=ORDER, rows=[{"customer_name": "Import edited"}])

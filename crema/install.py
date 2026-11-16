@@ -7,7 +7,9 @@ Ref:
 """
 
 import frappe
+from pypika.terms import Tuple
 
+from crema.mcp.registry import sync_tool_records
 from crema.mcp.skills import sync_standard_skills
 from crema.utils.contants import (
     MCP_MANAGER_ROLE,
@@ -19,12 +21,29 @@ from crema.utils.contants import (
     SETTINGS_LIST_DEFAULTS,
 )
 
-# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk.
+# Each role, and whether it gives Desk access: Crema Manager edits skills in Desk. Skills are the AI's
+# instructions for every user, admins included, so Crema Manager is admin-equivalent (see the README).
 MCP_ROLES = {MCP_USER_ROLE: 0, MCP_WRITE_ROLE: 0, MCP_MANAGER_ROLE: 1, MCP_PLANNER_ROLE: 0}
+
+# The roles of rtcamp_mcp, the app Crema was before, and the role each one is now. Sites move to Crema
+# by uninstalling that app and installing this one; uninstalling leaves its roles, and who has them.
+OLD_ROLES = {
+    "MCP User": MCP_USER_ROLE,
+    "MCP Write User": MCP_WRITE_ROLE,
+    # The write role's name before it was MCP Write User.
+    "MCP Prefill User": MCP_WRITE_ROLE,
+    "MCP Manager": MCP_MANAGER_ROLE,
+    "MCP Planner": MCP_PLANNER_ROLE,
+}
 
 
 def after_install():
+    # First, so that users keep their access under the new names, and create_mcp_roles() only
+    # creates the roles no old one became.
+    rename_old_roles()
     create_mcp_roles()
+    # Before Crema Settings is saved: its Disabled Tools link to these records.
+    sync_tool_records()
     create_mcp_settings()
     set_settings_lists_default()
     sync_standard_skills()
@@ -42,6 +61,44 @@ def create_mcp_roles():
             frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": desk_access}).insert(
                 ignore_permissions=True
             )
+
+
+def rename_old_roles(roles: dict[str, str] | None = None) -> None:
+    """Rename the roles rtcamp_mcp left behind to the Crema roles they are now (OLD_ROLES), so that
+    users, role profiles and permissions that had them have the new roles instead.
+
+    Runs on install, since Frappe marks an app's patches done when it installs it, and in a patch for
+    sites that had Crema already. An old role is merged into its new one when that exists already.
+    Does nothing for a role the site doesn't have, so it can run any number of times.
+    """
+    renamed = False
+    for old, new in (roles or OLD_ROLES).items():
+        if not frappe.db.exists("Role", old):
+            continue
+        merge = bool(frappe.db.exists("Role", new))
+        if merge:
+            _drop_rows_merge_would_duplicate(old, new)
+        frappe.rename_doc("Role", old, new, merge=merge, show_alert=False, rebuild_search=False)
+        renamed = True
+    if renamed:
+        # Users' roles are cached.
+        frappe.clear_cache()
+
+
+def _drop_rows_merge_would_duplicate(old: str, new: str) -> None:
+    """Delete the old role's rows from users, role profiles, pages, reports and the like that have
+    the new role too, which merging the roles would otherwise list twice."""
+    has_role = frappe.qb.DocType("Has Role")
+    holders = frappe.qb.from_(has_role).select(has_role.parenttype, has_role.parent).where(has_role.role == new).run()
+    if not holders:
+        return
+    (
+        frappe.qb.from_(has_role)
+        .delete()
+        .where(has_role.role == old)
+        .where(Tuple(has_role.parenttype, has_role.parent).isin([Tuple(*holder) for holder in holders]))
+        .run()
+    )
 
 
 def create_mcp_settings():

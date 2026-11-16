@@ -27,7 +27,8 @@ PLAN_TEXT = (
     "When a request takes two or more changes, propose them all as one plan with start_plan, which is "
     "previewed and confirmed like any change. Once the user approves it, call run_plan once with its plan_id, "
     "unless they approved it in the approval card, which runs it: the steps run in order without asking again, "
-    "but for one that submits, cancels or deletes, which run_plan previews for the user to confirm."
+    "but for one that submits, cancels or deletes, or takes a workflow action, which run_plan previews for the "
+    "user to confirm."
 )
 PLAN_TOOL = "start_plan"
 # Added when the user has the planner's tools too: which kind of plan a request takes.

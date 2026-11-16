@@ -3,7 +3,7 @@
 Lets an AI assistant in Claude, VS Code, Cursor or another [MCP](https://modelcontextprotocol.io) client work with the ERP. The assistant works as you: it sees only what you can see in the ERP, and does only what you could do there yourself.
 
 - **Ask about your data:** find records, read their details, history and links, count and total them, and run saved reports.
-- **Make changes once you approve them:** create, update, submit, cancel and delete records, and comment, assign and tag. Nothing changes until you confirm a preview, and most changes can be undone.
+- **Make changes once you approve them:** create, update, submit, cancel and delete records, see what waits for your approval and take workflow actions such as Approve, and comment, assign and tag. Nothing changes until you confirm a preview, and most changes can be undone.
 - **Make several changes at once:** the assistant proposes them as one plan, which you approve once.
 - **Plan a site's setup from a client's requirements:** for consultants, the planner turns a requirement document into a setup plan that you review, then apply one section at a time.
 
@@ -27,7 +27,7 @@ The app needs only Frappe. On a site with ERPNext or Frappe HR, the assistant al
 | **Crema User** | Connect and use the assistant to read. Needed by everyone, System Managers included (not Administrator). |
 | **Crema Write User** | Also have the assistant change data, with Crema User. |
 | **Crema Planner** | Also use the planner, with Crema User, on a site where **Enable Planner** is on in Crema Settings. Saving and applying setup plans also needs Crema Write User. |
-| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. |
+| **Crema Manager** | Edit the assistant's [skills](#skills) in Desk. Give it only to people you trust as you trust a System Manager: see below. |
 
 The roles grant no data access by themselves: a user's own permissions in the ERP decide what the assistant can see and change for them.
 
@@ -96,6 +96,7 @@ When you ask for a change, the assistant first shows you a preview: what it will
 - You have 5 minutes to confirm, and each preview can be confirmed once. If you ask for something different, a new preview replaces the old one.
 - If someone changes the record after the preview, the change is refused rather than overwriting their edit.
 - Once done, you get a link to what changed, and **Undo** on the card when it can be undone.
+- The record's timeline in the ERP notes the change under your name, such as "submitted this through Crema (AI), change 3f9a1c2b7d4e", so anyone looking at the record can tell what the assistant did. Undos are noted too.
 
 ### Undoing a change
 
@@ -110,12 +111,13 @@ Ask the assistant, or click **Undo** on the card. The undo is previewed and conf
 | Delete a draft | Restores it from Deleted Documents |
 | Add a comment | Deletes it, if you may delete comments, which most users may not |
 | Assign, tag, mark notifications read | Reverses it |
+| Take a workflow action, such as Approve | Can't be undone: what comes next is up to the workflow |
 
 Only you can undo your own change, and only once. It is refused if what it touched has changed since, and emails or notifications it sent stay sent.
 
 ### Several changes at once
 
-A request such as "create a project, add three tasks to it, and submit my timesheet" becomes one **plan**: you see every step and approve them all at once. Creates and updates then run straight away. A step that submits, cancels, deletes or removes something asks you again first. The approval card shows each step as it runs.
+A request such as "create a project, add three tasks to it, and submit my timesheet" becomes one **plan**: you see every step and approve them all at once. Creates and updates then run straight away. A step that submits, cancels, deletes, removes something or takes a workflow action asks you again first. The approval card shows each step as it runs.
 
 If a step fails, the plan stops there: the steps already done stay done, and the assistant offers the rest as a new plan. A plan has at most 20 steps, and expires if nothing runs for 30 minutes.
 
@@ -145,15 +147,19 @@ The plan view's overview shows how many requirements are covered and changes app
 
 | For | Tools |
 | --- | --- |
-| Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
-| Changing data (Crema Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
+| Reading | `get_current_user`, `get_user_defaults`, `list_doctypes`, `describe_doctype`, `list_documents`, `count_documents`, `search_documents`, `get_document`, `get_linked_documents`, `get_document_history`, `global_search`, `get_tree`, `aggregate_documents`, `get_pending_approvals`, `get_workflow_actions`, `list_reports`, `describe_report`, `run_report`, `list_report_runs`, `get_skill` |
+| Changing data (Crema Write User) | `create_document`, `update_document`, `submit_document`, `cancel_document`, `delete_document`, `apply_workflow_action`, `add_comment`, `assign_to`, `remove_assignment`, `complete_assignment`, `add_tag`, `remove_tag`, `mark_notifications_read`, `undo_change` |
 | Plans (Crema Write User) | `start_plan`, `run_plan` |
 | The planner (Crema Planner) | `show_setup_plan`, and with Crema Write User, `save_setup_plan`, `apply_setup_section`, `skip_setup_section`, `revert_setup_step`, `import_documents` |
 | The approval card and plan view only | `discard_confirmation` (Decline), `get_plan_progress` (a plan's steps as they run), `get_section_progress` (a setup plan section's changes as they're made) |
 
+Admins can switch any tool off, in **Crema Settings** or the admin console: it is then offered to no one, and calls to it, plan steps included, are refused.
+
 ## What the assistant can and can't change
 
 - Only what the user could change in the ERP themselves, through the ERP's own permission checks, validations and workflows.
+- A record whose DocType has a workflow moves only through its actions, as in the ERP: the user's roles, each action's condition and the workflow's self-approval rule apply.
+- Such a record is changed only by the role its state allows to edit it (the state's **Only Allow Edit For**), as its form allows. The ERP's own API doesn't check this, but the assistant does.
 - Never the **Read-only DocTypes** (to start with: Salary Slip, Payroll Entry and Journal Entry), and never Crema Settings.
 - **Planner-only DocTypes** (to start with: Client Script and Server Script) only for users who may use the planner.
 - No tool reads the **Hidden DocTypes** and **Hidden Fields**, such as OAuth tokens and password reset keys, even for users who could read them.
@@ -171,17 +177,34 @@ System Managers set these in **Crema Settings**. Changes apply from the next cal
 | Max Rows | 500 | Most rows any listing returns |
 | Max Report Rows | 1000 | Most report rows per call |
 | Client Registrations per IP per Hour | 20 | OAuth client sign-ups allowed from one IP |
+| Pause writes over MCP | Off | Stops the assistant creating or changing anything, for every user, until it is turned off. Reading goes on |
 | Confirmation Lifetime (Seconds) | 300 | How long you have to confirm a preview |
+| Confirm Changes Only in the Approval Card | Off | Gives each preview's confirmation only to the approval card, so the assistant can't confirm a change by itself. Changes can then be made only from AI clients that show the card |
 | Max Steps per Plan | 20 | Most changes in one plan |
 | Plan Idle Lifetime (Minutes) | 30 | When an approved plan with nothing running expires |
 | Keep Fields the Form Fills In from the AI | Off | Never lets the assistant set fields the form fills in by itself |
 | Read-only DocTypes | Salary Slip, Payroll Entry, Journal Entry | Read, but never changed |
 | Planner-only DocTypes | Client Script, Server Script | Changed only for users who may use the planner |
+| Disabled Tools | None | Tools offered to no one, and refused if called |
 | Hidden DocTypes | OAuth Bearer Token, OAuth Authorization Code, OAuth Client | Never read, listed or searched |
 | Hidden Fields | User: reset_password_key | Never returned, filtered or sorted on |
 | Enable Planner | Off | Serves the planner to users with the Crema Planner role. Only for demo and staging sites |
 | Max Changes per Section | 200 | Most changes one section of a setup plan applies on one approval |
 | Max Rows per Import | 500 | Most rows one import creates or updates; a longer file is imported in parts |
+
+## Admin console
+
+`/crema` (also on the apps screen) shows what the assistant has been doing and lets admins manage it: an overview of calls, the activity log, who has access and their connected clients, the tools, skills, settings and setup plans. Only **Administrator**, **Crema Managers** and **System Managers** can open it. Each screen then follows the user's permissions on what it shows, set in the Role Permission Manager:
+
+| Screen | Shown to users who may | Changes need |
+| --- | --- | --- |
+| Overview, Activity | Read Crema Action Log | |
+| Access | Read User | Read and delete OAuth Bearer Token, to revoke a user's connections |
+| Tools, Settings | Read Crema Settings | Write Crema Settings |
+| Skills | Read Crema Skill | Write, or create, Crema Skill |
+| Planner | Read Crema Setup Plan | |
+
+A screen's figures from another DocType, such as the calls on the Tools screen, are left out for users who may not read it. Guests are sent to sign in. Other users, and admins who may see no screen, are refused: planners use the planner from their AI client instead.
 
 ## Action log
 
@@ -190,6 +213,8 @@ Every call the assistant makes is recorded in the **Crema Action Log**, which on
 ## Skills
 
 Skills tell the assistant how to work with the ERP, beyond each tool's own description. Admins edit them in Desk as **Crema Skill** records (Crema Manager or System Manager), and changes reach clients on their next request.
+
+**Skills are instructions every user's assistant follows, System Managers' included.** Whoever edits them steers what the assistant does for each of those users, with that user's permissions. So treat **Crema Manager** as an admin role: give it only to System Managers, or to people you trust as much. Turning on **Confirm Changes Only in the Approval Card** in Crema Settings keeps a skill from having the assistant confirm a change by itself: each user still clicks Confirm.
 
 | Type | How the assistant gets it |
 | --- | --- |
@@ -275,3 +300,45 @@ bench --site <site> run-tests --app crema
 ```
 
 Lint with ruff, using the settings in `pyproject.toml`. How the app is built, and the rules for changing it, are in [AGENTS.md](AGENTS.md).
+
+### The admin console (frontend)
+
+The console at `/crema` is a Vue 3 single-page app built with [frappe-ui](https://github.com/frappe/frappe-ui),
+Vite and Tailwind, in `frontend/`. Its build goes to `crema/public/frontend/` (served at
+`/assets/crema/frontend/`) and its HTML entry to `crema/www/crema.html`; both are generated, and left out of git.
+`crema/www/crema.py` renders that entry with the boot data (`window.crema_boot`): the user, the MCP URL, the
+translations and which sections the user may see and change.
+
+`bench build --app crema` builds it through the root `package.json`, as `bench setup requirements` installs it.
+To build it by hand (Node 24, as `.nvmrc` says, and Yarn 1):
+
+```bash
+cd frontend
+yarn install
+yarn build
+```
+
+To work on it with hot reload, sign in to the site in the browser first, then:
+
+```bash
+cd frontend
+FRAPPE_WEB_SERVER_PORT=80 yarn dev   # the port the site is served on; 80 under Frappe Manager
+```
+
+and open `http://<site>:8080/crema`. Vite proxies API and asset requests to the site. The dev server serves
+`index.html` without rendering its Jinja, so there is no boot data and no CSRF token: the console shows every
+section (the server still refuses what the user may not do), and POST requests need `"ignore_csrf": 1` in the
+site's config while you develop.
+
+- Every dependency in `frontend/package.json` is pinned to an exact version; `yarn.lock` is committed.
+- The UI follows Frappe Helpdesk: frappe-ui `1.0.0-beta.24` (the version Helpdesk pins, with its ListView family) and
+  Vite 4, a port of Helpdesk's `ListViewBuilder` and view controls for every list, and its record-page layout (main
+  content on the left, details in a panel on the right).
+- Every user-facing string goes through `__()` (`frontend/src/boot.js`), which reads the boot translations.
+- Values from records are shown as text, never with `v-html`; skill content and JSON are shown in `<pre>`.
+- Use frappe-ui's components and its Tailwind tokens (`ink-gray-*`, `surface-*`, `outline-*`), which follow the
+  light or dark theme (`data-theme` on `<html>`).
+- `src/pages/<screen>/` holds each screen and its own parts, `src/api/` the server calls per screen,
+  `src/components/` what screens share, and `src/composables/` list paging, URL-synced filters and loading.
+- Everything opens inside the console: never link to Desk (`/app`).
+- `.js` and `.vue` files are checked by the Prettier and ESLint pre-commit hooks.

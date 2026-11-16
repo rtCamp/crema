@@ -18,12 +18,16 @@
   "registration_tab",
   "max_client_registrations_per_hour",
   "writes_tab",
+  "pause_writes",
   "confirmation_seconds",
+  "confirm_in_card_only",
   "max_plan_steps",
   "plan_idle_minutes",
   "keep_form_filled_fields",
   "read_only_doctypes",
   "planner_only_doctypes",
+  "tools_tab",
+  "disabled_tools",
   "hidden_tab",
   "hidden_doctypes",
   "hidden_fields",
@@ -113,6 +117,13 @@
    "label": "Writes"
   },
   {
+   "default": "0",
+   "description": "Stops the AI from creating or changing anything, for every user, until it is turned off again: the tools that change data are no longer offered, and calls to them, plan steps included, are refused. Reading goes on as before.",
+   "fieldname": "pause_writes",
+   "fieldtype": "Check",
+   "label": "Pause writes over MCP"
+  },
+  {
    "default": "300",
    "description": "How long the user has to confirm a change the AI has previewed. Each confirmation can be used once.",
    "fieldname": "confirmation_seconds",
@@ -120,6 +131,13 @@
    "label": "Confirmation Lifetime (Seconds)",
    "non_negative": 1,
    "reqd": 1
+  },
+  {
+   "default": "0",
+   "description": "Normally the AI gets each preview's confirmation, so the user may confirm a change in the chat or in the approval card. Tick to give it only to the approval card: only the user's click on Confirm then makes a change, and the AI can't confirm one by itself, even if text it reads tells it to. Changes can then be made only from AI clients that show the approval card (MCP Apps).",
+   "fieldname": "confirm_in_card_only",
+   "fieldtype": "Check",
+   "label": "Confirm Changes Only in the Approval Card"
   },
   {
    "default": "20",
@@ -161,6 +179,18 @@
    "options": "Crema Settings DocType"
   },
   {
+   "fieldname": "tools_tab",
+   "fieldtype": "Tab Break",
+   "label": "Tools"
+  },
+  {
+   "description": "Tools no user is offered and no call may use, plan steps included, by name, such as delete_document. They are served again once removed from the list.",
+   "fieldname": "disabled_tools",
+   "fieldtype": "Table",
+   "label": "Disabled Tools",
+   "options": "Crema Settings Tool"
+  },
+  {
    "fieldname": "hidden_tab",
    "fieldtype": "Tab Break",
    "label": "Hidden Data"
@@ -194,6 +224,7 @@
   {
    "default": "200",
    "description": "Most changes one section of a setup plan may apply on one approval.",
+   "depends_on": "eval:doc.enable_planner",
    "fieldname": "max_section_changes",
    "fieldtype": "Int",
    "label": "Max Changes per Section"
@@ -201,6 +232,7 @@
   {
    "default": "500",
    "description": "Most rows the AI may create or update in one import, which the user confirms at once. A longer file is imported in parts.",
+   "depends_on": "eval:doc.enable_planner",
    "fieldname": "max_import_rows",
    "fieldtype": "Int",
    "label": "Max Rows per Import"
@@ -214,7 +246,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-23 13:00:00.000000",
+ "modified": "2026-10-27 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
  "name": "Crema Settings",

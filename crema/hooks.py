@@ -11,16 +11,19 @@ app_license = "GNU AFFERO GENERAL PUBLIC LICENSE (v3)"
 # Works on any Frappe site: no other app is required.
 required_apps = []
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "crema",
-# 		"logo": "/assets/crema/logo.png",
-# 		"title": "Crema",
-# 		"route": "/crema",
-# 		"has_permission": "crema.api.permission.has_app_permission"
-# 	}
-# ]
+# The admin console (crema/www/crema.py), on the apps page for users who may see any of its screens.
+add_to_apps_screen = [
+    {
+        "name": "crema",
+        "logo": "/assets/crema/logo.svg",
+        "title": "Crema",
+        "route": "/crema",
+        "has_permission": "crema.api.console.permissions.has_app_permission",
+    }
+]
+
+# The console is a single-page app: every path under /crema is its page, and its router shows the screen.
+website_route_rules = [{"from_route": "/crema/<path:app_path>", "to_route": "crema"}]
 
 # Includes in <head>
 # ------------------
@@ -112,8 +115,8 @@ persistent_cache_keys = ["crema:confirmation:*", "crema:plan:*"]
 # Name of the app being installed is passed as an argument
 
 # before_app_install = "crema.utils.before_app_install"
-# Another app's standard skills (crema_skills) are synced when it is installed.
-after_app_install = "crema.mcp.skills.after_app_change"
+# Another app's standard skills (crema_skills) and tools are synced when it is installed.
+after_app_install = ["crema.mcp.skills.after_app_change", "crema.mcp.registry.after_app_change"]
 
 # Integration Cleanup
 # -------------------
@@ -121,8 +124,9 @@ after_app_install = "crema.mcp.skills.after_app_change"
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "crema.utils.before_app_uninstall"
-# ...and removed when it is uninstalled, apart from the ones an admin has edited.
-after_app_uninstall = "crema.mcp.skills.after_app_change"
+# ...and removed when it is uninstalled, apart from the skills an admin has edited and the tools
+# switched off in Crema Settings.
+after_app_uninstall = ["crema.mcp.skills.after_app_change", "crema.mcp.registry.after_app_change"]
 
 # Desk Notifications
 # ------------------
@@ -134,13 +138,17 @@ after_app_uninstall = "crema.mcp.skills.after_app_change"
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+# A setup plan, and its steps, are the planner's who made it, or shared with others: another planner
+# may not read them, nor plant a change for its planner to apply with their own permissions.
+permission_query_conditions = {
+    "Crema Setup Plan": "crema.crema.doctype.crema_setup_plan.crema_setup_plan.get_permission_query_conditions",
+    "Crema Setup Step": "crema.crema.doctype.crema_setup_step.crema_setup_step.get_permission_query_conditions",
+}
+
+has_permission = {
+    "Crema Setup Plan": "crema.crema.doctype.crema_setup_plan.crema_setup_plan.has_permission",
+    "Crema Setup Step": "crema.crema.doctype.crema_setup_step.crema_setup_step.has_permission",
+}
 
 # DocType Class
 # ---------------

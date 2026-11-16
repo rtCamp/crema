@@ -21,7 +21,13 @@ from werkzeug.wrappers import Request, Response
 import crema
 from crema.install import create_mcp_roles
 from crema.mcp import handle_mcp
-from crema.mcp.access import check_mcp_access, read_only_transaction, whitelist_for_roles
+from crema.mcp import settings as settings_module
+from crema.mcp.access import (
+    check_mcp_access,
+    read_only_transaction,
+    whitelist_for_permission,
+    whitelist_for_roles,
+)
 from crema.mcp.registry import build_server, get_server, load_tools
 from crema.mcp.server import MCPServer
 from crema.mcp.skills import load_skills
@@ -61,6 +67,8 @@ TOOLS = {
     "global_search",
     "get_tree",
     "get_skill",
+    "get_workflow_actions",
+    "get_pending_approvals",
     # Only the approval card calls them: MCP Apps clients hide them from the AI.
     "discard_confirmation",
     "get_plan_progress",
@@ -79,6 +87,7 @@ WRITE_TOOLS = {
     "submit_document",
     "cancel_document",
     "delete_document",
+    "apply_workflow_action",
     "undo_change",
     "start_plan",
     "run_plan",
@@ -336,6 +345,8 @@ class TestMCP(IntegrationTestCase):
         self.assertIn("permission", self.tool_error("get_document", doctype="ToDo", name=self.admin_todo))
 
     def test_every_endpoint_of_the_app_is_gated_by_role(self):
+        # Gated by Crema's roles (whitelist_for_roles), or, for the admin console's, by permissions on
+        # the DocTypes it shows (whitelist_for_permission).
         # The two endpoints that can't require a role, because they answer before anyone signs in.
         open_endpoints = {
             # OAuth clients register before sign-in; it is rate-limited (crema/mcp/oauth.py).
@@ -348,7 +359,8 @@ class TestMCP(IntegrationTestCase):
         self.assertTrue(open_endpoints <= set(endpoints), set(endpoints))
         for path, fn in endpoints.items():
             if path not in open_endpoints:
-                self.assertTrue(getattr(fn, "required_roles", None), f"{path} is not gated by role")
+                gated = getattr(fn, "required_roles", None) or getattr(fn, "required_permissions", None)
+                self.assertTrue(gated, f"{path} is not gated by role or permission")
 
     def test_an_endpoint_for_roles_refuses_everyone_else(self):
         @whitelist_for_roles(MCP_USER_ROLE, MCP_WRITE_ROLE, methods=["POST"])
@@ -360,6 +372,19 @@ class TestMCP(IntegrationTestCase):
         frappe.set_user(WRITER)
         self.assertEqual(endpoint(), "ran")
         frappe.set_user(READER)  # Crema User alone: refused before the endpoint runs
+        self.assertRaises(frappe.PermissionError, endpoint)
+
+    def test_an_endpoint_for_permissions_refuses_everyone_else(self):
+        permissions = (("ToDo", "read"), ("Crema Settings", "write"))
+
+        @whitelist_for_permission(*permissions, methods=["POST"])
+        def endpoint() -> str:
+            return "ran"
+
+        self.assertIn(endpoint, frappe.whitelisted)
+        self.assertEqual(endpoint.required_permissions, permissions)
+        self.assertEqual(endpoint(), "ran")
+        frappe.set_user(WRITER)  # every permission is needed: refused before the endpoint runs
         self.assertRaises(frappe.PermissionError, endpoint)
 
     def test_clients_are_told_how_to_read(self):
@@ -529,6 +554,19 @@ class TestMCP(IntegrationTestCase):
         with patch.object(Meta, "get_permlevel_access", return_value=[]):
             self.tool_error("aggregate_documents", doctype="User", group_by=["api_key"])
 
+    def test_aggregates_never_take_a_masked_field(self):
+        # Its values would come back under the aggregate's names, which Frappe doesn't mask.
+        with masked("ToDo", "date", "status"):
+            for arguments in (
+                {"metrics": ["max:date"]},
+                {"date_field": "date", "interval": "month"},
+                {"group_by": ["status"]},
+            ):
+                self.assertIn("permission", self.tool_error("aggregate_documents", doctype="ToDo", **arguments))
+            filters = {"description": ["like", f"{TODO_PREFIX}%"]}
+            groups = self.tool_data("aggregate_documents", doctype="ToDo", filters=filters)["groups"]
+        self.assertEqual(groups, [{"count": 2}])
+
     def test_user_defaults(self):
         self.assertEqual(self.tool_data("get_user_defaults")["today"], frappe.utils.today())
 
@@ -544,6 +582,20 @@ class TestMCP(IntegrationTestCase):
         with patch.object(Meta, "get_permlevel_access", return_value=[]):
             history = self.tool_data("get_document_history", doctype="ToDo", name=self.reader_todo)
         self.assertNotIn("description", [f["field"] for change in history["changes"] for f in change["fields"]])
+
+        # A masked field's changes are shown masked, as the field is on the form.
+        with masked("ToDo", "description"):
+            history = self.tool_data("get_document_history", doctype="ToDo", name=self.reader_todo)
+        values = [
+            value
+            for change in history["changes"]
+            for field in change["fields"]
+            if field["field"] == "description"
+            for value in (field["from"], field["to"])
+            if value
+        ]
+        self.assertTrue(values)
+        self.assertEqual(set(values), {"XXXXXXXX"})
 
     def test_context_tools_check_document_permission(self):
         frappe.set_user(READER)
@@ -633,6 +685,7 @@ class TestMCP(IntegrationTestCase):
             "If it lists problems with values, fix them or ask the user",
             "When a request takes two or more changes, propose them all as one plan with start_plan",
             "Once the user approves it, call run_plan once with its plan_id",
+            "but for one that submits, cancels or deletes, or takes a workflow action, which run_plan previews",
         ):
             self.assertIn(rule, instructions(server))
         self.assertNotIn("Tools that change data", instructions(reader_server))
@@ -794,11 +847,35 @@ def mcp_settings(**values):
     return patch("crema.mcp.settings.stored_settings", return_value=values)
 
 
+def masked(doctype: str, *fieldnames: str):
+    """Temporarily have Frappe mask these fields of `doctype` for every user, as its Mask property does
+    for users without the mask permission."""
+    return patch.object(
+        Meta,
+        "get_masked_fields",
+        autospec=True,
+        side_effect=lambda meta, parenttype=None: (
+            [meta.get_field(fieldname) for fieldname in fieldnames] if meta.name == doctype else []
+        ),
+    )
+
+
 def mcp_lists(**lists: list[dict]):
     """Temporarily use these lists in Crema Settings, as rows by field, and leave the others empty."""
     return patch(
         "crema.mcp.settings.listed",
         side_effect=lambda fieldname: [frappe._dict(row) for row in lists.get(fieldname, ())],
+    )
+
+
+def tools_switched_off(*tools: str):
+    """Temporarily have these tools listed in Crema Settings' Disabled Tools (without saving them)."""
+    listed = settings_module.listed
+    return patch(
+        "crema.mcp.settings.listed",
+        side_effect=lambda fieldname: (
+            [frappe._dict(tool=tool) for tool in tools] if fieldname == "disabled_tools" else listed(fieldname)
+        ),
     )
 
 

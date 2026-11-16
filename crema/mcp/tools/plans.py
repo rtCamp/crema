@@ -4,10 +4,10 @@ crema/mcp/plans.py).
 
 start_plan previews every step and, once the user confirms, starts the plan. run_plan runs its steps
 in order, in one call, as far as they go. A step that creates or changes records runs on the plan's
-approval. run_plan stops before one that submits, cancels or deletes: called again, it returns that
-step's own preview to confirm, as a call of its tool on its own would, and with the confirmation, it
-runs that step and goes on. get_plan_progress is the approval card's, which shows the plan's steps as
-they run.
+approval. run_plan stops before one that submits, cancels or deletes, or takes a workflow action:
+called again, it returns that step's own preview to confirm, as a call of its tool on its own would,
+and with the confirmation, it runs that step and goes on. get_plan_progress is the approval card's,
+which shows the plan's steps as they run.
 """
 
 from typing import ClassVar

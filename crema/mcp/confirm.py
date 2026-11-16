@@ -7,6 +7,11 @@ hash of the arguments, for as long as the confirmation_seconds setting says (300
 shows the user the preview and, once they agree, calls the tool again with the same arguments and
 the token.
 
+The AI could also call it again without asking, if text it reads told it to. Where that matters, an
+admin turns on Confirm Changes Only in the Approval Card (Crema Settings): the token then goes only
+to the approval card (under VIEW_ONLY, sent in the result's _meta, which no client gives the model), so only the
+user's click on Confirm makes the change. Clients without the card can't make changes then.
+
 The token is taken from Redis and deleted in one step, so it works once, whatever comes of the call.
 It must have been given to the same user, for the same tool and arguments; any other call with it
 is refused, and nothing runs. So is a call after what the preview showed has changed, such as the
@@ -29,7 +34,7 @@ import time
 import frappe
 from frappe import _
 
-from crema.mcp.settings import get_setting
+from crema.mcp.settings import confirm_in_card_only, get_setting
 from crema.mcp.tool import MCPTool
 from crema.utils.contants import CHANGE_ID, VIEW_ONLY
 
@@ -82,7 +87,20 @@ def request_confirmation(tool: MCPTool, arguments: dict, preview: dict, version:
     # What the preview has only for the tool's view stays out of the model's text (see tool_result).
     if VIEW_ONLY in preview:
         reply[VIEW_ONLY] = preview.pop(VIEW_ONLY)
+    if confirm_in_card_only():
+        # Only the approval card gets the token, so only the user's click on Confirm makes the change.
+        reply[VIEW_ONLY] = {**reply.get(VIEW_ONLY, {}), TOKEN_ARGUMENT: reply.pop(TOKEN_ARGUMENT)}
+        reply["message"] = _(
+            "Nothing has changed yet. Show the user this preview: they confirm or decline it in the approval card, "
+            "within {0} seconds. You can't confirm it for them."
+        ).format(seconds)
     return reply
+
+
+def reply_token(reply: dict) -> str:
+    """The token request_confirmation gave, wherever the reply holds it: for the AI, or only for the
+    approval card."""
+    return reply.get(TOKEN_ARGUMENT) or reply[VIEW_ONLY][TOKEN_ARGUMENT]
 
 
 def check_confirmation(tool: MCPTool, arguments: dict, token: str) -> None:

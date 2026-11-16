@@ -8,6 +8,7 @@ from frappe.tests import IntegrationTestCase, UnitTestCase
 from crema.install import create_mcp_settings, set_settings_lists_default
 from crema.mcp.settings import (
     DEFAULTS,
+    disabled_tools,
     get_setting,
     hidden_doctypes,
     hidden_fields,
@@ -15,6 +16,7 @@ from crema.mcp.settings import (
     planner_enabled,
     planner_only_doctypes,
     read_only_doctypes,
+    writes_paused,
 )
 from crema.migrate import after_migrate
 from crema.utils.contants import SETTINGS_DOCTYPE
@@ -83,6 +85,24 @@ class TestSettings(UnitTestCase):
                 self.assertEqual(planner_enabled(), enabled, value)
         with patch("crema.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
             self.assertFalse(planner_enabled())
+
+    def test_writes_go_on_until_an_admin_pauses_them(self):
+        self.assertEqual(frappe.get_meta(SETTINGS_DOCTYPE).get_field("pause_writes").default, "0")
+        for value, paused in ((None, False), (0, False), (1, True)):
+            with saved({"pause_writes": value}):
+                self.assertEqual(writes_paused(), paused, value)
+        with patch("crema.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
+            self.assertFalse(writes_paused())
+
+    def test_the_tools_switched_off_come_from_mcp_settings(self):
+        settings = frappe.get_doc(
+            {"doctype": SETTINGS_DOCTYPE, **DEFAULTS, "disabled_tools": [{"tool": "delete_document"}]}
+        )
+        with patch("crema.mcp.settings.frappe.get_cached_doc", return_value=settings):
+            self.assertEqual(disabled_tools(), {"delete_document"})
+        # None on a site not yet migrated since the list was added.
+        with patch("crema.mcp.settings.frappe.get_cached_doc", side_effect=frappe.DoesNotExistError):
+            self.assertEqual(disabled_tools(), set())
 
     def test_a_section_runs_for_most_of_the_request_timeout_and_the_clients_cut_off(self):
         for http_timeout, seconds in ((None, 90), (60, 45), (600, 180)):
