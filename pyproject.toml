@@ -10,7 +10,7 @@ dependencies = [
     # Validates tool arguments against their input schemas (mcp/access.py).
     "jsonschema==4.26.0",
     # Reads the front matter of standard skill files (mcp/skills.py).
-    "PyYAML==6.0.3",
+    "PyYAML==6.0.4",
 ]
 
 [build-system]
