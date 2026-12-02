@@ -57,8 +57,7 @@
    "label": "User",
    "options": "User",
    "read_only": 1,
-   "reqd": 1,
-   "search_index": 1
+   "reqd": 1
   },
   {
    "description": "The OAuth client's name, or how the client signed in: API key or session.",
@@ -87,8 +86,7 @@
    "label": "Result",
    "options": "Success\nPreview\nDenied\nError",
    "read_only": 1,
-   "reqd": 1,
-   "search_index": 1
+   "reqd": 1
   },
   {
    "depends_on": "eval:doc.result=='Denied'",
@@ -203,7 +201,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-23 18:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
  "name": "Crema Action Log",
