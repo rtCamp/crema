@@ -11,3 +11,4 @@ crema.patches.v1_0.delete_prefill_page
 crema.patches.v1_0.set_confirmation_lifetime_default
 crema.patches.v1_0.set_planner_only_doctypes_default
 crema.patches.v1_0.rename_rtcamp_mcp_roles
+crema.patches.v1_0.drop_redundant_indexes

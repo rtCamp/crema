@@ -20,10 +20,10 @@ INDEX_TO_ADD = {
     # calls since a date (Access, a user's page). (result, creation): the latest denials (Overview),
     # where result alone has four values and the creation index alone walks every call.
     ACTION_LOG_DOCTYPE: [["user", "creation"], ["result", "creation"]],
-    # (user, status): a person's active tokens (Access, a user's page, Sign out). (status, client):
-    # the active tokens by client (Overview). refresh_token: Frappe finds the token by it each time a
-    # client renews its access.
-    "OAuth Bearer Token": [["user", "status"], ["status", "client"], "refresh_token"],
+    # (status, client): the active tokens by client (Overview). refresh_token: Frappe finds the token
+    # by it each time a client renews its access. A person's tokens (Access, a user's page, Sign out)
+    # use Frappe's own user index: a person has few tokens.
+    "OAuth Bearer Token": [["status", "client"], "refresh_token"],
     # The holders of Crema's roles (Access): Frappe indexes Has Role by parent only.
     "Has Role": [["role", "parenttype"]],
     # The people Give access offers: enabled System Users.
