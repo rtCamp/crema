@@ -1,6 +1,8 @@
 """Report helpers that need no database: reading filters from report JS, checking filter values,
 and shaping report output."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import UnitTestCase
 
@@ -167,6 +169,12 @@ class TestDefaults(UnitTestCase):
             frappe.defaults.get_user_default("Company"),
         )
         self.assertEqual(resolve_js_default("frappe.session.user"), frappe.session.user)
+
+    def test_session_user_email_is_the_users_email_not_their_id(self):
+        """The desk's frappe.session.user_email is the address; from Frappe v17 the user ID is not it."""
+        with patch("crema.mcp.defaults.frappe.get_cached_value", return_value="jane@example.com") as get_email:
+            self.assertEqual(resolve_js_default("frappe.session.user_email"), "jane@example.com")
+        get_email.assert_called_once_with("User", frappe.session.user, "email")
 
     def test_anything_else_is_left_unresolved(self):
         for expression in (
