@@ -56,7 +56,8 @@ class AddComment(MCPTool):
             comment: The comment's text, as plain text: it is not HTML.
         """
         user = frappe.session.user
-        added = add_desk_comment(doctype, name, _as_html(comment), comment_email=user, comment_by=get_fullname(user))
+        # Frappe fills in the author's email (the argument is still required): from v17 the user ID is not it
+        added = add_desk_comment(doctype, name, _as_html(comment), comment_email="", comment_by=get_fullname(user))
         modified = cstr(frappe.db.get_value("Comment", added.name, "modified"))
         remember_undo(doctype=doctype, name=name, comment=added.name, modified=modified)
         return {**_record(doctype, name), "comment": added.name}
