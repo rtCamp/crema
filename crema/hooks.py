@@ -264,7 +264,7 @@ export_python_type_annotations = True
 
 # Days to keep each log's rows. Log Settings deletes older ones daily, and System Managers can change
 # the days there. Keep in step with ACTION_LOG_RETENTION_DAYS in utils/contants.py.
-default_log_clearing_doctypes = {"Crema Action Log": 90}
+default_log_clearing_doctypes = {"Crema Action Log": 30}
 # Log rows link to users and records, but must not stop them from being deleted.
 ignore_links_on_delete = ["Crema Action Log"]
 

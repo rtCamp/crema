@@ -30,7 +30,7 @@ def get_overview_stats(days: int = CONSOLE_DEFAULT_DAYS) -> dict:
     """The overview screen's figures, from the Crema Action Log.
 
     Args:
-        days: How many days, up to today, the chart and the lists cover: 1 to 90, clamped.
+        days: How many days, up to today, the chart and the lists cover: 1 to 30, clamped.
 
     Returns:
         {"kpis": {calls_today, calls_same_day_last_week, writes_today, previews_today, denied_today,

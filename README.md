@@ -208,7 +208,7 @@ A screen's figures from another DocType, such as the calls on the Tools screen, 
 
 ## Action log
 
-Every call the assistant makes is recorded in the **Crema Action Log**, which only System Managers can read: who made it, from which client, which tool and record, and what happened (done, previewed, refused, or failed with its error). Passwords, secrets and tokens are masked. Rows are deleted after 90 days, which **Log Settings** can change.
+Every call the assistant makes is recorded in the **Crema Action Log**, which only System Managers can read: who made it, from which client, which tool and record, and what happened (done, previewed, refused, or failed with its error). Passwords, secrets and tokens are masked. Rows are deleted after 30 days, which **Log Settings** can change.
 
 ## Skills
 
