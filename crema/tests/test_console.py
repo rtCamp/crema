@@ -316,7 +316,7 @@ class TestConsole(IntegrationTestCase):
     def test_the_overview_clamps_its_days_and_leaves_out_what_the_user_may_not_read(self):
         frappe.set_user(ADMIN)
         self.assertEqual(len(get_overview_stats(days=0)["daily"]), 1)
-        self.assertEqual(len(get_overview_stats(days=500)["daily"]), 90)
+        self.assertEqual(len(get_overview_stats(days=500)["daily"]), 30)
         with denied("User", "OAuth Bearer Token"):
             kpis = get_overview_stats()["kpis"]
         self.assertEqual((kpis["users_with_access"], kpis["connections"], kpis["clients"]), (None, None, None))

@@ -235,5 +235,6 @@ FUNCTIONS = {
 
 VALUES = {
     "frappe.session.user": lambda: frappe.session.user,
-    "frappe.session.user_email": lambda: frappe.session.user,
+    # The desk's user_email is the address; from Frappe v17 the user ID is not the email
+    "frappe.session.user_email": lambda: frappe.get_cached_value("User", frappe.session.user, "email"),
 }

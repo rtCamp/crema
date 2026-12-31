@@ -64,7 +64,7 @@ MAX_INSTRUCTIONS_BYTES = 8 * 1024
 # The Crema Action Log: one row per tool call (crema/mcp/log.py). Log Settings deletes rows older
 # than ACTION_LOG_RETENTION_DAYS, unless a System Manager sets other days there.
 ACTION_LOG_DOCTYPE = "Crema Action Log"
-ACTION_LOG_RETENTION_DAYS = 90
+ACTION_LOG_RETENTION_DAYS = 30
 
 # The planner's setup plans (crema/mcp/setup_plans.py): a plan, with its sections and
 # requirements, and its steps, each with its changes.

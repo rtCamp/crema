@@ -158,7 +158,9 @@ class TestWriteTools(IntegrationTestCase):
     def test_add_comment_comments_as_the_user_with_the_text_as_written(self):
         result = self.call("add_comment", doctype="ToDo", name=self.own_todo, comment="Approved <b>today</b>\nThanks")
         comment = frappe.get_doc("Comment", result["structuredContent"]["comment"])
-        self.assertEqual((comment.comment_email, comment.reference_name), (WRITER, self.own_todo))
+        self.assertEqual((comment.owner, comment.reference_name), (WRITER, self.own_todo))
+        # Frappe fills in the author's address, which from v17 is not the user ID
+        self.assertEqual(comment.comment_email, frappe.db.get_value("User", WRITER, "email"))
         self.assertEqual(comment.content, "Approved &lt;b&gt;today&lt;/b&gt;<br>Thanks")
 
     def test_assignments_are_added_removed_and_completed(self):

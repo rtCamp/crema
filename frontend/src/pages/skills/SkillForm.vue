@@ -391,7 +391,7 @@ const loader = useLoader(() => getDocWithPermissions(DOCTYPE, name.value), {
   immediate: false,
 });
 const doc = computed(() =>
-  loader.data.value?.doc?.name === name.value ? loader.data.value.doc : null,
+  loader.data.value?.doc?.name === name.value ? loader.data.value?.doc : null,
 );
 const permissions = computed(() => loader.data.value?.permissions || {});
 const canWrite = computed(

@@ -30,8 +30,7 @@
    "in_standard_filter": 1,
    "label": "Plan",
    "options": "Crema Setup Plan",
-   "reqd": 1,
-   "search_index": 1
+   "reqd": 1
   },
   {
    "description": "Unique in the plan, e.g. S-07. A later step's changes use what it makes as {{S-07.name}}.",
@@ -140,7 +139,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-22 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Crema",
  "name": "Crema Setup Step",

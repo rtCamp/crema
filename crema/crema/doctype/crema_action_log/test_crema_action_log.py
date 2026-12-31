@@ -14,6 +14,7 @@ from frappe.tests import IntegrationTestCase
 
 from crema.crema.doctype.crema_action_log.crema_action_log import CremaActionLog
 from crema.install import create_mcp_roles
+from crema.patches.v1_0.reduce_action_log_retention import execute as reduce_action_log_retention
 from crema.tests.test_mcp import make_user
 from crema.utils.contants import ACTION_LOG_DOCTYPE, MCP_MANAGER_ROLE, MCP_USER_ROLE, MCP_WRITE_ROLE
 
@@ -69,12 +70,21 @@ class TestCremaActionLog(IntegrationTestCase):
     def test_log_settings_clears_old_rows(self):
         old, recent = log_row(), log_row()
         table = frappe.qb.DocType(ACTION_LOG_DOCTYPE)
-        frappe.qb.update(table).set(table.creation, Now() - Interval(days=91)).where(table.name == old.name).run()
+        frappe.qb.update(table).set(table.creation, Now() - Interval(days=31)).where(table.name == old.name).run()
 
-        CremaActionLog.clear_old_logs(days=90)
+        CremaActionLog.clear_old_logs()
         self.assertFalse(frappe.db.exists(ACTION_LOG_DOCTYPE, old.name))
         self.assertTrue(frappe.db.exists(ACTION_LOG_DOCTYPE, recent.name))
         self.assertIn(ACTION_LOG_DOCTYPE, frappe.get_hooks("default_log_clearing_doctypes"))
+
+    def test_the_patch_shortens_only_the_old_default_retention(self):
+        for before, after in ((90, 30), (180, 180)):
+            settings = frappe.get_doc("Log Settings")
+            settings.register_doctype(ACTION_LOG_DOCTYPE, before)
+            settings.save(ignore_permissions=True)
+            reduce_action_log_retention()
+            row = {"parent": "Log Settings", "ref_doctype": ACTION_LOG_DOCTYPE}
+            self.assertEqual(frappe.db.get_value("Logs To Clear", row, "days"), after)
 
     def test_rows_do_not_stop_their_user_or_record_from_being_deleted(self):
         todo = frappe.get_doc({"doctype": "ToDo", "description": "crema action log test"}).insert(
